@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import {
+  computeSafetyFingerprint,
+  createDeviceTransferCode,
+  decryptIdentityKeyWithPassphrase,
+  decryptMediaChunks,
+  decryptPayload,
+  encryptIdentityKeyWithPassphrase,
+  encryptMediaChunks,
+  encryptPayload,
+  generateRoomKey,
+  redeemDeviceTransferCode,
+  splitStringIntoChunks,
+  unwrapRoomKey,
+  wrapRoomKeyForMember,
+} from './crypto';
+import { sanitizeSafeExternalUrl, sanitizeSafeImageSrc } from './urlSafety';
+import { translateUiKey } from './i18n';
+
+async function generateTestEcdhPair() {
+  const pair = await crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    ['deriveKey', 'deriveBits']
+  );
+  const publicKeyJwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+  const privateKeyJwk = await crypto.subtle.exportKey('jwk', pair.privateKey);
+  return { pair, publicKeyJwk, privateKeyJwk };
+}
+
+async function runTests() {
+  console.log('Running ClearLine E2EE & Key Backup smoke tests...');
+
+  // 1. Safety fingerprint determinism & grouping (6 groups of 5 digits)
+  const alice = await generateTestEcdhPair();
+  const bob = await generateTestEcdhPair();
+  const fp1 = await computeSafetyFingerprint(alice.publicKeyJwk);
+  const fp2 = await computeSafetyFingerprint(alice.publicKeyJwk);
+  const fpBob = await computeSafetyFingerprint(bob.publicKeyJwk);
+  assert.equal(fp1, fp2, 'Safety fingerprint must be deterministic');
+  assert.notEqual(fp1, fpBob, 'Distinct keys must produce distinct fingerprints');
+  assert.match(fp1, /^(\d{5} ){5}\d{5}$/, 'Safety fingerprint must format as 6x5 digits');
+  console.log('✓ Safety fingerprint generation passed');
+
+  // 2. PBKDF2-SHA256 cloud key backup & passphrase recovery
+  const passphrase = 'ClearLine-Strong-Passphrase!2026';
+  const backup = await encryptIdentityKeyWithPassphrase(
+    alice.privateKeyJwk,
+    alice.publicKeyJwk,
+    fp1,
+    passphrase,
+    'Office passphrase'
+  );
+  assert.equal(backup.kdf, 'PBKDF2-SHA256');
+  assert.ok(backup.iterations >= 250000);
+  const recoveredPrivJwk = await decryptIdentityKeyWithPassphrase(backup, passphrase);
+  assert.equal(recoveredPrivJwk.d, alice.privateKeyJwk.d, 'Recovered private key must match');
+  await assert.rejects(
+    () => decryptIdentityKeyWithPassphrase(backup, 'wrong-passphrase-123'),
+    /Incorrect backup passphrase/
+  );
+  console.log('✓ Cloud key backup PBKDF2 passphrase round-trip passed');
+
+  // 3. 6-digit PIN device transfer code (CLKEY1:...)
+  const transferCode = await createDeviceTransferCode(
+    alice.privateKeyJwk,
+    alice.publicKeyJwk,
+    fp1,
+    '482910'
+  );
+  assert.ok(transferCode.startsWith('CLKEY1:'));
+  const redeemed = await redeemDeviceTransferCode(transferCode, '482910');
+  assert.equal(redeemed.safetyFingerprint, fp1);
+  assert.equal(redeemed.privateKeyJwk.d, alice.privateKeyJwk.d);
+  await assert.rejects(
+    () => redeemDeviceTransferCode(transferCode, '000000'),
+    /Incorrect backup passphrase/
+  );
+  console.log('✓ 6-digit PIN device transfer round-trip passed');
+
+  // 4. Pairwise ECDH room key wrap/unwrap + AES-GCM message round-trip
+  const roomKey = await generateRoomKey();
+  const wrappedForBob = await wrapRoomKeyForMember(roomKey, alice.pair.privateKey, bob.publicKeyJwk);
+  const unwrappedByBob = await unwrapRoomKey(
+    wrappedForBob.ciphertext,
+    wrappedForBob.iv,
+    alice.publicKeyJwk,
+    bob.pair.privateKey
+  );
+  const samplePayload = {
+    text: 'Encrypted E2EE verification test 🔒✨',
+    forwarded: false,
+  };
+  const encryptedMsg = await encryptPayload(roomKey, samplePayload);
+  const decryptedMsg = await decryptPayload(unwrappedByBob, encryptedMsg.ciphertext, encryptedMsg.iv);
+  assert.equal(decryptedMsg.text, samplePayload.text);
+  console.log('✓ Pairwise ECDH room key exchange & AES-GCM payload round-trip passed');
+
+  // 5. Large chunked encrypted media round-trip (multiple 300k chunks <= 450k Firestore rule limit)
+  const syntheticMedia = `data:image/jpeg;base64,${'A'.repeat(720000)}`;
+  const rawParts = splitStringIntoChunks(syntheticMedia, 300000);
+  assert.equal(rawParts.length, 3, '720 KB payload should split into 3 chunks of <= 300k chars');
+  const encryptedChunks = await encryptMediaChunks(roomKey, syntheticMedia, 300000);
+  assert.equal(encryptedChunks.length, 3);
+  for (const chunk of encryptedChunks) {
+    assert.ok(
+      chunk.ciphertext.length <= 450000,
+      `Chunk ${chunk.index} ciphertext length (${chunk.ciphertext.length}) exceeds 450k rule ceiling`
+    );
+  }
+  const assembledMedia = await decryptMediaChunks(unwrappedByBob, [...encryptedChunks].reverse());
+  assert.equal(assembledMedia, syntheticMedia, 'Reassembled chunked media must match byte-for-byte');
+  console.log('✓ Multi-chunk encrypted media split/decrypt passed');
+
+  // 6. URL & image XSS sanitization checks
+  assert.equal(sanitizeSafeExternalUrl('https://clearline.app/docs?a=1'), 'https://clearline.app/docs?a=1');
+  assert.equal(sanitizeSafeExternalUrl('javascript:alert(1)'), null);
+  assert.equal(sanitizeSafeExternalUrl('data:text/html,<script>alert(1)</script>'), null);
+  assert.equal(
+    sanitizeSafeImageSrc('data:image/jpeg;base64,/9j/4AAQSkZJRg=='),
+    'data:image/jpeg;base64,/9j/4AAQSkZJRg=='
+  );
+  assert.equal(
+    sanitizeSafeImageSrc('data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+'),
+    null
+  );
+  assert.equal(translateUiKey('en-US', 'unreadFilter'), 'Unread');
+  assert.equal(translateUiKey('es-ES', 'unreadFilter'), 'No leídos');
+  assert.equal(translateUiKey('xx-ZZ', 'unreadFilter'), 'Unread');
+  console.log('✓ External URL, raster image sanitization & UI translation checks passed');
+
+  console.log('All ClearLine smoke tests passed cleanly.');
+}
+
+void runTests().catch((err) => {
+  console.error('Smoke test failed:', err);
+  process.exit(1);
+});

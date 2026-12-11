@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>ClearLine — Encrypted Team &amp; Personal Messaging</title>
+    <meta
+      name="description"
+      content="End-to-end encrypted messaging, live 125+ language translation, WebRTC HD voice and video calls, contact sync, and offline queuing."
+    />
+    <meta property="og:site_name" content="ClearLine" />
+    <meta property="og:title" content="ClearLine — Encrypted Team &amp; Personal Messaging" />
+    <meta
+      property="og:description"
+      content="End-to-end encrypted messaging, live 125+ language translation, WebRTC HD voice and video calls, contact sync, and offline queuing."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/pwa-512x512.png" />
+    <meta property="og:image:alt" content="ClearLine Encrypted Messaging emblem" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ClearLine — Encrypted Team &amp; Personal Messaging" />
+    <meta
+      name="twitter:description"
+      content="End-to-end encrypted messaging, live 125+ language translation, WebRTC HD voice and video calls, contact sync, and offline queuing."
+    />
+    <meta name="twitter:image" content="/pwa-512x512.png" />
+    <meta name="theme-color" content="#0B0F14" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="ClearLine" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "ClearLine",
+        "applicationCategory": "CommunicationApplication",
+        "operatingSystem": "Web, iOS, Android",
+        "description": "End-to-end encrypted messaging, live 125+ language translation, WebRTC HD voice and video calls, contact sync, and offline queuing.",
+        "image": "/pwa-512x512.png",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "featureList": [
+          "ECDH P-256 and AES-256-GCM end-to-end encryption",
+          "Live AI translation across 125+ languages",
+          "WebRTC HD voice and video calls with effects studio",
+          "IndexedDB offline outbox synchronization",
+          "SHA-256 private phone contact discovery",
+          "Device biometric lock and 6-digit device key transfer"
+        ]
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-slate-50 text-slate-900 dark:bg-[#0B0F14] dark:text-slate-100 antialiased selection:bg-emerald-500/20 selection:text-emerald-300">
+    <div id="root">
+      <div
+        style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font-family:'Plus Jakarta Sans','DM Sans',system-ui,sans-serif;"
+      >
+        <img
+          src="/icon.svg"
+          alt="ClearLine logo"
+          width="64"
+          height="64"
+          style="border-radius:16px;box-shadow:0 10px 25px rgba(16,185,129,0.18);"
+        />
+        <div style="font-size:20px;font-weight:700;letter-spacing:-0.02em;">ClearLine</div>
+        <div style="font-size:12px;color:#10B981;font-weight:500;">
+          End-to-End Encrypted Messaging
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

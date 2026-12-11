@@ -1,0 +1,1320 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  addDoc,
+  collection,
+  doc,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { getAuthenticatedHeaders } from '../lib/authHeaders';
+import { showPushNotification, startRingtoneLoop } from '../lib/notifications';
+import {
+  createProcessedVideoStream,
+  DEFAULT_VIDEO_EFFECTS,
+  type ProcessedVideoController,
+  type VideoEffectsOptions,
+} from '../lib/videoEffects';
+import type { CallMode, ChatRoom, VoiceCallSession } from '../types/chat';
+
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
+let cachedRtcConfig: { uid: string; iceServers: RTCIceServer[]; turnConfigured: boolean } | null = null;
+
+export function resetRtcConfigCache(): void {
+  cachedRtcConfig = null;
+}
+
+async function fetchRtcConfiguration(uid: string): Promise<{
+  iceServers: RTCIceServer[];
+  turnConfigured: boolean;
+}> {
+  if (!uid) {
+    cachedRtcConfig = null;
+    return { iceServers: DEFAULT_ICE_SERVERS, turnConfigured: false };
+  }
+  if (cachedRtcConfig && cachedRtcConfig.uid === uid) {
+    return {
+      iceServers: cachedRtcConfig.iceServers,
+      turnConfigured: cachedRtcConfig.turnConfigured,
+    };
+  }
+  try {
+    const headers = await getAuthenticatedHeaders();
+    const res = await fetch('/api/rtc-config', { headers });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        iceServers?: RTCIceServer[];
+        turnConfigured?: boolean;
+      };
+      if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+        cachedRtcConfig = {
+          uid,
+          iceServers: data.iceServers,
+          turnConfigured: Boolean(data.turnConfigured),
+        };
+        return {
+          iceServers: cachedRtcConfig.iceServers,
+          turnConfigured: cachedRtcConfig.turnConfigured,
+        };
+      }
+    }
+  } catch {
+    // Fall back to default STUN servers cleanly
+  }
+  return { iceServers: DEFAULT_ICE_SERVERS, turnConfigured: false };
+}
+
+export interface AudioProcessingPrefs {
+  echoCancellation: boolean;
+  noiseSuppression: boolean;
+  autoGainControl: boolean;
+}
+
+export interface CallQualityStats {
+  rttMs: number | null;
+  connectionState: string;
+  turnConfigured?: boolean;
+  reconnecting?: boolean;
+}
+
+export interface ActiveCallState {
+  callId: string;
+  chatId: string;
+  chatTitle: string;
+  callerId: string;
+  callerName: string;
+  direction: 'outgoing' | 'incoming' | 'loopback';
+  callMode: CallMode;
+  status: 'ringing' | 'active' | 'ended';
+  isMuted: boolean;
+  isSpeakerMuted: boolean;
+  isOnHold: boolean;
+  isVideoEnabled: boolean;
+  facingMode: 'user' | 'environment';
+  startedAtMs: number;
+}
+
+export function useVoiceCall(
+  currentUserId: string | null,
+  currentUserName: string,
+  chats: ChatRoom[],
+  pushEnabled: boolean
+) {
+  const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null);
+  const [incomingCall, setIncomingCall] = useState<
+    (VoiceCallSession & { chatTitle: string }) | null
+  >(null);
+  const [audioLevel, setAudioLevel] = useState<number>(0);
+  const [callError, setCallError] = useState<string | null>(null);
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [videoEffects, setVideoEffects] = useState<VideoEffectsOptions>(DEFAULT_VIDEO_EFFECTS);
+  const [audioPrefs, setAudioPrefs] = useState<AudioProcessingPrefs>({
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  });
+  const [callQualityStats, setCallQualityStats] = useState<CallQualityStats>({
+    rttMs: null,
+    connectionState: 'new',
+    turnConfigured: false,
+    reconnecting: false,
+  });
+
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const activeCallRef = useRef<ActiveCallState | null>(null);
+  activeCallRef.current = activeCall;
+  const pushEnabledRef = useRef<boolean>(pushEnabled);
+  pushEnabledRef.current = pushEnabled;
+  const chatsMapRef = useRef<Map<string, ChatRoom>>(new Map());
+  chatsMapRef.current = new Map(chats.map((c) => [c.id, c]));
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const processedVideoRef = useRef<ProcessedVideoController | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const stopRingtoneRef = useRef<(() => void) | null>(null);
+  const callUnsubRef = useRef<(() => void) | null>(null);
+  const candidatesUnsubRef = useRef<(() => void) | null>(null);
+  const meterTimerRef = useRef<number | null>(null);
+  const statsTimerRef = useRef<number | null>(null);
+  const audioMeterCtxRef = useRef<AudioContext | null>(null);
+  const seenCallIdsRef = useRef<Set<string>>(new Set());
+  const turnConfiguredRef = useRef<boolean>(false);
+  const lastRemoteOfferSdpRef = useRef<string>('');
+  const lastRemoteAnswerSdpRef = useRef<string>('');
+  const lastLocalOfferSdpRef = useRef<string>('');
+  const lastLocalAnswerSdpRef = useRef<string>('');
+  const pendingRemoteCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const iceRestartCountRef = useRef<number>(0);
+  const iceRestartInFlightRef = useRef<boolean>(false);
+  const iceDisconnectTimerRef = useRef<number | null>(null);
+  const ringTimeoutRef = useRef<number | null>(null);
+
+  const queueOrAddRemoteCandidate = useCallback(
+    async (pc: RTCPeerConnection, candidateInit: RTCIceCandidateInit) => {
+      if (pc.signalingState === 'closed') return;
+      if (!pc.remoteDescription) {
+        if (pendingRemoteCandidatesRef.current.length < 150) {
+          pendingRemoteCandidatesRef.current.push(candidateInit);
+        }
+        return;
+      }
+      try {
+        await pc.addIceCandidate(candidateInit);
+      } catch {
+        // Ignore stale or incompatible ICE candidate
+      }
+    },
+    []
+  );
+
+  const flushPendingRemoteCandidates = useCallback(async (pc: RTCPeerConnection) => {
+    if (pc.signalingState === 'closed' || !pc.remoteDescription) return;
+    const queued = pendingRemoteCandidatesRef.current.splice(0);
+    for (const candidateInit of queued) {
+      try {
+        await pc.addIceCandidate(candidateInit);
+      } catch {
+        // Ignore stale or incompatible queued candidate
+      }
+    }
+  }, []);
+
+  const stopProcessedVideo = useCallback(() => {
+    if (processedVideoRef.current) {
+      processedVideoRef.current.stop();
+      processedVideoRef.current = null;
+    }
+  }, []);
+
+  const cleanupMediaAndPeer = useCallback(() => {
+    if (stopRingtoneRef.current) {
+      stopRingtoneRef.current();
+      stopRingtoneRef.current = null;
+    }
+    if (callUnsubRef.current) {
+      callUnsubRef.current();
+      callUnsubRef.current = null;
+    }
+    if (candidatesUnsubRef.current) {
+      candidatesUnsubRef.current();
+      candidatesUnsubRef.current = null;
+    }
+    if (meterTimerRef.current !== null) {
+      window.clearInterval(meterTimerRef.current);
+      meterTimerRef.current = null;
+    }
+    if (statsTimerRef.current !== null) {
+      window.clearInterval(statsTimerRef.current);
+      statsTimerRef.current = null;
+    }
+    if (iceDisconnectTimerRef.current !== null) {
+      window.clearTimeout(iceDisconnectTimerRef.current);
+      iceDisconnectTimerRef.current = null;
+    }
+    if (ringTimeoutRef.current !== null) {
+      window.clearTimeout(ringTimeoutRef.current);
+      ringTimeoutRef.current = null;
+    }
+    if (audioMeterCtxRef.current) {
+      void audioMeterCtxRef.current.close();
+      audioMeterCtxRef.current = null;
+    }
+    stopProcessedVideo();
+    if (pcRef.current) {
+      pcRef.current.close();
+      pcRef.current = null;
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+    }
+    remoteStreamRef.current = null;
+    lastRemoteOfferSdpRef.current = '';
+    lastRemoteAnswerSdpRef.current = '';
+    lastLocalOfferSdpRef.current = '';
+    lastLocalAnswerSdpRef.current = '';
+    pendingRemoteCandidatesRef.current = [];
+    iceRestartCountRef.current = 0;
+    iceRestartInFlightRef.current = false;
+    setLocalStream(null);
+    setRemoteStream(null);
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = null;
+    }
+    setAudioLevel(0);
+    setCallQualityStats({
+      rttMs: null,
+      connectionState: 'new',
+      turnConfigured: turnConfiguredRef.current,
+      reconnecting: false,
+    });
+  }, [stopProcessedVideo]);
+
+  const startMicMeter = useCallback((stream: MediaStream) => {
+    try {
+      const Ctor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return;
+      const ctx = new Ctor();
+      audioMeterCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      meterTimerRef.current = window.setInterval(() => {
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        setAudioLevel(Math.min(100, Math.round((sum / data.length / 128) * 100)));
+      }, 90);
+    } catch {
+      // AudioContext meter is optional
+    }
+  }, []);
+
+  const attachRemoteMedia = useCallback((stream: MediaStream) => {
+    remoteStreamRef.current = stream;
+    setRemoteStream(stream);
+    if (!remoteAudioRef.current) {
+      const audio = new Audio();
+      audio.autoplay = true;
+      remoteAudioRef.current = audio;
+    }
+    remoteAudioRef.current.srcObject = stream;
+    void remoteAudioRef.current.play().catch(() => {});
+  }, []);
+
+  const acquireUserMedia = useCallback(
+    async (
+      wantVideo: boolean,
+      facingMode: 'user' | 'environment' = 'user',
+      prefs: AudioProcessingPrefs = audioPrefs
+    ) => {
+      const audioConstraint: MediaTrackConstraints = {
+        echoCancellation: prefs.echoCancellation,
+        noiseSuppression: prefs.noiseSuppression,
+        autoGainControl: prefs.autoGainControl,
+      };
+      if (!wantVideo) {
+        const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
+        return { stream: audioOnly, hasVideo: false };
+      }
+
+      try {
+        const avStream = await navigator.mediaDevices.getUserMedia({
+          audio: audioConstraint,
+          video: {
+            facingMode,
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+        });
+        return { stream: avStream, hasVideo: avStream.getVideoTracks().length > 0 };
+      } catch {
+        const audioFallback = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
+        return { stream: audioFallback, hasVideo: false };
+      }
+    },
+    [audioPrefs]
+  );
+
+  const syncVideoEffectsPipeline = useCallback(
+    async (nextEffects: VideoEffectsOptions) => {
+      const raw = localStreamRef.current;
+      if (!raw || raw.getVideoTracks().length === 0) return;
+
+      const needsCanvas =
+        nextEffects.filterId !== 'none' ||
+        nextEffects.backgroundId !== 'none' ||
+        nextEffects.lowLightBoost;
+
+      if (!needsCanvas) {
+        stopProcessedVideo();
+        setLocalStream(raw);
+        const rawVideoTrack = raw.getVideoTracks()[0];
+        if (pcRef.current && rawVideoTrack) {
+          const sender = pcRef.current
+            .getSenders()
+            .find((s) => s.track && s.track.kind === 'video');
+          if (sender) {
+            await sender.replaceTrack(rawVideoTrack).catch(() => {});
+          }
+        }
+        return;
+      }
+
+      if (processedVideoRef.current) {
+        processedVideoRef.current.updateOptions(nextEffects);
+        return;
+      }
+
+      const controller = createProcessedVideoStream(raw, nextEffects);
+      processedVideoRef.current = controller;
+      setLocalStream(controller.stream);
+      if (pcRef.current && controller.videoTrack) {
+        const sender = pcRef.current
+          .getSenders()
+          .find((s) => s.track && s.track.kind === 'video');
+        if (sender) {
+          await sender.replaceTrack(controller.videoTrack).catch(() => {});
+        }
+      }
+    },
+    [stopProcessedVideo]
+  );
+
+  const updateVideoEffects = useCallback(
+    (next: VideoEffectsOptions) => {
+      setVideoEffects(next);
+      void syncVideoEffectsPipeline(next);
+    },
+    [syncVideoEffectsPipeline]
+  );
+
+  const updateAudioPrefs = useCallback(async (next: AudioProcessingPrefs) => {
+    setAudioPrefs(next);
+    const audioTrack = localStreamRef.current?.getAudioTracks()[0];
+    if (audioTrack && typeof audioTrack.applyConstraints === 'function') {
+      try {
+        await audioTrack.applyConstraints({
+          echoCancellation: next.echoCancellation,
+          noiseSuppression: next.noiseSuppression,
+          autoGainControl: next.autoGainControl,
+        });
+      } catch {
+        // Device browser constraints unchanged
+      }
+    }
+  }, []);
+
+  const triggerIceRestart = useCallback(async (forceManual = false) => {
+    const pc = pcRef.current;
+    const call = activeCallRef.current;
+    if (!pc || !call || call.direction === 'loopback' || call.status !== 'active') return;
+    if (iceRestartInFlightRef.current) return;
+    if (!forceManual && iceRestartCountRef.current >= 3) return;
+
+    iceRestartInFlightRef.current = true;
+    if (forceManual) {
+      iceRestartCountRef.current = 0;
+    }
+    iceRestartCountRef.current += 1;
+
+    setCallQualityStats((prev) => ({
+      ...prev,
+      reconnecting: true,
+      connectionState: 'reconnecting',
+    }));
+
+    try {
+      if (typeof pc.restartIce === 'function') {
+        pc.restartIce();
+      }
+      if (call.callerId === currentUserId) {
+        const offer = await pc.createOffer({ iceRestart: true });
+        await pc.setLocalDescription(offer);
+        if (offer.sdp) {
+          await updateDoc(doc(db, 'chats', call.chatId, 'calls', call.callId), {
+            offerSdp: offer.sdp,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    } catch {
+      // Transient ICE restart failures will allow manual Reconnect retry
+    } finally {
+      iceRestartInFlightRef.current = false;
+    }
+  }, [currentUserId]);
+
+  const reconnectCall = useCallback(async () => {
+    await triggerIceRestart(true);
+  }, [triggerIceRestart]);
+
+  // Poll WebRTC RTT stats safely and auto-recover on offline -> online switch
+  useEffect(() => {
+    if (!activeCall || activeCall.status !== 'active') return;
+    if (activeCall.direction === 'loopback') {
+      setCallQualityStats({
+        rttMs: 4,
+        connectionState: 'loopback',
+        turnConfigured: turnConfiguredRef.current,
+        reconnecting: false,
+      });
+      return;
+    }
+
+    const handleOnline = () => {
+      const state = pcRef.current?.iceConnectionState;
+      if (state === 'disconnected' || state === 'failed' || state === 'closed') {
+        void triggerIceRestart(true);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+
+    const timer = window.setInterval(async () => {
+      const pc = pcRef.current;
+      if (!pc) return;
+      let rttMs: number | null = null;
+      try {
+        const stats = await pc.getStats();
+        stats.forEach((report) => {
+          if (
+            report.type === 'candidate-pair' &&
+            (report as RTCIceCandidatePairStats).state === 'succeeded'
+          ) {
+            const pair = report as RTCIceCandidatePairStats;
+            if (typeof pair.currentRoundTripTime === 'number') {
+              rttMs = Math.round(pair.currentRoundTripTime * 1000);
+            }
+          }
+        });
+      } catch {
+        // Ignore transient stats errors
+      }
+      const connState = pc.iceConnectionState || pc.connectionState || 'connected';
+      setCallQualityStats({
+        rttMs,
+        connectionState: connState,
+        turnConfigured: turnConfiguredRef.current,
+        reconnecting: connState === 'checking' || connState === 'disconnected',
+      });
+    }, 3000);
+    statsTimerRef.current = timer;
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.clearInterval(timer);
+      if (statsTimerRef.current === timer) statsTimerRef.current = null;
+    };
+  }, [activeCall, triggerIceRestart]);
+
+  const watchedChatIdsKey = useMemo(
+    () =>
+      chats
+        .filter((c) => c.type !== 'self')
+        .slice(0, 20)
+        .map((c) => c.id)
+        .sort()
+        .join(','),
+    [chats]
+  );
+
+  // Reset seen call cache when user account changes
+  useEffect(() => {
+    seenCallIdsRef.current.clear();
+    if (!currentUserId) {
+      setIncomingCall(null);
+      if (stopRingtoneRef.current) {
+        stopRingtoneRef.current();
+        stopRingtoneRef.current = null;
+      }
+    }
+  }, [currentUserId]);
+
+  // Listen for incoming ringing calls across user's chats using stable chat IDs
+  useEffect(() => {
+    if (!currentUserId || !watchedChatIdsKey) return;
+    const chatIds = watchedChatIdsKey.split(',').filter(Boolean);
+    const unsubs: (() => void)[] = [];
+
+    chatIds.forEach((chatId) => {
+      const callsRef = collection(db, 'chats', chatId, 'calls');
+      const q = query(callsRef, where('memberUids', 'array-contains', currentUserId), limit(10));
+      const unsub = onSnapshot(
+        q,
+        (snapshot) => {
+          const chatMeta = chatsMapRef.current.get(chatId);
+          const chatTitle = chatMeta?.title || 'Encrypted Chat';
+          const ringingDocs = snapshot.docs.filter(
+            (d) => (d.data() as VoiceCallSession).status === 'ringing'
+          );
+          ringingDocs.forEach((docSnap) => {
+            const data = docSnap.data() as Omit<VoiceCallSession, 'id' | 'chatId'>;
+            if (data.callerId === currentUserId) return;
+            if (activeCallRef.current) return;
+            const callObj: VoiceCallSession & { chatTitle: string } = {
+              id: docSnap.id,
+              chatId,
+              chatTitle,
+              ...data,
+            };
+            setIncomingCall(callObj);
+            if (!seenCallIdsRef.current.has(docSnap.id)) {
+              seenCallIdsRef.current.add(docSnap.id);
+              if (!stopRingtoneRef.current) {
+                stopRingtoneRef.current = startRingtoneLoop();
+              }
+              if (pushEnabledRef.current) {
+                const isVideo = data.callMode === 'video';
+                void showPushNotification(
+                  `Incoming ${isVideo ? 'Video' : 'Voice'} Call · ${data.callerName}`,
+                  `Tap to answer encrypted ${isVideo ? 'video' : 'voice'} call in ${chatTitle}`,
+                  `call-${docSnap.id}`,
+                  { chatId }
+                );
+              }
+            }
+          });
+          if (ringingDocs.length === 0) {
+            setIncomingCall((prev) => {
+              if (prev && prev.chatId === chatId) {
+                if (stopRingtoneRef.current) {
+                  stopRingtoneRef.current();
+                  stopRingtoneRef.current = null;
+                }
+                return null;
+              }
+              return prev;
+            });
+          }
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, `chats/${chatId}/calls`);
+        }
+      );
+      unsubs.push(unsub);
+    });
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [currentUserId, watchedChatIdsKey]);
+
+  const attachIceStateMonitor = useCallback(
+    (pc: RTCPeerConnection) => {
+      pc.oniceconnectionstatechange = () => {
+        const state = pc.iceConnectionState;
+        if (state === 'connected' || state === 'completed') {
+          if (iceDisconnectTimerRef.current !== null) {
+            window.clearTimeout(iceDisconnectTimerRef.current);
+            iceDisconnectTimerRef.current = null;
+          }
+          iceRestartCountRef.current = 0;
+          setCallQualityStats((prev) => ({
+            ...prev,
+            connectionState: state,
+            reconnecting: false,
+          }));
+        } else if (state === 'failed') {
+          void triggerIceRestart(false);
+        } else if (state === 'disconnected') {
+          setCallQualityStats((prev) => ({
+            ...prev,
+            connectionState: 'disconnected',
+            reconnecting: true,
+          }));
+          if (iceDisconnectTimerRef.current !== null) {
+            window.clearTimeout(iceDisconnectTimerRef.current);
+          }
+          iceDisconnectTimerRef.current = window.setTimeout(() => {
+            if (pcRef.current?.iceConnectionState === 'disconnected') {
+              void triggerIceRestart(false);
+            }
+          }, 2800);
+        }
+      };
+    },
+    [triggerIceRestart]
+  );
+
+  const startCall = useCallback(
+    async (chat: ChatRoom, mode: CallMode = 'voice') => {
+      if (!currentUserId) return;
+      setCallError(null);
+      cleanupMediaAndPeer();
+
+      const rtcConfig = await fetchRtcConfiguration(currentUserId);
+      turnConfiguredRef.current = rtcConfig.turnConfigured;
+
+      let stream: MediaStream;
+      let hasVideo = false;
+      try {
+        const res = await acquireUserMedia(mode === 'video', 'user');
+        stream = res.stream;
+        hasVideo = res.hasVideo;
+        if (mode === 'video' && !hasVideo) {
+          setCallError('Camera unavailable — continuing call with encrypted voice audio.');
+        }
+      } catch (err) {
+        setCallError(
+          err instanceof Error
+            ? `Microphone access needed for calls (${err.message}).`
+            : 'Microphone access needed for calls.'
+        );
+        return;
+      }
+
+      localStreamRef.current = stream;
+      setLocalStream(stream);
+      startMicMeter(stream);
+
+      if (chat.type === 'self' || chat.memberUids.length === 1) {
+        setActiveCall({
+          callId: `loopback_${Date.now()}`,
+          chatId: chat.id,
+          chatTitle: chat.title,
+          callerId: currentUserId,
+          callerName: currentUserName,
+          direction: 'loopback',
+          callMode: mode,
+          status: 'active',
+          isMuted: false,
+          isSpeakerMuted: false,
+          isOnHold: false,
+          isVideoEnabled: hasVideo,
+          facingMode: 'user',
+          startedAtMs: Date.now(),
+        });
+        if (hasVideo) void syncVideoEffectsPipeline(videoEffects);
+        return;
+      }
+
+      const pc = new RTCPeerConnection({ iceServers: rtcConfig.iceServers });
+      pcRef.current = pc;
+      attachIceStateMonitor(pc);
+      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+      const incomingMedia = new MediaStream();
+      pc.ontrack = (event) => {
+        const tracks = event.streams[0]?.getTracks() || [event.track];
+        tracks.forEach((track) => {
+          if (!incomingMedia.getTracks().some((t) => t.id === track.id)) {
+            incomingMedia.addTrack(track);
+          }
+        });
+        attachRemoteMedia(new MediaStream(incomingMedia.getTracks()));
+      };
+
+      const callId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      const callDocRef = doc(db, 'chats', chat.id, 'calls', callId);
+      const candidatesRef = collection(db, 'chats', chat.id, 'calls', callId, 'candidates');
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          void addDoc(candidatesRef, {
+            senderId: currentUserId,
+            memberUids: chat.memberUids,
+            candidate: event.candidate.candidate,
+            sdpMid: event.candidate.sdpMid ?? '',
+            sdpMLineIndex: event.candidate.sdpMLineIndex ?? 0,
+            createdAt: serverTimestamp(),
+          }).catch((e) => console.warn('ICE candidate write warning:', e));
+        }
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      lastLocalOfferSdpRef.current = offer.sdp || '';
+
+      try {
+        await setDoc(callDocRef, {
+          callerId: currentUserId,
+          callerName: currentUserName,
+          memberUids: chat.memberUids,
+          status: 'ringing',
+          callMode: mode,
+          offerSdp: offer.sdp || '',
+          startedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        cleanupMediaAndPeer();
+        handleFirestoreError(error, OperationType.CREATE, `chats/${chat.id}/calls/${callId}`);
+      }
+
+      setActiveCall({
+        callId,
+        chatId: chat.id,
+        chatTitle: chat.title,
+        callerId: currentUserId,
+        callerName: currentUserName,
+        direction: 'outgoing',
+        callMode: mode,
+        status: 'ringing',
+        isMuted: false,
+        isSpeakerMuted: false,
+        isOnHold: false,
+        isVideoEnabled: hasVideo,
+        facingMode: 'user',
+        startedAtMs: Date.now(),
+      });
+      if (hasVideo) void syncVideoEffectsPipeline(videoEffects);
+
+      ringTimeoutRef.current = window.setTimeout(() => {
+        const current = activeCallRef.current;
+        if (!current || current.callId !== callId || current.status !== 'ringing') return;
+        cleanupMediaAndPeer();
+        setActiveCall(null);
+        setCallError(`No answer from ${chat.title} — call marked as missed.`);
+        void updateDoc(callDocRef, {
+          status: 'missed',
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }, 60_000);
+
+      callUnsubRef.current = onSnapshot(
+        callDocRef,
+        async (snap) => {
+          const data = snap.data() as Omit<VoiceCallSession, 'id' | 'chatId'> | undefined;
+          if (!data) return;
+          if (
+            data.status === 'active' &&
+            data.answerSdp &&
+            data.answerSdp !== lastRemoteAnswerSdpRef.current &&
+            data.answerSdp !== lastLocalAnswerSdpRef.current &&
+            pc.signalingState !== 'closed'
+          ) {
+            if (ringTimeoutRef.current !== null) {
+              window.clearTimeout(ringTimeoutRef.current);
+              ringTimeoutRef.current = null;
+            }
+            lastRemoteAnswerSdpRef.current = data.answerSdp;
+            try {
+              await pc.setRemoteDescription({ type: 'answer', sdp: data.answerSdp });
+              await flushPendingRemoteCandidates(pc);
+              setActiveCall((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      status: 'active',
+                      callMode: data.callMode === 'video' ? 'video' : prev.callMode,
+                      startedAtMs: prev.status === 'ringing' ? Date.now() : prev.startedAtMs,
+                    }
+                  : null
+              );
+            } catch {
+              // Ignore stale SDP answer transitions during ICE restart or close
+            }
+          } else if (
+            data.status === 'active' &&
+            data.offerSdp &&
+            data.offerSdp !== lastRemoteOfferSdpRef.current &&
+            data.offerSdp !== lastLocalOfferSdpRef.current &&
+            pc.signalingState !== 'closed'
+          ) {
+            lastRemoteOfferSdpRef.current = data.offerSdp;
+            try {
+              await pc.setRemoteDescription({ type: 'offer', sdp: data.offerSdp });
+              await flushPendingRemoteCandidates(pc);
+              const newAnswer = await pc.createAnswer();
+              await pc.setLocalDescription(newAnswer);
+              lastLocalAnswerSdpRef.current = newAnswer.sdp || '';
+              setActiveCall((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      callMode: data.callMode === 'video' ? 'video' : prev.callMode,
+                    }
+                  : null
+              );
+              await updateDoc(callDocRef, {
+                answerSdp: newAnswer.sdp || '',
+                updatedAt: serverTimestamp(),
+              });
+            } catch {
+              // Ignore transient renegotiation collisions
+            }
+          } else if (
+            data.status === 'ended' ||
+            data.status === 'declined' ||
+            data.status === 'missed'
+          ) {
+            cleanupMediaAndPeer();
+            setActiveCall(null);
+          }
+        },
+        (error) => handleFirestoreError(error, OperationType.GET, `chats/${chat.id}/calls/${callId}`)
+      );
+
+      const candQuery = query(
+        candidatesRef,
+        where('memberUids', 'array-contains', currentUserId),
+        limit(100)
+      );
+      candidatesUnsubRef.current = onSnapshot(
+        candQuery,
+        (snapshot) => {
+          snapshot.docChanges().forEach((change) => {
+            if (change.type === 'added') {
+              const cand = change.doc.data();
+              if (cand.senderId !== currentUserId && cand.candidate) {
+                void queueOrAddRemoteCandidate(pc, {
+                  candidate: cand.candidate as string,
+                  sdpMid: (cand.sdpMid as string) || undefined,
+                  sdpMLineIndex:
+                    typeof cand.sdpMLineIndex === 'number' ? cand.sdpMLineIndex : undefined,
+                });
+              }
+            }
+          });
+        },
+        (error) =>
+          handleFirestoreError(
+            error,
+            OperationType.LIST,
+            `chats/${chat.id}/calls/${callId}/candidates`
+          )
+      );
+    },
+    [
+      currentUserId,
+      currentUserName,
+      cleanupMediaAndPeer,
+      acquireUserMedia,
+      startMicMeter,
+      attachRemoteMedia,
+      attachIceStateMonitor,
+      syncVideoEffectsPipeline,
+      flushPendingRemoteCandidates,
+      queueOrAddRemoteCandidate,
+      videoEffects,
+    ]
+  );
+
+  const answerIncomingCall = useCallback(async () => {
+    if (!incomingCall || !currentUserId) return;
+    setCallError(null);
+    const call = incomingCall;
+    const mode: CallMode = call.callMode === 'video' ? 'video' : 'voice';
+    setIncomingCall(null);
+    if (stopRingtoneRef.current) {
+      stopRingtoneRef.current();
+      stopRingtoneRef.current = null;
+    }
+
+    const rtcConfig = await fetchRtcConfiguration(currentUserId);
+    turnConfiguredRef.current = rtcConfig.turnConfigured;
+
+    let stream: MediaStream;
+    let hasVideo = false;
+    try {
+      const res = await acquireUserMedia(mode === 'video', 'user');
+      stream = res.stream;
+      hasVideo = res.hasVideo;
+    } catch (err) {
+      setCallError(
+        err instanceof Error
+          ? `Microphone access needed to answer (${err.message}).`
+          : 'Microphone access needed to answer.'
+      );
+      return;
+    }
+
+    localStreamRef.current = stream;
+    setLocalStream(stream);
+    startMicMeter(stream);
+
+    const pc = new RTCPeerConnection({ iceServers: rtcConfig.iceServers });
+    pcRef.current = pc;
+    attachIceStateMonitor(pc);
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+    const incomingMedia = new MediaStream();
+    pc.ontrack = (event) => {
+      const tracks = event.streams[0]?.getTracks() || [event.track];
+      tracks.forEach((track) => {
+        if (!incomingMedia.getTracks().some((t) => t.id === track.id)) {
+          incomingMedia.addTrack(track);
+        }
+      });
+      attachRemoteMedia(new MediaStream(incomingMedia.getTracks()));
+    };
+
+    const callDocRef = doc(db, 'chats', call.chatId, 'calls', call.id);
+    const candidatesRef = collection(db, 'chats', call.chatId, 'calls', call.id, 'candidates');
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        void addDoc(candidatesRef, {
+          senderId: currentUserId,
+          memberUids: call.memberUids,
+          candidate: event.candidate.candidate,
+          sdpMid: event.candidate.sdpMid ?? '',
+          sdpMLineIndex: event.candidate.sdpMLineIndex ?? 0,
+          createdAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+    };
+
+    if (call.offerSdp) {
+      lastRemoteOfferSdpRef.current = call.offerSdp;
+      await pc.setRemoteDescription({ type: 'offer', sdp: call.offerSdp });
+      await flushPendingRemoteCandidates(pc);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      lastLocalAnswerSdpRef.current = answer.sdp || '';
+      try {
+        await updateDoc(callDocRef, {
+          status: 'active',
+          answerSdp: answer.sdp || '',
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        cleanupMediaAndPeer();
+        handleFirestoreError(error, OperationType.UPDATE, `chats/${call.chatId}/calls/${call.id}`);
+      }
+    }
+
+    setActiveCall({
+      callId: call.id,
+      chatId: call.chatId,
+      chatTitle: call.chatTitle,
+      callerId: call.callerId,
+      callerName: call.callerName,
+      direction: 'incoming',
+      callMode: mode,
+      status: 'active',
+      isMuted: false,
+      isSpeakerMuted: false,
+      isOnHold: false,
+      isVideoEnabled: hasVideo,
+      facingMode: 'user',
+      startedAtMs: Date.now(),
+    });
+    if (hasVideo) void syncVideoEffectsPipeline(videoEffects);
+
+    callUnsubRef.current = onSnapshot(
+      callDocRef,
+      async (snap) => {
+        const data = snap.data() as Omit<VoiceCallSession, 'id' | 'chatId'> | undefined;
+        if (!data) return;
+        if (
+          data.status === 'active' &&
+          data.offerSdp &&
+          data.offerSdp !== lastRemoteOfferSdpRef.current &&
+          data.offerSdp !== lastLocalOfferSdpRef.current &&
+          pc.signalingState !== 'closed'
+        ) {
+          lastRemoteOfferSdpRef.current = data.offerSdp;
+          try {
+            await pc.setRemoteDescription({ type: 'offer', sdp: data.offerSdp });
+            await flushPendingRemoteCandidates(pc);
+            const newAnswer = await pc.createAnswer();
+            await pc.setLocalDescription(newAnswer);
+            lastLocalAnswerSdpRef.current = newAnswer.sdp || '';
+            setActiveCall((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    callMode: data.callMode === 'video' ? 'video' : prev.callMode,
+                  }
+                : null
+            );
+            await updateDoc(callDocRef, {
+              answerSdp: newAnswer.sdp || '',
+              updatedAt: serverTimestamp(),
+            });
+          } catch {
+            // Ignore transient renegotiation collisions
+          }
+        } else if (
+          data.status === 'active' &&
+          data.answerSdp &&
+          data.answerSdp !== lastRemoteAnswerSdpRef.current &&
+          data.answerSdp !== lastLocalAnswerSdpRef.current &&
+          pc.signalingState !== 'closed'
+        ) {
+          lastRemoteAnswerSdpRef.current = data.answerSdp;
+          try {
+            await pc.setRemoteDescription({ type: 'answer', sdp: data.answerSdp });
+            await flushPendingRemoteCandidates(pc);
+          } catch {
+            // Ignore transient answer collisions
+          }
+        } else if (
+          data.status === 'ended' ||
+          data.status === 'declined' ||
+          data.status === 'missed'
+        ) {
+          cleanupMediaAndPeer();
+          setActiveCall(null);
+        }
+      },
+      (error) =>
+        handleFirestoreError(error, OperationType.GET, `chats/${call.chatId}/calls/${call.id}`)
+    );
+
+    const candQuery = query(
+      candidatesRef,
+      where('memberUids', 'array-contains', currentUserId),
+      limit(100)
+    );
+    candidatesUnsubRef.current = onSnapshot(
+      candQuery,
+      (snapshot) => {
+        snapshot.docChanges().forEach((change) => {
+          if (change.type === 'added') {
+            const cand = change.doc.data();
+            if (cand.senderId !== currentUserId && cand.candidate) {
+              void queueOrAddRemoteCandidate(pc, {
+                candidate: cand.candidate as string,
+                sdpMid: (cand.sdpMid as string) || undefined,
+                sdpMLineIndex:
+                  typeof cand.sdpMLineIndex === 'number' ? cand.sdpMLineIndex : undefined,
+              });
+            }
+          }
+        });
+      },
+      (error) =>
+        handleFirestoreError(
+          error,
+          OperationType.LIST,
+          `chats/${call.chatId}/calls/${call.id}/candidates`
+        )
+    );
+  }, [
+    incomingCall,
+    currentUserId,
+    acquireUserMedia,
+    startMicMeter,
+    attachRemoteMedia,
+    attachIceStateMonitor,
+    cleanupMediaAndPeer,
+    syncVideoEffectsPipeline,
+    flushPendingRemoteCandidates,
+    queueOrAddRemoteCandidate,
+    videoEffects,
+  ]);
+
+  const declineIncomingCall = useCallback(async () => {
+    if (!incomingCall) return;
+    const call = incomingCall;
+    setIncomingCall(null);
+    if (stopRingtoneRef.current) {
+      stopRingtoneRef.current();
+      stopRingtoneRef.current = null;
+    }
+    try {
+      await updateDoc(doc(db, 'chats', call.chatId, 'calls', call.id), {
+        status: 'declined',
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `chats/${call.chatId}/calls/${call.id}`);
+    }
+  }, [incomingCall]);
+
+  const endActiveCall = useCallback(async () => {
+    if (!activeCall) return;
+    const current = activeCall;
+    setActiveCall(null);
+    cleanupMediaAndPeer();
+    if (current.direction === 'loopback') return;
+    try {
+      await updateDoc(doc(db, 'chats', current.chatId, 'calls', current.callId), {
+        status: 'ended',
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.warn('Call end update warning:', error);
+    }
+  }, [activeCall, cleanupMediaAndPeer]);
+
+  const toggleMute = useCallback(() => {
+    setActiveCall((prev) => {
+      if (!prev) return null;
+      const nextMuted = !prev.isMuted;
+      localStreamRef.current?.getAudioTracks().forEach((t) => {
+        t.enabled = !nextMuted && !prev.isOnHold;
+      });
+      return { ...prev, isMuted: nextMuted };
+    });
+  }, []);
+
+  const toggleHold = useCallback(() => {
+    setActiveCall((prev) => {
+      if (!prev) return null;
+      const nextHold = !prev.isOnHold;
+      localStreamRef.current?.getAudioTracks().forEach((t) => {
+        t.enabled = !nextHold && !prev.isMuted;
+      });
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.muted = nextHold || prev.isSpeakerMuted;
+      }
+      return { ...prev, isOnHold: nextHold };
+    });
+  }, []);
+
+  const toggleSpeaker = useCallback(() => {
+    setActiveCall((prev) => {
+      if (!prev) return null;
+      const nextSpeakerMuted = !prev.isSpeakerMuted;
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.muted = nextSpeakerMuted || prev.isOnHold;
+      }
+      return { ...prev, isSpeakerMuted: nextSpeakerMuted };
+    });
+  }, []);
+
+  const toggleVideo = useCallback(async () => {
+    const current = activeCallRef.current;
+    if (!current) return;
+    const tracks = localStreamRef.current?.getVideoTracks() || [];
+    if (tracks.length > 0) {
+      const nextEnabled = !current.isVideoEnabled;
+      tracks.forEach((t) => {
+        t.enabled = nextEnabled;
+      });
+      processedVideoRef.current?.stream.getVideoTracks().forEach((t) => {
+        t.enabled = nextEnabled;
+      });
+      setActiveCall((prev) =>
+        prev
+          ? {
+              ...prev,
+              callMode: nextEnabled ? 'video' : prev.callMode,
+              isVideoEnabled: nextEnabled,
+            }
+          : null
+      );
+      return;
+    }
+
+    // Upgrade voice call to live video call with 1 tap
+    try {
+      const camStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: current.facingMode,
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+      });
+      const camTrack = camStream.getVideoTracks()[0];
+      if (!camTrack) return;
+
+      if (!localStreamRef.current) {
+        localStreamRef.current = new MediaStream([camTrack]);
+      } else {
+        localStreamRef.current.addTrack(camTrack);
+      }
+      const nextLocal = new MediaStream(localStreamRef.current.getTracks());
+      setLocalStream(nextLocal);
+      setActiveCall((prev) =>
+        prev
+          ? {
+              ...prev,
+              callMode: 'video',
+              isVideoEnabled: true,
+            }
+          : null
+      );
+
+      if (pcRef.current && current.direction !== 'loopback') {
+        const existingSender = pcRef.current
+          .getSenders()
+          .find((s) => s.track && s.track.kind === 'video');
+        if (existingSender) {
+          await existingSender.replaceTrack(camTrack);
+        } else {
+          pcRef.current.addTrack(camTrack, localStreamRef.current);
+          const offer = await pcRef.current.createOffer();
+          await pcRef.current.setLocalDescription(offer);
+          if (offer.sdp) {
+            lastLocalOfferSdpRef.current = offer.sdp;
+            await updateDoc(doc(db, 'chats', current.chatId, 'calls', current.callId), {
+              callMode: 'video',
+              offerSdp: offer.sdp,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      }
+
+      void syncVideoEffectsPipeline(videoEffects);
+    } catch {
+      setCallError('Camera access is needed to switch to video.');
+    }
+  }, [syncVideoEffectsPipeline, videoEffects]);
+
+  const switchCamera = useCallback(async () => {
+    if (!activeCall || activeCall.callMode !== 'video') return;
+    const nextFacing: 'user' | 'environment' =
+      activeCall.facingMode === 'user' ? 'environment' : 'user';
+    try {
+      const nextCamStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: nextFacing,
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+      });
+      const newTrack = nextCamStream.getVideoTracks()[0];
+      if (!newTrack) return;
+
+      stopProcessedVideo();
+      const oldTracks = localStreamRef.current?.getVideoTracks() || [];
+      oldTracks.forEach((t) => {
+        t.stop();
+        localStreamRef.current?.removeTrack(t);
+      });
+      localStreamRef.current?.addTrack(newTrack);
+      newTrack.enabled = activeCall.isVideoEnabled;
+
+      if (pcRef.current) {
+        const sender = pcRef.current
+          .getSenders()
+          .find((s) => s.track && s.track.kind === 'video');
+        if (sender) {
+          await sender.replaceTrack(newTrack);
+        }
+      }
+
+      if (localStreamRef.current) {
+        setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
+      }
+      setActiveCall((prev) => (prev ? { ...prev, facingMode: nextFacing } : null));
+      void syncVideoEffectsPipeline(videoEffects);
+    } catch {
+      setCallError('Unable to switch camera on this device.');
+    }
+  }, [activeCall, stopProcessedVideo, syncVideoEffectsPipeline, videoEffects]);
+
+  useEffect(() => {
+    return () => {
+      cleanupMediaAndPeer();
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.srcObject = null;
+        remoteAudioRef.current = null;
+      }
+    };
+  }, [cleanupMediaAndPeer]);
+
+  return {
+    activeCall,
+    incomingCall,
+    audioLevel,
+    callError,
+    localStream,
+    remoteStream,
+    videoEffects,
+    audioPrefs,
+    callQualityStats,
+    clearCallError: () => setCallError(null),
+    startCall,
+    answerIncomingCall,
+    declineIncomingCall,
+    endActiveCall,
+    toggleMute,
+    toggleHold,
+    toggleSpeaker,
+    toggleVideo,
+    switchCamera,
+    reconnectCall,
+    updateVideoEffects,
+    updateAudioPrefs,
+  };
+}

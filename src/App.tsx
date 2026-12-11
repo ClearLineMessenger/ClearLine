@@ -1,0 +1,4794 @@
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { collection, doc, limit, onSnapshot, query, where } from 'firebase/firestore';
+import {
+  Activity,
+  Archive,
+  BookUser,
+  Compass,
+  Globe,
+  KeyRound,
+  Layers,
+  MessageSquare,
+  Phone,
+  Plus,
+  Radio,
+  Settings,
+  Shield,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { AuthScreen } from './components/AuthScreen';
+import { BiometricLockScreen } from './components/BiometricLockScreen';
+import { ChatViewport } from './components/ChatViewport';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import type {
+  MediaEditorApplyResult,
+  MediaEditorInitialMedia,
+} from './components/MediaEditorModal';
+import { Sidebar } from './components/Sidebar';
+import type { SupportTab } from './components/SupportModal';
+import type { UniversalSearchTab } from './components/UniversalSearchModal';
+import { VoiceCallOverlay } from './components/VoiceCallOverlay';
+import { useGlobalFeedPosts } from './hooks/useGlobalFeedPosts';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { resetRtcConfigCache, useVoiceCall } from './hooks/useVoiceCall';
+
+const AdminPanelModal = lazy(() =>
+  import('./components/AdminPanelModal').then((m) => ({ default: m.AdminPanelModal }))
+);
+const ArchivedVaultModal = lazy(() =>
+  import('./components/ArchivedVaultModal').then((m) => ({ default: m.ArchivedVaultModal }))
+);
+const ContactsManagerModal = lazy(() =>
+  import('./components/ContactsManagerModal').then((m) => ({ default: m.ContactsManagerModal }))
+);
+const DemoAiCallModal = lazy(() =>
+  import('./components/DemoAiCallModal').then((m) => ({ default: m.DemoAiCallModal }))
+);
+const DiagnosticsModal = lazy(() =>
+  import('./components/DiagnosticsModal').then((m) => ({ default: m.DiagnosticsModal }))
+);
+const DiscoverPeopleModal = lazy(() =>
+  import('./components/DiscoverPeopleModal').then((m) => ({ default: m.DiscoverPeopleModal }))
+);
+const ForwardMessageModal = lazy(() =>
+  import('./components/ForwardMessageModal').then((m) => ({ default: m.ForwardMessageModal }))
+);
+const GlobalFeedModal = lazy(() =>
+  import('./components/GlobalFeedModal').then((m) => ({ default: m.GlobalFeedModal }))
+);
+const KeyBackupModal = lazy(() =>
+  import('./components/KeyBackupModal').then((m) => ({ default: m.KeyBackupModal }))
+);
+const MediaEditorModal = lazy(() =>
+  import('./components/MediaEditorModal').then((m) => ({ default: m.MediaEditorModal }))
+);
+const NewChatModal = lazy(() =>
+  import('./components/NewChatModal').then((m) => ({ default: m.NewChatModal }))
+);
+const PagesGroupsModal = lazy(() =>
+  import('./components/PagesGroupsModal').then((m) => ({ default: m.PagesGroupsModal }))
+);
+const ProfileSetupModal = lazy(() =>
+  import('./components/ProfileSetupModal').then((m) => ({ default: m.ProfileSetupModal }))
+);
+const ProfileViewerModal = lazy(() =>
+  import('./components/ProfileViewerModal').then((m) => ({ default: m.ProfileViewerModal }))
+);
+const QuickCallModal = lazy(() =>
+  import('./components/QuickCallModal').then((m) => ({ default: m.QuickCallModal }))
+);
+const ReportModal = lazy(() =>
+  import('./components/ReportModal').then((m) => ({ default: m.ReportModal }))
+);
+const SafetyNumberModal = lazy(() =>
+  import('./components/SafetyNumberModal').then((m) => ({ default: m.SafetyNumberModal }))
+);
+const ScheduledMessagesModal = lazy(() =>
+  import('./components/ScheduledMessagesModal').then((m) => ({ default: m.ScheduledMessagesModal }))
+);
+const SettingsDrawer = lazy(() =>
+  import('./components/SettingsDrawer').then((m) => ({ default: m.SettingsDrawer }))
+);
+const StatusStoriesModal = lazy(() =>
+  import('./components/StatusStoriesModal').then((m) => ({ default: m.StatusStoriesModal }))
+);
+const SupportModal = lazy(() =>
+  import('./components/SupportModal').then((m) => ({ default: m.SupportModal }))
+);
+const UniversalSearchModal = lazy(() =>
+  import('./components/UniversalSearchModal').then((m) => ({ default: m.UniversalSearchModal }))
+);
+const UserProfileModal = lazy(() =>
+  import('./components/UserProfileModal').then((m) => ({ default: m.UserProfileModal }))
+);
+import {
+  archiveIndividualMessage,
+  blockUserAccount,
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  canViewerCallUser,
+  canViewerSeeOnlineStatus,
+  canViewerSeeStatusPost,
+  checkIsAdmin,
+  clearChatHistoryForUser,
+  createEncryptedDirectChat,
+  createEncryptedGroupChat,
+  createGlobalFeedPost,
+  createScheduledMessage,
+  createSelfSyncRoom,
+  createStatusPost,
+  DEFAULT_WORKSPACE_SETTINGS,
+  deleteEncryptedMessage,
+  editEncryptedMessage,
+  extendLiveLocationShare,
+  fetchChatMessageChunks,
+  fetchEncryptedKeyBackup,
+  hideContentItem,
+  initializeUserIdentityAndProfile,
+  isHiddenItemActive,
+  lookupUserByEmailOrUid,
+  processDueScheduledMessages,
+  purgeOrDeleteChatRoom,
+  resetChatCustomization,
+  resolveGlobalFeedAudienceUids,
+  resolveRoomKeyForChat,
+  saveChatCustomization,
+  savePushDeviceSubscription,
+  saveUserContact,
+  setChatTypingState,
+  setLiveLocationStatus,
+  startOrPingLiveLocationShare,
+  subscribeChatLiveLocations,
+  toggleArchiveChat,
+  toggleChatPinOrMute,
+  toggleMessageReaction,
+  toggleStatusReaction,
+  unarchiveIndividualMessage,
+  unblockUserAccount,
+  unhideContentItem,
+  updateChatDisappearingTimer,
+  updateUserPreferences,
+  updateUserProfileAndDirectory,
+  verifyDirectChatPermission,
+} from './lib/chatService';
+import {
+  decryptMediaChunks,
+  decryptPayload,
+  encryptMediaChunks,
+  encryptPayload,
+  normalizePhoneNumber,
+} from './lib/crypto';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isFirebaseAuthPopupRaceError,
+  isFirestoreUnavailableError,
+  OperationType,
+  signInWithGooglePopup,
+  signOutAuth,
+  testConnection,
+} from './lib/firebase';
+import {
+  getDiagnosticsSnapshot,
+  installGlobalErrorMonitor,
+  runAutoHealthScan,
+  setAutoDiagnosticsEnabled,
+  subscribeDiagnostics,
+  type DiagnosticFixActionId,
+  type DiagnosticsSnapshot,
+} from './lib/autoDiagnostics';
+import {
+  clearAllMediaDrafts,
+  listMediaDrafts,
+  type DraftTargetDestination,
+} from './lib/mediaDrafts';
+import {
+  buildEncryptedLocationMessageText,
+  detectDeviceGpsLocation,
+  type WorldwidePlaceSuggestion,
+} from './lib/geolocation';
+import { applyDocumentLocale, detectBrowserLocale } from './lib/locales';
+import { useTranslation } from './lib/i18n';
+import {
+  playMessageChime,
+  registerPushSubscription,
+  showPushNotification,
+} from './lib/notifications';
+import { clearTranslationCache } from './lib/translator';
+import { scrubLocalDeviceData } from './lib/urlSafety';
+import {
+  clearAllOfflineOutbox,
+  enqueueOfflineMessage,
+  flushOfflineOutbox,
+  listOfflineMessages,
+  removeOfflineMessage,
+  sendEncryptedMessageBatch,
+} from './lib/offlineQueue';
+import type {
+  ArchivedMessage,
+  BlockedUser,
+  CallMode,
+  CallPermission,
+  ChatBubbleStyle,
+  ChatCustomization,
+  ChatRoom,
+  ChatWallpaperPatternId,
+  ContentReport,
+  DecryptedMessage,
+  EncryptedMessageDoc,
+  FollowEdge,
+  GlobalFeedAudience,
+  GroupInvitePermission,
+  HiddenContentItem,
+  HiddenContentTargetType,
+  HideDurationMode,
+  LiveLocationPrecisionMode,
+  LiveLocationShare,
+  LiveLocationTransportMode,
+  MessageKind,
+  MessagePermission,
+  OfflineOutboxItem,
+  OnlineVisibility,
+  PhoneContact,
+  ProfileVisibility,
+  RegistrationDraft,
+  ReportTargetInput,
+  ScheduledMessage,
+  StatusDurationHours,
+  StatusPost,
+  StatusVisibility,
+  SupportTicket,
+  SystemAnnouncement,
+  ThemePreference,
+  TypingIndicatorDoc,
+  UserContact,
+  UserDirectoryEntry,
+  UserPresence,
+  UserPrivateProfile,
+  WorkspaceSettings,
+} from './types/chat';
+
+async function buildEncryptedOutboxPayload(
+  roomKey: CryptoKey,
+  input: { text: string; mediaDataUrl?: string; forwarded?: boolean }
+): Promise<{
+  ciphertext: string;
+  iv: string;
+  chunkCount?: number;
+  encryptedChunks?: { index: number; ciphertext: string; iv: string }[];
+}> {
+  const direct = await encryptPayload(roomKey, {
+    text: input.text,
+    mediaDataUrl: input.mediaDataUrl,
+    ...(input.forwarded ? { forwarded: true } : {}),
+  });
+  if (direct.ciphertext.length <= 440000) {
+    return { ciphertext: direct.ciphertext, iv: direct.iv };
+  }
+  if (!input.mediaDataUrl) {
+    throw new Error('Encrypted message exceeds maximum single-document size.');
+  }
+  const metaEncrypted = await encryptPayload(roomKey, {
+    text: input.text,
+    ...(input.forwarded ? { forwarded: true } : {}),
+  });
+  const encryptedChunks = await encryptMediaChunks(roomKey, input.mediaDataUrl, 300000);
+  return {
+    ciphertext: metaEncrypted.ciphertext,
+    iv: metaEncrypted.iv,
+    chunkCount: encryptedChunks.length,
+    encryptedChunks,
+  };
+}
+
+function ClearLineApp() {
+  const isOnline = useOnlineStatus();
+  const [firestoreOffline, setFirestoreOffline] = useState(false);
+  const [theme, setTheme] = useState<ThemePreference>(() => {
+    const saved = localStorage.getItem('clearline_theme');
+    return saved === 'light' ? 'light' : 'dark';
+  });
+  const [guestLocale, setGuestLocale] = useState<string>(() => {
+    return localStorage.getItem('clearline_locale') || detectBrowserLocale();
+  });
+
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const registrationDraftRef = useRef<RegistrationDraft | undefined>(undefined);
+  const signInInFlightRef = useRef(false);
+
+  const [profile, setProfile] = useState<UserPrivateProfile | null>(null);
+  const [currentPresence, setCurrentPresence] = useState<UserPresence>('online');
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [myPrivateKey, setMyPrivateKey] = useState<CryptoKey | null>(null);
+  const [myPublicKeyJwk, setMyPublicKeyJwk] = useState<JsonWebKey | null>(null);
+  const [myFingerprint, setMyFingerprint] = useState<string>('');
+  const [isLocked, setIsLocked] = useState(false);
+
+  const [workspaceSettings, setWorkspaceSettings] = useState<
+    Omit<WorkspaceSettings, 'updatedBy' | 'updatedAt'>
+  >(DEFAULT_WORKSPACE_SETTINGS);
+  const [announcements, setAnnouncements] = useState<SystemAnnouncement[]>([]);
+
+  const [chats, setChats] = useState<ChatRoom[]>([]);
+  const [roomKeys, setRoomKeys] = useState<Record<string, CryptoKey>>({});
+  const roomKeysRef = useRef<Record<string, CryptoKey>>({});
+  const [decryptedPreviews, setDecryptedPreviews] = useState<Record<string, string>>({});
+  const [contacts, setContacts] = useState<UserContact[]>([]);
+  const [phoneContacts, setPhoneContacts] = useState<PhoneContact[]>([]);
+  const [archivedMessages, setArchivedMessages] = useState<ArchivedMessage[]>([]);
+  const [chatCustomizations, setChatCustomizations] = useState<Record<string, ChatCustomization>>(
+    {}
+  );
+  const chatCustomizationsRef = useRef<Record<string, ChatCustomization>>({});
+  chatCustomizationsRef.current = chatCustomizations;
+  const [peerDirectories, setPeerDirectories] = useState<Record<string, UserDirectoryEntry>>({});
+  const [myFollowingEdges, setMyFollowingEdges] = useState<FollowEdge[]>([]);
+  const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([]);
+  const [hiddenContentItems, setHiddenContentItems] = useState<HiddenContentItem[]>([]);
+  const [mySupportTickets, setMySupportTickets] = useState<SupportTicket[]>([]);
+  const [myReports, setMyReports] = useState<ContentReport[]>([]);
+
+  const [soundAlertsEnabled, setSoundAlertsEnabled] = useState<boolean>(() => {
+    return localStorage.getItem('clearline_sound_enabled') !== 'false';
+  });
+  const [enterToSend, setEnterToSend] = useState<boolean>(() => {
+    return localStorage.getItem('clearline_enter_to_send') !== 'false';
+  });
+  const [imageQualityPreset, setImageQualityPreset] = useState<'standard' | 'saver'>(() => {
+    return localStorage.getItem('clearline_image_quality') === 'saver' ? 'saver' : 'standard';
+  });
+  const [textScalePct, setTextScalePct] = useState<number>(() => {
+    const raw = Number(localStorage.getItem('clearline_text_scale') || 100);
+    return Number.isFinite(raw) && raw >= 90 && raw <= 120 ? raw : 100;
+  });
+  const [autoLockMinutes, setAutoLockMinutes] = useState<number>(() => {
+    const raw = Number(localStorage.getItem('clearline_auto_lock_mins') || 0);
+    return Number.isFinite(raw) && raw >= 0 && raw <= 30 ? raw : 0;
+  });
+  const [defaultStatusHours, setDefaultStatusHours] = useState<StatusDurationHours>(() => {
+    const raw = Number(localStorage.getItem('clearline_default_status_hours') || 24);
+    const valid = [24, 48, 72, 96, 120, 144, 168];
+    return (valid.includes(raw) ? raw : 24) as StatusDurationHours;
+  });
+  const [showStatusStrip, setShowStatusStrip] = useState<boolean>(() => {
+    return localStorage.getItem('clearline_show_status_strip') !== 'false';
+  });
+  const [showSmartReplies, setShowSmartReplies] = useState<boolean>(() => {
+    return localStorage.getItem('clearline_show_smart_replies') !== 'false';
+  });
+  const [liveLocationDefaultMins, setLiveLocationDefaultMins] = useState<number>(() => {
+    const raw = Number(localStorage.getItem('clearline_live_loc_mins') || 30);
+    return Number.isFinite(raw) && raw >= 1 && raw <= 1440 ? raw : 30;
+  });
+  const [livePingIntervalSec, setLivePingIntervalSec] = useState<number>(() => {
+    const raw = Number(localStorage.getItem('clearline_live_loc_ping_sec') || 10);
+    return [5, 10, 30].includes(raw) ? raw : 10;
+  });
+  const [distanceUnit, setDistanceUnit] = useState<'km' | 'mi'>(() => {
+    return localStorage.getItem('clearline_distance_unit') === 'mi' ? 'mi' : 'km';
+  });
+  const [privacyShieldEnabled, setPrivacyShieldEnabled] = useState<boolean>(() => {
+    return localStorage.getItem('clearline_privacy_shield') !== 'false';
+  });
+  const [lockOnTabSwitch, setLockOnTabSwitch] = useState<boolean>(() => {
+    return localStorage.getItem('clearline_lock_on_tab_switch') === 'true';
+  });
+  const [isPrivacyShieldActive, setIsPrivacyShieldActive] = useState(false);
+  const [expiryNowMs, setExpiryNowMs] = useState(() => Date.now());
+
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const activeChatIdRef = useRef<string | null>(null);
+  activeChatIdRef.current = activeChatId;
+
+  useEffect(() => {
+    if (!firebaseUser?.uid || !activeChatId || typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(`clearline_last_chat_v1_${firebaseUser.uid}`, activeChatId);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [firebaseUser?.uid, activeChatId]);
+  const pushEnabledRef = useRef(false);
+  pushEnabledRef.current = Boolean(profile?.pushEnabled);
+  const soundAlertsEnabledRef = useRef(true);
+  soundAlertsEnabledRef.current = soundAlertsEnabled;
+  const decryptedPayloadCacheRef = useRef<
+    Map<string, { text: string; mediaDataUrl?: string; forwarded?: boolean }>
+  >(new Map());
+  const peerUnsubsRef = useRef<Map<string, () => void>>(new Map());
+  const [mobileView, setMobileView] = useState<'list' | 'chat'>('list');
+  const [rawServerMsgDocs, setRawServerMsgDocs] = useState<EncryptedMessageDoc[]>([]);
+  const [decryptedServerMessages, setDecryptedServerMessages] = useState<DecryptedMessage[]>([]);
+  const [chatLiveLocations, setChatLiveLocations] = useState<LiveLocationShare[]>([]);
+  const [isWatchingLiveGps, setIsWatchingLiveGps] = useState(false);
+  const [liveGpsError, setLiveGpsError] = useState<string | null>(null);
+  const liveConfigRef = useRef<{
+    precisionMode: LiveLocationPrecisionMode;
+    transportMode: LiveLocationTransportMode;
+    label?: string;
+    durationMinutes: number;
+  }>({
+    precisionMode: 'exact',
+    transportMode: 'walking',
+    durationMinutes: 30,
+  });
+  const [typingDocs, setTypingDocs] = useState<TypingIndicatorDoc[]>([]);
+  const [typingNowMs, setTypingNowMs] = useState(() => Date.now());
+  const [outboxItems, setOutboxItems] = useState<OfflineOutboxItem[]>([]);
+  const [scheduledMessages, setScheduledMessages] = useState<ScheduledMessage[]>([]);
+  const [statusPosts, setStatusPosts] = useState<StatusPost[]>([]);
+  const [statusNowMs, setStatusNowMs] = useState(() => Date.now());
+  const [peerPermissionNotice, setPeerPermissionNotice] = useState<string | null>(null);
+
+  const [showNewChatModal, setShowNewChatModal] = useState(false);
+  const [showContactsModal, setShowContactsModal] = useState(false);
+  const [showDiscoverModal, setShowDiscoverModal] = useState(false);
+  const [showUniversalSearchModal, setShowUniversalSearchModal] = useState(false);
+  const [universalSearchInitialQuery, setUniversalSearchInitialQuery] = useState('');
+  const [universalSearchInitialTab, setUniversalSearchInitialTab] =
+    useState<UniversalSearchTab>('all');
+  const [sidebarChatActionTarget, setSidebarChatActionTarget] = useState<{
+    chat: ChatRoom;
+    mode: 'clear' | 'delete';
+  } | null>(null);
+  const [sidebarChatDeleteOwnMsgs, setSidebarChatDeleteOwnMsgs] = useState(false);
+  const [sidebarChatActionBusy, setSidebarChatActionBusy] = useState(false);
+  const [sidebarChatActionError, setSidebarChatActionError] = useState<string | null>(null);
+  const [showGlobalFeedModal, setShowGlobalFeedModal] = useState(false);
+  const [globalFeedOpenComposer, setGlobalFeedOpenComposer] = useState(false);
+  const [showQuickCallModal, setShowQuickCallModal] = useState(false);
+  const [showMobilePlusMenu, setShowMobilePlusMenu] = useState(false);
+  const [showScheduledModal, setShowScheduledModal] = useState(false);
+  const [discoverInitialQuery, setDiscoverInitialQuery] = useState('');
+  const [viewedProfileUid, setViewedProfileUid] = useState<string | null>(null);
+  const [showArchivedModal, setShowArchivedModal] = useState(false);
+  const [forwardTargetMessage, setForwardTargetMessage] = useState<DecryptedMessage | null>(null);
+  const [showSafetyModal, setShowSafetyModal] = useState(false);
+  const [showSupportModal, setShowSupportModal] = useState(false);
+  const [supportInitialTab, setSupportInitialTab] = useState<SupportTab>('ask');
+  const [reportTarget, setReportTarget] = useState<ReportTargetInput | null>(null);
+  const [showSettingsDrawer, setShowSettingsDrawer] = useState(false);
+  const [settingsInitialSection, setSettingsInitialSection] = useState<'all' | 'customization'>(
+    'all'
+  );
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showProfileSetupModal, setShowProfileSetupModal] = useState(false);
+  const [showAdminModal, setShowAdminModal] = useState(false);
+  const [showDemoAiCallModal, setShowDemoAiCallModal] = useState(false);
+  const [demoCallInitialMode, setDemoCallInitialMode] = useState<CallMode>('voice');
+  const [showStatusModal, setShowStatusModal] = useState(false);
+  const [statusModalMode, setStatusModalMode] = useState<'compose' | 'view'>('compose');
+  const [statusAuthorId, setStatusAuthorId] = useState<string | null>(null);
+  const [showPagesGroupsModal, setShowPagesGroupsModal] = useState(false);
+  const [pagesGroupsTab, setPagesGroupsTab] = useState<'pages' | 'groups' | 'create'>('pages');
+  const [pagesGroupsCreateKind, setPagesGroupsCreateKind] = useState<'page' | 'group'>('page');
+  const [deepLinkedPageId, setDeepLinkedPageId] = useState<string | null>(null);
+  const [deepLinkedGroupId, setDeepLinkedGroupId] = useState<string | null>(null);
+
+  const [diagnosticsSnapshot, setDiagnosticsSnapshot] = useState<DiagnosticsSnapshot>(() =>
+    getDiagnosticsSnapshot()
+  );
+  const [showDiagnosticsModal, setShowDiagnosticsModal] = useState(false);
+  const [showMediaEditorModal, setShowMediaEditorModal] = useState(false);
+  const [mediaEditorInitialMedia, setMediaEditorInitialMedia] =
+    useState<MediaEditorInitialMedia | null>(null);
+  const [mediaEditorInitialDest, setMediaEditorInitialDest] =
+    useState<DraftTargetDestination>('post');
+  const mediaEditorApplyCbRef = useRef<((res: MediaEditorApplyResult) => void) | null>(null);
+  const [mediaDraftsCount, setMediaDraftsCount] = useState(0);
+  const [animatedReactionsEnabled, setAnimatedReactionsEnabled] = useState<boolean>(() => {
+    return localStorage.getItem('clearline_animated_reactions') !== 'false';
+  });
+
+  const [hasKeyBackup, setHasKeyBackup] = useState(false);
+  const [cloudBackupMismatch, setCloudBackupMismatch] = useState(false);
+  const [showKeyBackupModal, setShowKeyBackupModal] = useState(false);
+  const [keyBackupInitialTab, setKeyBackupInitialTab] = useState<'backup' | 'restore' | 'transfer'>('backup');
+
+  const [messageDisplayLimit, setMessageDisplayLimit] = useState(80);
+  const [decryptedChunkMedia, setDecryptedChunkMedia] = useState<Record<string, string>>({});
+  const mediaChunkCacheRef = useRef<Record<string, string>>({});
+  const pendingChunkFetchRef = useRef<Set<string>>(new Set());
+
+  const [lastReadAtMap, setLastReadAtMap] = useState<Record<string, number>>({});
+  const lastReadAtRef = useRef<Record<string, number>>({});
+  lastReadAtRef.current = lastReadAtMap;
+  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+
+  const openDemoAiCall = useCallback((mode: CallMode = 'voice') => {
+    setDemoCallInitialMode(mode);
+    setShowDemoAiCallModal(true);
+  }, []);
+
+  const openMediaEditorStudio = useCallback(
+    (opts?: {
+      media?: MediaEditorInitialMedia | null;
+      destination?: DraftTargetDestination;
+      onApply?: ((res: MediaEditorApplyResult) => void) | null;
+    }) => {
+      setMediaEditorInitialMedia(opts?.media || null);
+      setMediaEditorInitialDest(opts?.destination || 'post');
+      mediaEditorApplyCbRef.current = opts?.onApply || null;
+      setShowMediaEditorModal(true);
+    },
+    []
+  );
+
+  const openUniversalSearch = useCallback(
+    (initialQuery = '', initialTab: UniversalSearchTab = 'all') => {
+      setUniversalSearchInitialQuery(initialQuery);
+      setUniversalSearchInitialTab(initialTab);
+      setShowUniversalSearchModal(true);
+    },
+    []
+  );
+
+  const initialChatSnapshotRef = useRef(true);
+  const seenMessageIdsRef = useRef<Set<string>>(new Set());
+
+  const isBootstrappedAdmin =
+    Boolean(firebaseUser?.email) &&
+    firebaseUser!.email!.trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL;
+
+  const activeLocale = profile?.locale || guestLocale || detectBrowserLocale();
+  const { t } = useTranslation(activeLocale);
+
+  // Sync <html lang> and <html dir="ltr"|"rtl"> whenever activeLocale changes
+  useEffect(() => {
+    applyDocumentLocale(activeLocale);
+  }, [activeLocale]);
+
+  // Sync Tailwind dark class & interface text scale on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    localStorage.setItem('clearline_theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.style.fontSize = `${textScalePct}%`;
+    localStorage.setItem('clearline_text_scale', String(textScalePct));
+  }, [textScalePct]);
+
+  // Auto-lock inactivity timer when biometric/PIN lock is enabled
+  useEffect(() => {
+    if (!profile?.biometricEnabled || isLocked || autoLockMinutes <= 0) return;
+    let timerId: number | null = null;
+    const resetTimer = () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        setIsLocked(true);
+      }, autoLockMinutes * 60 * 1000);
+    };
+    const events: (keyof WindowEventMap)[] = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((evt) => window.addEventListener(evt, resetTimer, { passive: true }));
+    resetTimer();
+    return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      events.forEach((evt) => window.removeEventListener(evt, resetTimer));
+    };
+  }, [profile?.biometricEnabled, isLocked, autoLockMinutes]);
+
+  // Privacy Screen Shield + optional immediate lock when returning from another tab/app
+  useEffect(() => {
+    if (!firebaseUser || isLocked) {
+      setIsPrivacyShieldActive(false);
+      return;
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (privacyShieldEnabled) {
+          setIsPrivacyShieldActive(true);
+        }
+      } else if (document.visibilityState === 'visible') {
+        setIsPrivacyShieldActive(false);
+        if (lockOnTabSwitch && profile?.biometricEnabled) {
+          setIsLocked(true);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [firebaseUser, isLocked, privacyShieldEnabled, lockOnTabSwitch, profile?.biometricEnabled]);
+
+  // Global Ctrl+K / Cmd+K shortcut + Escape closing for overlay sheets & confirm dialogs
+  useEffect(() => {
+    if (!firebaseUser || !profile || isLocked) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowUniversalSearchModal((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        if (sidebarChatActionTarget && !sidebarChatActionBusy) {
+          setSidebarChatActionTarget(null);
+          setSidebarChatActionError(null);
+        } else if (showMobilePlusMenu) {
+          setShowMobilePlusMenu(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [firebaseUser, profile, isLocked, sidebarChatActionTarget, sidebarChatActionBusy, showMobilePlusMenu]);
+
+  // Listen to Firebase Auth state
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      if (!user) {
+        setProfile(null);
+        setCurrentPresence('online');
+        setIsAdmin(false);
+        setMyPrivateKey(null);
+        setMyPublicKeyJwk(null);
+        setMyFingerprint('');
+        setChats([]);
+        roomKeysRef.current = {};
+        setRoomKeys({});
+        setRawServerMsgDocs([]);
+        setDecryptedServerMessages([]);
+        setTypingDocs([]);
+        setAnnouncements([]);
+        setStatusPosts([]);
+        setScheduledMessages([]);
+        setContacts([]);
+        setPhoneContacts([]);
+        setArchivedMessages([]);
+        setChatCustomizations({});
+        setPeerDirectories({});
+        setMyFollowingEdges([]);
+        setBlockedUsers([]);
+        setHiddenContentItems([]);
+        setMySupportTickets([]);
+        setMyReports([]);
+        setViewedProfileUid(null);
+        setShowDiscoverModal(false);
+        setShowGlobalFeedModal(false);
+        setShowProfileModal(false);
+        setShowProfileSetupModal(false);
+        setShowScheduledModal(false);
+        setShowSupportModal(false);
+        setReportTarget(null);
+        setPeerPermissionNotice(null);
+        setIsLocked(false);
+        setHasKeyBackup(false);
+        setCloudBackupMismatch(false);
+        setShowKeyBackupModal(false);
+        setLastReadAtMap({});
+        setUnreadCounts({});
+        mediaChunkCacheRef.current = {};
+        decryptedPayloadCacheRef.current.clear();
+        resetRtcConfigCache();
+        setDecryptedChunkMedia({});
+        setAuthReady(true);
+        return;
+      }
+
+      try {
+        const draft = registrationDraftRef.current;
+        registrationDraftRef.current = undefined;
+        const [init, adminFlag] = await Promise.all([
+          initializeUserIdentityAndProfile(user, theme, draft),
+          checkIsAdmin(user.uid, user.email),
+        ]);
+        setProfile(init.profile);
+        setCurrentPresence(init.directoryEntry.presence || 'online');
+        setIsAdmin(adminFlag);
+        setMyPrivateKey(init.privateKey);
+        setMyPublicKeyJwk(init.publicKeyJwk);
+        setMyFingerprint(init.safetyFingerprint);
+        setTheme(init.profile.themePreference || 'dark');
+        setIsLocked(Boolean(init.profile.biometricEnabled));
+
+        // Offer optional post-registration profile photo & cover setup for new accounts (unless completed or skipped)
+        try {
+          const setupStorageKey = `clearline_profile_setup_done_v1_${user.uid}`;
+          const setupDone = localStorage.getItem(setupStorageKey);
+          const lacksCustomProfile =
+            !init.profile.avatarDataUrl && !init.profile.coverDataUrl && !init.profile.bio?.trim();
+          if ((init.isNewAccount || Boolean(draft)) && !setupDone && lacksCustomProfile) {
+            setShowProfileSetupModal(true);
+          }
+        } catch {
+          if (init.isNewAccount) {
+            setShowProfileSetupModal(true);
+          }
+        }
+
+        try {
+          const savedRead = localStorage.getItem(`clearline_last_read_${user.uid}`);
+          if (savedRead) {
+            const parsedRead = JSON.parse(savedRead) as Record<string, number>;
+            if (parsedRead && typeof parsedRead === 'object') {
+              setLastReadAtMap(parsedRead);
+            }
+          }
+        } catch {
+          // Ignore malformed local read state
+        }
+
+        void fetchEncryptedKeyBackup(user.uid).then((backup) => {
+          setHasKeyBackup(Boolean(backup));
+          if (backup && backup.safetyFingerprint !== init.safetyFingerprint) {
+            setCloudBackupMismatch(true);
+          }
+        });
+
+        if (
+          init.profile.pushEnabled &&
+          typeof Notification !== 'undefined' &&
+          Notification.permission === 'granted'
+        ) {
+          void registerPushSubscription()
+            .then((sub) => (sub ? savePushDeviceSubscription(user.uid, sub) : undefined))
+            .catch(() => undefined);
+        }
+
+        const selfChatFallbackId = `self_${user.uid}`.slice(0, 128);
+        const selfRoomPromise = createSelfSyncRoom(
+          user,
+          init.privateKey,
+          init.publicKeyJwk
+        ).catch(() => selfChatFallbackId);
+
+        // Handle ?connect=, ?chatId=, ?page=, ?group= deep invite/notification links
+        const params = new URLSearchParams(window.location.search);
+        const connectUid = params.get('connect');
+        const chatIdParam = params.get('chatId');
+        const pageParam = params.get('page');
+        const groupParam = params.get('group');
+
+        if (connectUid && connectUid !== user.uid) {
+          const [peer, selfChatId] = await Promise.all([
+            lookupUserByEmailOrUid(connectUid, { viewerUid: user.uid }),
+            selfRoomPromise,
+          ]);
+          if (peer && peer.uid !== user.uid) {
+            await saveUserContact(user.uid, peer, false);
+            const directId = await createEncryptedDirectChat(
+              user,
+              init.privateKey,
+              init.publicKeyJwk,
+              peer
+            );
+            setActiveChatId(directId);
+            setMobileView('chat');
+            window.history.replaceState({}, '', window.location.pathname);
+          } else if (peer && peer.uid === user.uid) {
+            setActiveChatId((prev) => prev || selfChatId);
+            setViewedProfileUid(user.uid);
+            window.history.replaceState({}, '', window.location.pathname);
+          } else {
+            setActiveChatId((prev) => prev || selfChatId);
+          }
+        } else if (chatIdParam) {
+          setActiveChatId(chatIdParam);
+          setMobileView('chat');
+          window.history.replaceState({}, '', window.location.pathname);
+          void selfRoomPromise;
+        } else if (pageParam) {
+          setActiveChatId((prev) => prev || selfChatFallbackId);
+          setDeepLinkedGroupId(null);
+          setDeepLinkedPageId(pageParam);
+          setPagesGroupsTab('pages');
+          setShowPagesGroupsModal(true);
+          window.history.replaceState({}, '', window.location.pathname);
+          void selfRoomPromise;
+        } else if (groupParam) {
+          setActiveChatId((prev) => prev || selfChatFallbackId);
+          setDeepLinkedPageId(null);
+          setDeepLinkedGroupId(groupParam);
+          setPagesGroupsTab('groups');
+          setShowPagesGroupsModal(true);
+          window.history.replaceState({}, '', window.location.pathname);
+          void selfRoomPromise;
+        } else {
+          let rememberedChatId: string | null = null;
+          try {
+            rememberedChatId = localStorage.getItem(`clearline_last_chat_v1_${user.uid}`);
+          } catch {
+            rememberedChatId = null;
+          }
+          setActiveChatId((prev) => prev || rememberedChatId || selfChatFallbackId);
+          void selfRoomPromise;
+        }
+      } catch (err) {
+        setAuthError(
+          err instanceof Error ? err.message : 'Unable to initialize encrypted identity.'
+        );
+      } finally {
+        setAuthReady(true);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Service worker notification click deep-link listener
+  useEffect(() => {
+    if (!authReady || !firebaseUser || isLocked || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; chatId?: string } | undefined;
+      if (data?.type === 'CLEARLINE_NOTIFICATION_CLICK' && data.chatId) {
+        setActiveChatId(data.chatId);
+        setMobileView('chat');
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, [authReady, firebaseUser, isLocked]);
+
+  // Mark active chat as read whenever switching rooms or returning to foreground
+  useEffect(() => {
+    setMessageDisplayLimit(80);
+    if (!firebaseUser || !activeChatId) return;
+    const markActiveRead = () => {
+      if (document.hidden) return;
+      const now = Date.now();
+      setLastReadAtMap((prev) => {
+        const next = { ...prev, [activeChatId]: now };
+        try {
+          localStorage.setItem(`clearline_last_read_${firebaseUser.uid}`, JSON.stringify(next));
+        } catch {
+          // Ignore storage quota issues
+        }
+        return next;
+      });
+      setUnreadCounts((prev) => {
+        if (!prev[activeChatId]) return prev;
+        const copy = { ...prev };
+        delete copy[activeChatId];
+        return copy;
+      });
+    };
+    markActiveRead();
+    document.addEventListener('visibilitychange', markActiveRead);
+    return () => document.removeEventListener('visibilitychange', markActiveRead);
+  }, [firebaseUser, activeChatId]);
+
+  // Subscribe to global workspace settings
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+    const settingsRef = doc(db, 'appSettings', 'global');
+    const unsub = onSnapshot(
+      settingsRef,
+      (snap) => {
+        setFirestoreOffline(false);
+        if (snap.exists()) {
+          const data = snap.data() as WorkspaceSettings;
+          setWorkspaceSettings({
+            allowVoiceCalls: data.allowVoiceCalls,
+            allowVideoCalls: data.allowVideoCalls !== false,
+            allowMediaSharing: data.allowMediaSharing,
+            allowTypingIndicators: data.allowTypingIndicators,
+            requireBiometricPolicy: data.requireBiometricPolicy,
+            maintenanceMode: data.maintenanceMode,
+            maintenanceNotice: data.maintenanceNotice || '',
+            maxGroupMembers: data.maxGroupMembers,
+            latestVersion: data.latestVersion,
+          });
+        } else {
+          setWorkspaceSettings(DEFAULT_WORKSPACE_SETTINGS);
+        }
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(error, OperationType.GET, 'appSettings/global');
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser]);
+
+  // Subscribe to published system announcements
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+    const annQuery = query(
+      collection(db, 'systemAnnouncements'),
+      where('published', '==', true),
+      limit(30)
+    );
+    const unsub = onSnapshot(
+      annQuery,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<SystemAnnouncement, 'id'>),
+          }))
+          .sort(
+            (a, b) =>
+              (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0)
+          );
+        setAnnouncements(list);
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(error, OperationType.LIST, 'systemAnnouncements');
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser]);
+
+  // Subscribe to active ephemeral status updates (24h to 7d)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !profile || isLocked) return;
+    const statusQuery = query(
+      collection(db, 'statusPosts'),
+      where('active', '==', true),
+      limit(100)
+    );
+    const unsub = onSnapshot(
+      statusQuery,
+      (snap) => {
+        setStatusNowMs(Date.now());
+        setStatusPosts(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<StatusPost, 'id'>),
+          }))
+        );
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(error, OperationType.LIST, 'statusPosts');
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser, profile, isLocked]);
+
+  useEffect(() => {
+    if (statusPosts.length === 0) return;
+    const timer = window.setInterval(() => {
+      setStatusNowMs(Date.now());
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [statusPosts.length]);
+
+  const savedContactUidSet = useMemo(
+    () => new Set(contacts.map((c) => c.contactUid)),
+    [contacts]
+  );
+
+  const blockedUidSet = useMemo(
+    () => new Set(blockedUsers.map((b) => b.blockedUid)),
+    [blockedUsers]
+  );
+
+  const activeHiddenKeySet = useMemo(() => {
+    const keys = new Set<string>();
+    for (const item of hiddenContentItems) {
+      if (isHiddenItemActive(item, statusNowMs)) {
+        keys.add(`${item.targetType}:${item.targetId}`);
+      }
+    }
+    return keys;
+  }, [hiddenContentItems, statusNowMs]);
+
+  const activeStatusPosts = useMemo(() => {
+    const viewerUid = firebaseUser?.uid || '';
+    return statusPosts
+      .filter((post) => {
+        if (blockedUidSet.has(post.authorId)) return false;
+        if (activeHiddenKeySet.has(`status:${post.id}`)) return false;
+        const expMs = post.expiresAt?.toMillis?.();
+        if (expMs && expMs <= statusNowMs) return false;
+        return canViewerSeeStatusPost(
+          post,
+          peerDirectories[post.authorId],
+          viewerUid,
+          savedContactUidSet
+        );
+      })
+      .sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0));
+  }, [
+    statusPosts,
+    statusNowMs,
+    peerDirectories,
+    firebaseUser?.uid,
+    savedContactUidSet,
+    blockedUidSet,
+    activeHiddenKeySet,
+  ]);
+
+  // Subscribe to user's scheduled encrypted messages
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !profile || isLocked) return;
+    const schedQuery = query(
+      collection(db, 'scheduledMessages'),
+      where('ownerId', '==', firebaseUser.uid),
+      limit(100)
+    );
+    const unsub = onSnapshot(
+      schedQuery,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ScheduledMessage, 'id'>),
+          }))
+          .sort((a, b) => a.scheduledForMs - b.scheduledForMs);
+        setScheduledMessages(list);
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(error, OperationType.LIST, 'scheduledMessages');
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser, profile, isLocked]);
+
+  // Scheduled messages automatic delivery processor
+  useEffect(() => {
+    if (!authReady || !firebaseUser || isLocked || !isOnline) return;
+    const runSweep = () => {
+      if (document.visibilityState === 'hidden') return;
+      void processDueScheduledMessages(firebaseUser.uid);
+    };
+    runSweep();
+    const timer = window.setInterval(runSweep, 10_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void processDueScheduledMessages(firebaseUser.uid);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [authReady, firebaseUser, isLocked, isOnline]);
+
+  const pendingScheduledCount = useMemo(
+    () => scheduledMessages.filter((s) => s.status === 'pending').length,
+    [scheduledMessages]
+  );
+
+  // Refresh offline outbox state
+  const refreshOutbox = useCallback(async () => {
+    const items = await listOfflineMessages();
+    setOutboxItems(items);
+  }, []);
+
+  const handleFlushOutbox = useCallback(async () => {
+    await flushOfflineOutbox();
+    await refreshOutbox();
+  }, [refreshOutbox]);
+
+  useEffect(() => {
+    void refreshOutbox();
+  }, [refreshOutbox]);
+
+  useEffect(() => {
+    if (isOnline && firebaseUser && !isLocked) {
+      void handleFlushOutbox();
+    }
+  }, [isOnline, firebaseUser, isLocked, handleFlushOutbox]);
+
+  useEffect(() => {
+    const unsubDiag = subscribeDiagnostics(() => {
+      setDiagnosticsSnapshot(getDiagnosticsSnapshot());
+    });
+    const unsubErr = installGlobalErrorMonitor();
+    void listMediaDrafts().then((d) => setMediaDraftsCount(d.length));
+    return () => {
+      unsubDiag();
+      unsubErr();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+    void runAutoHealthScan({
+      isOnline,
+      firestoreOffline,
+      pendingOutboxCount: outboxItems.length,
+    });
+  }, [authReady, firebaseUser, isOnline, firestoreOffline, outboxItems.length]);
+
+  // Subscribe to user's chats (refs avoid re-subscribing when activeChatId or alert toggles change)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || isLocked || !myPrivateKey) return;
+
+    const chatsQuery = query(
+      collection(db, 'chats'),
+      where('memberUids', 'array-contains', firebaseUser.uid),
+      limit(100)
+    );
+
+    const unsub = onSnapshot(
+      chatsQuery,
+      async (snapshot) => {
+        setFirestoreOffline(false);
+        const loaded: ChatRoom[] = snapshot.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ChatRoom, 'id'>),
+        }));
+        setChats(loaded);
+
+        const currentActiveChatId = activeChatIdRef.current;
+        const nextKeys: Record<string, CryptoKey> = { ...roomKeysRef.current };
+        const nextPreviews: Record<string, string> = {};
+
+        await Promise.all(
+          loaded.map(async (chat) => {
+            if (!nextKeys[chat.id]) {
+              const unwrapped = await resolveRoomKeyForChat(
+                chat,
+                firebaseUser.uid,
+                myPrivateKey
+              );
+              if (unwrapped) nextKeys[chat.id] = unwrapped;
+            }
+            const key = nextKeys[chat.id];
+            if (key && chat.lastMessageCiphertext && chat.lastMessageIv) {
+              try {
+                const dec = await decryptPayload(
+                  key,
+                  chat.lastMessageCiphertext,
+                  chat.lastMessageIv
+                );
+                nextPreviews[chat.id] = dec.text;
+
+                if (
+                  !initialChatSnapshotRef.current &&
+                  !chatCustomizationsRef.current[chat.id]?.muted &&
+                  chat.lastMessageSenderId &&
+                  chat.lastMessageSenderId !== firebaseUser.uid &&
+                  (chat.id !== currentActiveChatId || document.hidden)
+                ) {
+                  if (soundAlertsEnabledRef.current) {
+                    playMessageChime();
+                  }
+                  if (pushEnabledRef.current) {
+                    void showPushNotification(chat.title, dec.text, `chat-${chat.id}`, {
+                      chatId: chat.id,
+                    });
+                  }
+                }
+              } catch {
+                nextPreviews[chat.id] = 'Encrypted message';
+              }
+            }
+          })
+        );
+
+        const unreadIncrements: Array<{ chatId: string; delta: number }> = [];
+        for (const chat of loaded) {
+          const isIncoming =
+            Boolean(chat.lastMessageSenderId) && chat.lastMessageSenderId !== firebaseUser.uid;
+          const isOtherOrHidden = chat.id !== currentActiveChatId || document.hidden;
+          const msgMs = chat.lastMessageAt?.toMillis?.() ?? 0;
+          const readMs = lastReadAtRef.current[chat.id] || 0;
+          if (isIncoming && isOtherOrHidden && msgMs > readMs) {
+            unreadIncrements.push({
+              chatId: chat.id,
+              delta: initialChatSnapshotRef.current ? 0 : 1,
+            });
+          }
+        }
+        if (unreadIncrements.length > 0) {
+          setUnreadCounts((prev) => {
+            const next = { ...prev };
+            for (const { chatId, delta } of unreadIncrements) {
+              next[chatId] = Math.max(1, (next[chatId] || 0) + delta);
+            }
+            return next;
+          });
+        }
+
+        initialChatSnapshotRef.current = false;
+        roomKeysRef.current = nextKeys;
+        setRoomKeys(nextKeys);
+        setDecryptedPreviews((prev) => ({ ...prev, ...nextPreviews }));
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(error, OperationType.LIST, 'chats');
+      }
+    );
+
+    return () => unsub();
+  }, [authReady, firebaseUser, isLocked, myPrivateKey]);
+
+  // Subscribe to saved contacts
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !profile || isLocked) return;
+    const contactsQuery = query(
+      collection(db, 'users', firebaseUser.uid, 'contacts'),
+      where('ownerId', '==', firebaseUser.uid),
+      limit(200)
+    );
+    const unsub = onSnapshot(
+      contactsQuery,
+      (snap) => {
+        setContacts(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<UserContact, 'id'>),
+          }))
+        );
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(
+          error,
+          OperationType.LIST,
+          `users/${firebaseUser.uid}/contacts`
+        );
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser, profile, isLocked]);
+
+  // Subscribe to synced online mobile phone contacts
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !profile || isLocked) return;
+    const phoneQuery = query(
+      collection(db, 'users', firebaseUser.uid, 'phoneContacts'),
+      where('ownerId', '==', firebaseUser.uid),
+      limit(300)
+    );
+    const unsub = onSnapshot(
+      phoneQuery,
+      (snap) => {
+        setPhoneContacts(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<PhoneContact, 'id'>),
+          }))
+        );
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(
+          error,
+          OperationType.LIST,
+          `users/${firebaseUser.uid}/phoneContacts`
+        );
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser, profile, isLocked]);
+
+  // Subscribe to archived individual messages
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !profile || isLocked) return;
+    const archivedQuery = query(
+      collection(db, 'users', firebaseUser.uid, 'archivedMessages'),
+      where('ownerId', '==', firebaseUser.uid),
+      limit(150)
+    );
+    const unsub = onSnapshot(
+      archivedQuery,
+      (snap) => {
+        setArchivedMessages(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ArchivedMessage, 'id'>),
+          }))
+        );
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(
+          error,
+          OperationType.LIST,
+          `users/${firebaseUser.uid}/archivedMessages`
+        );
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser, profile, isLocked]);
+
+  // Subscribe to per-chat wallpaper & appearance customizations
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !profile || isLocked) return;
+    const customQuery = query(
+      collection(db, 'users', firebaseUser.uid, 'chatCustomizations'),
+      where('ownerId', '==', firebaseUser.uid),
+      limit(100)
+    );
+    const unsub = onSnapshot(
+      customQuery,
+      (snap) => {
+        const map: Record<string, ChatCustomization> = {};
+        snap.docs.forEach((d) => {
+          const item = { id: d.id, ...(d.data() as Omit<ChatCustomization, 'id'>) };
+          map[item.chatId || d.id] = item;
+        });
+        setChatCustomizations(map);
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(
+          error,
+          OperationType.LIST,
+          `users/${firebaseUser.uid}/chatCustomizations`
+        );
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser, profile, isLocked]);
+
+  // Subscribe to users I follow / subscribe to
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !profile || isLocked) return;
+    const followQuery = query(
+      collection(db, 'userFollows'),
+      where('followerUid', '==', firebaseUser.uid),
+      limit(200)
+    );
+    const unsub = onSnapshot(
+      followQuery,
+      (snap) => {
+        setMyFollowingEdges(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<FollowEdge, 'id'>),
+          }))
+        );
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(error, OperationType.LIST, 'userFollows');
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser, profile, isLocked]);
+
+  // Subscribe to blocked users, hidden content, user's support tickets, and user's submitted reports
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !profile || isLocked) return;
+
+    const blockedQuery = query(
+      collection(db, 'users', firebaseUser.uid, 'blockedUsers'),
+      where('ownerId', '==', firebaseUser.uid),
+      limit(100)
+    );
+    const unsubBlocked = onSnapshot(
+      blockedQuery,
+      (snap) => {
+        setBlockedUsers(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<BlockedUser, 'id'>) }))
+            .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0))
+        );
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(
+          error,
+          OperationType.LIST,
+          `users/${firebaseUser.uid}/blockedUsers`
+        );
+      }
+    );
+
+    const hiddenQuery = query(
+      collection(db, 'users', firebaseUser.uid, 'hiddenContent'),
+      where('ownerId', '==', firebaseUser.uid),
+      limit(100)
+    );
+    const unsubHidden = onSnapshot(
+      hiddenQuery,
+      (snap) => {
+        setHiddenContentItems(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<HiddenContentItem, 'id'>) }))
+            .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0))
+        );
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(
+          error,
+          OperationType.LIST,
+          `users/${firebaseUser.uid}/hiddenContent`
+        );
+      }
+    );
+
+    const ticketsQuery = query(
+      collection(db, 'supportTickets'),
+      where('authorId', '==', firebaseUser.uid),
+      limit(50)
+    );
+    const unsubTickets = onSnapshot(
+      ticketsQuery,
+      (snap) => {
+        setMySupportTickets(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<SupportTicket, 'id'>) }))
+            .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0))
+        );
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(error, OperationType.LIST, 'supportTickets');
+      }
+    );
+
+    const reportsQuery = query(
+      collection(db, 'reports'),
+      where('reporterId', '==', firebaseUser.uid),
+      limit(50)
+    );
+    const unsubReports = onSnapshot(
+      reportsQuery,
+      (snap) => {
+        setMyReports(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<ContentReport, 'id'>) }))
+            .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0))
+        );
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(error, OperationType.LIST, 'reports');
+      }
+    );
+
+    return () => {
+      unsubBlocked();
+      unsubHidden();
+      unsubTickets();
+      unsubReports();
+    };
+  }, [authReady, firebaseUser, profile, isLocked]);
+
+  const { posts: globalFeedPosts } = useGlobalFeedPosts(
+    firebaseUser?.uid,
+    Boolean(authReady && firebaseUser && profile && !isLocked)
+  );
+
+  const visibleGlobalFeedPosts = useMemo(() => {
+    const viewerUid = firebaseUser?.uid || '';
+    return globalFeedPosts.filter((post) => {
+      if (!post.authorId || blockedUidSet.has(post.authorId)) return false;
+      if (activeHiddenKeySet.has(`post:${post.id}`)) return false;
+      if (post.authorId === viewerUid) return true;
+      if (post.audienceType === 'public') return true;
+      return Boolean(viewerUid && post.allowedUids?.includes(viewerUid));
+    });
+  }, [globalFeedPosts, firebaseUser?.uid, blockedUidSet, activeHiddenKeySet]);
+
+  const homeQuickCallPeers = useMemo(() => {
+    const viewerUid = firebaseUser?.uid || '';
+    return Object.values(peerDirectories)
+      .filter((entry) => entry && entry.uid && entry.uid !== viewerUid && !blockedUidSet.has(entry.uid))
+      .sort((a, b) => {
+        const aOnline = canViewerSeeOnlineStatus(a, viewerUid) && a.presence === 'online' ? 1 : 0;
+        const bOnline = canViewerSeeOnlineStatus(b, viewerUid) && b.presence === 'online' ? 1 : 0;
+        if (aOnline !== bOnline) return bOnline - aOnline;
+        const aSaved = savedContactUidSet.has(a.uid) ? 1 : 0;
+        const bSaved = savedContactUidSet.has(b.uid) ? 1 : 0;
+        if (aSaved !== bSaved) return bSaved - aSaved;
+        return (a.displayName || '').localeCompare(b.displayName || '');
+      });
+  }, [peerDirectories, firebaseUser?.uid, blockedUidSet, savedContactUidSet]);
+
+  // Subscribe to peer directory entries for live online status, avatars, @usernames + participant names
+  const peerUidListKey = useMemo(() => {
+    if (!firebaseUser) return '';
+    const unique = new Set<string>();
+    for (const chat of chats) {
+      for (const uid of chat.memberUids) {
+        if (uid !== firebaseUser.uid) unique.add(uid);
+      }
+    }
+    for (const contact of contacts) {
+      if (contact.contactUid !== firebaseUser.uid) unique.add(contact.contactUid);
+    }
+    for (const post of activeStatusPosts) {
+      if (post.authorId !== firebaseUser.uid) unique.add(post.authorId);
+    }
+    for (const edge of myFollowingEdges) {
+      if (edge.targetUid !== firebaseUser.uid) unique.add(edge.targetUid);
+    }
+    return Array.from(unique).sort().slice(0, 50).join(',');
+  }, [chats, contacts, activeStatusPosts, myFollowingEdges, firebaseUser]);
+
+  // Incrementally diff peer directory subscriptions so adding/removing one peer never tears down all 50 listeners
+  useEffect(() => {
+    const activeMap = peerUnsubsRef.current;
+    if (!authReady || !firebaseUser || isLocked || !peerUidListKey) {
+      activeMap.forEach((u) => u());
+      activeMap.clear();
+      return;
+    }
+
+    const desiredUids = new Set(peerUidListKey.split(',').filter(Boolean));
+    for (const [uid, unsub] of activeMap.entries()) {
+      if (!desiredUids.has(uid)) {
+        unsub();
+        activeMap.delete(uid);
+      }
+    }
+
+    for (const uid of desiredUids) {
+      if (activeMap.has(uid)) continue;
+      const unsub = onSnapshot(
+        doc(db, 'userDirectory', uid),
+        (snap) => {
+          if (snap.exists()) {
+            const entry = snap.data() as UserDirectoryEntry;
+            setPeerDirectories((prev) => ({ ...prev, [uid]: entry }));
+          }
+        },
+        () => {
+          // Ignore transient directory errors for individual peers
+        }
+      );
+      activeMap.set(uid, unsub);
+    }
+  }, [authReady, firebaseUser, isLocked, peerUidListKey]);
+
+  useEffect(() => {
+    return () => {
+      peerUnsubsRef.current.forEach((u) => u());
+      peerUnsubsRef.current.clear();
+    };
+  }, []);
+
+  const participantNamesMap = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    const contactNameMap = new Map(contacts.map((c) => [c.contactUid, c.displayName]));
+    for (const chat of chats) {
+      const names: string[] = [];
+      for (const uid of chat.memberUids) {
+        if (uid === firebaseUser?.uid) {
+          if (chat.type === 'self' && profile?.displayName) {
+            names.push(profile.displayName);
+          }
+          continue;
+        }
+        const name = peerDirectories[uid]?.displayName || contactNameMap.get(uid);
+        if (name) names.push(name);
+      }
+      map[chat.id] = names;
+    }
+    return map;
+  }, [chats, contacts, firebaseUser?.uid, peerDirectories, profile?.displayName]);
+
+  // Subscribe to active chat's real-time typing indicators
+  useEffect(() => {
+    if (
+      !authReady ||
+      !firebaseUser ||
+      isLocked ||
+      !activeChatId ||
+      !workspaceSettings.allowTypingIndicators
+    ) {
+      setTypingDocs([]);
+      return;
+    }
+
+    const typingQuery = query(
+      collection(db, 'chats', activeChatId, 'typing'),
+      where('memberUids', 'array-contains', firebaseUser.uid),
+      limit(25)
+    );
+
+    const unsub = onSnapshot(
+      typingQuery,
+      (snap) => {
+        setTypingNowMs(Date.now());
+        setTypingDocs(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<TypingIndicatorDoc, 'id'>),
+          }))
+        );
+      },
+      () => {
+        setTypingDocs([]);
+      }
+    );
+
+    return () => unsub();
+  }, [authReady, firebaseUser, isLocked, activeChatId, workspaceSettings.allowTypingIndicators]);
+
+  // Expire stale typing indicators smoothly on a 2s interval
+  useEffect(() => {
+    if (!typingDocs.some((d) => d.isTyping)) return;
+    const timer = window.setInterval(() => {
+      setTypingNowMs(Date.now());
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [typingDocs]);
+
+  const activeTypingPeers = useMemo(() => {
+    if (!firebaseUser) return [];
+    return typingDocs
+      .filter((docItem) => {
+        if (docItem.uid === firebaseUser.uid || !docItem.isTyping) return false;
+        const updatedMs = docItem.updatedAt?.toMillis?.();
+        if (!updatedMs) return true;
+        return typingNowMs - updatedMs < 7500;
+      })
+      .map((docItem) => docItem.displayName);
+  }, [typingDocs, firebaseUser, typingNowMs]);
+
+  // Subscribe to active chat's encrypted message documents (stable listener, independent of roomKey/outbox updates)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || isLocked || !activeChatId) {
+      setRawServerMsgDocs([]);
+      setDecryptedServerMessages([]);
+      return;
+    }
+
+    const msgQuery = query(
+      collection(db, 'chats', activeChatId, 'messages'),
+      where('memberUids', 'array-contains', firebaseUser.uid),
+      limit(250)
+    );
+
+    let initialLoad = true;
+    const unsub = onSnapshot(
+      msgQuery,
+      (snapshot) => {
+        const docs: EncryptedMessageDoc[] = snapshot.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<EncryptedMessageDoc, 'id'>),
+        }));
+
+        if (!initialLoad && !chatCustomizationsRef.current[activeChatId]?.muted) {
+          for (const docItem of docs) {
+            if (
+              docItem.senderId !== firebaseUser.uid &&
+              !seenMessageIdsRef.current.has(docItem.id)
+            ) {
+              seenMessageIdsRef.current.add(docItem.id);
+              if (soundAlertsEnabledRef.current) {
+                playMessageChime();
+              }
+              if (document.hidden && pushEnabledRef.current) {
+                const roomKey = roomKeysRef.current[activeChatId];
+                if (roomKey) {
+                  void decryptPayload(roomKey, docItem.ciphertext, docItem.iv)
+                    .then((payload) =>
+                      showPushNotification(docItem.senderName, payload.text, activeChatId, {
+                        chatId: activeChatId,
+                      })
+                    )
+                    .catch(() => undefined);
+                }
+              }
+            }
+          }
+        } else {
+          for (const docItem of docs) {
+            seenMessageIdsRef.current.add(docItem.id);
+          }
+        }
+        initialLoad = false;
+        setRawServerMsgDocs(docs);
+      },
+      (error) => {
+        if (isFirestoreUnavailableError(error)) {
+          setFirestoreOffline(true);
+          return;
+        }
+        handleFirestoreError(error, OperationType.LIST, `chats/${activeChatId}/messages`);
+      }
+    );
+
+    return () => unsub();
+  }, [authReady, firebaseUser, isLocked, activeChatId]);
+
+  const activeRoomKey = activeChatId ? roomKeys[activeChatId] : undefined;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeChatId || rawServerMsgDocs.length === 0) {
+      setDecryptedServerMessages([]);
+      return;
+    }
+
+    void (async () => {
+      const cache = decryptedPayloadCacheRef.current;
+      const decryptedList: DecryptedMessage[] = await Promise.all(
+        rawServerMsgDocs.map(async (docItem) => {
+          const createdAtMs = docItem.createdAt?.toMillis?.() ?? Date.now();
+          if (!activeRoomKey) {
+            return {
+              id: docItem.id,
+              clientMessageId: docItem.clientMessageId,
+              senderId: docItem.senderId,
+              senderName: docItem.senderName,
+              kind: docItem.kind,
+              text: 'Decrypting message...',
+              reactions: docItem.reactions,
+              editCount: docItem.editCount,
+              lastEditedAtMs: docItem.lastEditedAtMs,
+              expiresAtMs: docItem.expiresAtMs,
+              createdAtMs,
+              status: 'sent' as const,
+            };
+          }
+          const cacheKey = `${activeChatId}:${docItem.id}:${docItem.ciphertext}:${docItem.iv}`;
+          let payload = cache.get(cacheKey);
+          if (!payload) {
+            try {
+              payload = await decryptPayload(
+                activeRoomKey,
+                docItem.ciphertext,
+                docItem.iv
+              );
+              if (cache.size >= 600) {
+                const oldestKey = cache.keys().next().value;
+                if (oldestKey) cache.delete(oldestKey);
+              }
+              cache.set(cacheKey, payload);
+            } catch {
+              return {
+                id: docItem.id,
+                clientMessageId: docItem.clientMessageId,
+                senderId: docItem.senderId,
+                senderName: docItem.senderName,
+                kind: docItem.kind,
+                text: 'Unable to decrypt message with current key.',
+                reactions: docItem.reactions,
+                editCount: docItem.editCount,
+                lastEditedAtMs: docItem.lastEditedAtMs,
+                expiresAtMs: docItem.expiresAtMs,
+                createdAtMs,
+                status: 'sent' as const,
+                decryptionError: true,
+              };
+            }
+          }
+          return {
+            id: docItem.id,
+            clientMessageId: docItem.clientMessageId,
+            senderId: docItem.senderId,
+            senderName: docItem.senderName,
+            kind: docItem.kind,
+            text: payload.text,
+            mediaDataUrl: payload.mediaDataUrl,
+            forwarded: payload.forwarded,
+            mediaMimeType: docItem.mediaMimeType,
+            mediaName: docItem.mediaName,
+            mediaSize: docItem.mediaSize,
+            chunkCount: docItem.chunkCount,
+            replyToId: docItem.replyToId,
+            reactions: docItem.reactions,
+            editCount: docItem.editCount,
+            lastEditedAtMs: docItem.lastEditedAtMs,
+            expiresAtMs: docItem.expiresAtMs,
+            createdAtMs,
+            status: 'sent' as const,
+          };
+        })
+      );
+      if (!cancelled) {
+        setDecryptedServerMessages(decryptedList);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeChatId, rawServerMsgDocs, activeRoomKey]);
+
+  const messages = useMemo(() => {
+    if (!activeChatId) return [];
+    const sentIds = new Set(decryptedServerMessages.map((m) => m.clientMessageId));
+    const localQueued: DecryptedMessage[] = outboxItems
+      .filter((item) => item.chatId === activeChatId && !sentIds.has(item.clientMessageId))
+      .map((item) => ({
+        id: item.clientMessageId,
+        clientMessageId: item.clientMessageId,
+        senderId: item.senderId,
+        senderName: item.senderName,
+        kind: item.kind,
+        text: item.localTextPreview,
+        mediaDataUrl: item.localMediaDataUrl,
+        forwarded: item.forwarded,
+        mediaMimeType: item.mediaMimeType,
+        mediaName: item.mediaName,
+        mediaSize: item.mediaSize,
+        replyToId: item.replyToId,
+        expiresAtMs: item.expiresAtMs,
+        createdAtMs: item.createdAtMs,
+        status: 'queued',
+      }));
+    return [...decryptedServerMessages, ...localQueued].sort(
+      (a, b) => a.createdAtMs - b.createdAtMs
+    );
+  }, [activeChatId, decryptedServerMessages, outboxItems]);
+
+  const activeChat = useMemo(
+    () => chats.find((c) => c.id === activeChatId) || null,
+    [chats, activeChatId]
+  );
+
+  // Tick expiration clock when active chat contains disappearing messages & purge expired server messages
+  const hasExpiringInActiveChat = useMemo(
+    () => messages.some((m) => Boolean(m.expiresAtMs)),
+    [messages]
+  );
+  useEffect(() => {
+    if (!hasExpiringInActiveChat) return;
+    setExpiryNowMs(Date.now());
+    const timer = window.setInterval(() => setExpiryNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [hasExpiringInActiveChat]);
+
+  useEffect(() => {
+    if (!isOnline || !firebaseUser || isLocked || !activeChat) return;
+    const expiredDocs = rawServerMsgDocs.filter(
+      (d) =>
+        Boolean(d.expiresAtMs) &&
+        d.expiresAtMs! <= expiryNowMs &&
+        (d.senderId === firebaseUser.uid || activeChat.createdBy === firebaseUser.uid || isAdmin)
+    );
+    if (expiredDocs.length === 0) return;
+    for (const expired of expiredDocs) {
+      delete mediaChunkCacheRef.current[`${activeChat.id}:${expired.id}`];
+      void deleteEncryptedMessage(activeChat.id, expired.id).catch(() => undefined);
+    }
+  }, [isOnline, firebaseUser, isLocked, activeChat, rawServerMsgDocs, expiryNowMs, isAdmin]);
+
+  const visibleMessages = useMemo(() => {
+    if (!activeChatId) return messages;
+    const cutoff = chatCustomizations[activeChatId]?.clearedAtMs || 0;
+    return messages.filter(
+      (m) =>
+        (cutoff <= 0 || m.createdAtMs > cutoff) &&
+        (!m.expiresAtMs || m.expiresAtMs > expiryNowMs)
+    );
+  }, [messages, activeChatId, chatCustomizations, expiryNowMs]);
+
+  const hasMoreMessages = visibleMessages.length > messageDisplayLimit;
+  const paginatedMessages = useMemo(
+    () => (hasMoreMessages ? visibleMessages.slice(-messageDisplayLimit) : visibleMessages),
+    [visibleMessages, hasMoreMessages, messageDisplayLimit]
+  );
+
+  // Lazy-fetch & decrypt chunked media attachments for messages currently in viewport window
+  useEffect(() => {
+    if (!firebaseUser || !activeChatId || !roomKeys[activeChatId]) return;
+    const roomKey = roomKeys[activeChatId];
+    const candidates = paginatedMessages.filter(
+      (m) =>
+        (m.chunkCount || 0) > 0 &&
+        !m.mediaDataUrl &&
+        !mediaChunkCacheRef.current[`${activeChatId}:${m.id}`] &&
+        !pendingChunkFetchRef.current.has(`${activeChatId}:${m.id}`)
+    );
+    if (candidates.length === 0) return;
+
+    let cancelled = false;
+    for (const msg of candidates) {
+      const cacheKey = `${activeChatId}:${msg.id}`;
+      pendingChunkFetchRef.current.add(cacheKey);
+      void (async () => {
+        try {
+          const chunks = await fetchChatMessageChunks(activeChatId, msg.id, firebaseUser.uid);
+          if (chunks.length > 0 && !cancelled) {
+            const assembled = await decryptMediaChunks(roomKey, chunks);
+            mediaChunkCacheRef.current[cacheKey] = assembled;
+            setDecryptedChunkMedia((prev) => ({ ...prev, [cacheKey]: assembled }));
+          }
+        } catch {
+          // Ignore individual chunk decryption failure
+        } finally {
+          pendingChunkFetchRef.current.delete(cacheKey);
+        }
+      })();
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser, activeChatId, roomKeys, paginatedMessages]);
+
+  const displayedMessages = useMemo(() => {
+    if (!activeChatId) return paginatedMessages;
+    return paginatedMessages.map((msg) => {
+      if (msg.mediaDataUrl || !(msg.chunkCount && msg.chunkCount > 0)) return msg;
+      const cacheKey = `${activeChatId}:${msg.id}`;
+      const hydrated = decryptedChunkMedia[cacheKey] || mediaChunkCacheRef.current[cacheKey];
+      return hydrated ? { ...msg, mediaDataUrl: hydrated } : msg;
+    });
+  }, [paginatedMessages, activeChatId, decryptedChunkMedia]);
+
+  // Subscribe to real-time mutual live location shares for active chat
+  useEffect(() => {
+    if (!authReady || !firebaseUser || isLocked || !activeChatId) {
+      setChatLiveLocations([]);
+      setLiveGpsError(null);
+      return;
+    }
+    const unsub = subscribeChatLiveLocations(
+      activeChatId,
+      firebaseUser.uid,
+      (shares) => setChatLiveLocations(shares),
+      () => {
+        setChatLiveLocations([]);
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser, isLocked, activeChatId]);
+
+  const myActiveLiveShare = useMemo(() => {
+    if (!firebaseUser) return null;
+    return chatLiveLocations.find((s) => s.uid === firebaseUser.uid) || null;
+  }, [chatLiveLocations, firebaseUser]);
+
+  // Real-time GPS watchPosition + auto-ping loop when user has an active live location session
+  useEffect(() => {
+    if (
+      !firebaseUser ||
+      !profile ||
+      !activeChat ||
+      !myActiveLiveShare ||
+      myActiveLiveShare.status !== 'active'
+    ) {
+      setIsWatchingLiveGps(false);
+      return;
+    }
+
+    if (myActiveLiveShare.expiresAtMs <= Date.now()) {
+      void setLiveLocationStatus(activeChat.id, firebaseUser.uid, 'stopped');
+      setIsWatchingLiveGps(false);
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      return;
+    }
+
+    let cancelled = false;
+    let lastPingSentAt = 0;
+    const minIntervalMs = Math.max(4000, livePingIntervalSec * 1000);
+    setIsWatchingLiveGps(true);
+
+    const pushCoords = (pos: GeolocationPosition, force = false) => {
+      if (cancelled) return;
+      const now = Date.now();
+      if (now >= myActiveLiveShare.expiresAtMs) {
+        void setLiveLocationStatus(activeChat.id, firebaseUser.uid, 'stopped');
+        return;
+      }
+      if (!force && now - lastPingSentAt < minIntervalMs) return;
+      lastPingSentAt = now;
+      const speedKmh =
+        typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
+          ? Math.round(pos.coords.speed * 3.6)
+          : undefined;
+      const headingDeg =
+        typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading) && pos.coords.heading >= 0
+          ? Math.round(pos.coords.heading)
+          : undefined;
+
+      void startOrPingLiveLocationShare({
+        chat: activeChat,
+        uid: firebaseUser.uid,
+        displayName: profile.displayName,
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracyMeters: pos.coords.accuracy,
+        headingDeg,
+        speedKmh,
+        label: liveConfigRef.current.label ?? myActiveLiveShare.label,
+        precisionMode: liveConfigRef.current.precisionMode || myActiveLiveShare.precisionMode,
+        transportMode: liveConfigRef.current.transportMode || myActiveLiveShare.transportMode,
+        durationMinutes: myActiveLiveShare.durationMinutes,
+        isInitialStart: false,
+      }).catch((err) => {
+        if (!cancelled) {
+          setLiveGpsError(err instanceof Error ? err.message : 'Unable to send live GPS update.');
+        }
+      });
+    };
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        setLiveGpsError(null);
+        pushCoords(pos);
+      },
+      (err) => {
+        if (!cancelled) {
+          setLiveGpsError(err.message || 'GPS signal interrupted.');
+        }
+      },
+      {
+        enableHighAccuracy: myActiveLiveShare.precisionMode === 'exact',
+        maximumAge: 5000,
+        timeout: 12000,
+      }
+    );
+
+    const expiryTimer = window.setInterval(() => {
+      if (Date.now() >= myActiveLiveShare.expiresAtMs) {
+        void setLiveLocationStatus(activeChat.id, firebaseUser.uid, 'stopped');
+      }
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      setIsWatchingLiveGps(false);
+      navigator.geolocation.clearWatch(watchId);
+      window.clearInterval(expiryTimer);
+    };
+  }, [
+    firebaseUser,
+    profile,
+    activeChat,
+    myActiveLiveShare?.status,
+    myActiveLiveShare?.expiresAtMs,
+    myActiveLiveShare?.precisionMode,
+    myActiveLiveShare?.transportMode,
+    myActiveLiveShare?.durationMinutes,
+    myActiveLiveShare?.label,
+    livePingIntervalSec,
+  ]);
+
+  const archivedChatIds = profile?.archivedChatIds || [];
+
+  const totalUnreadCount = useMemo(
+    () =>
+      Object.entries(unreadCounts).reduce((sum, [cid, n]) => {
+        if (archivedChatIds.includes(cid)) return sum;
+        return sum + (n || 0);
+      }, 0),
+    [unreadCounts, archivedChatIds]
+  );
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title =
+        totalUnreadCount > 0
+          ? `(${totalUnreadCount}) ClearLine — Encrypted Messaging`
+          : 'ClearLine — Encrypted Team & Personal Messaging';
+    }
+    const navAny = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (typeof navAny.setAppBadge === 'function' && totalUnreadCount > 0) {
+      void navAny.setAppBadge(totalUnreadCount).catch(() => undefined);
+    } else if (typeof navAny.clearAppBadge === 'function' && totalUnreadCount === 0) {
+      void navAny.clearAppBadge().catch(() => undefined);
+    }
+  }, [totalUnreadCount]);
+
+  const activeChatPeerEntry = useMemo(() => {
+    if (!activeChat || activeChat.type !== 'direct' || !firebaseUser) return undefined;
+    const peerUid = activeChat.memberUids.find((uid) => uid !== firebaseUser.uid);
+    return peerUid ? peerDirectories[peerUid] : undefined;
+  }, [activeChat, firebaseUser, peerDirectories]);
+
+  const activeChatPeerStatusLabel = useMemo(() => {
+    if (!activeChatPeerEntry || !firebaseUser) return undefined;
+    if (!canViewerSeeOnlineStatus(activeChatPeerEntry, firebaseUser.uid)) return undefined;
+    return activeChatPeerEntry.presence;
+  }, [activeChatPeerEntry, firebaseUser]);
+
+  const ownDirectoryFallback = useMemo<UserDirectoryEntry | null>(() => {
+    if (!profile || !myPublicKeyJwk) return null;
+    return {
+      uid: profile.uid,
+      displayName: profile.displayName,
+      username: profile.username,
+      bio: profile.bio,
+      statusMessage: profile.statusMessage,
+      photoURL: profile.photoURL,
+      avatarDataUrl: profile.avatarDataUrl,
+      coverDataUrl: profile.coverDataUrl,
+      publicKeyJwk: myPublicKeyJwk,
+      safetyFingerprint: myFingerprint,
+      presence: currentPresence,
+      onlineVisibility: profile.onlineVisibility,
+      onlineVisibleUids: profile.onlineVisibleUids,
+      profileVisibility: profile.profileVisibility,
+      profileVisibleUids: profile.profileVisibleUids,
+      allowSearchByUsername: profile.allowSearchByUsername !== false,
+      allowSearchByEmail: profile.allowSearchByEmail !== false,
+      allowSearchByPhone: profile.allowSearchByPhone !== false,
+      messagePermission: profile.messagePermission || 'everyone',
+      callPermission: profile.callPermission || 'everyone',
+      groupInvitePermission: profile.groupInvitePermission || 'everyone',
+      statusVisibility: profile.statusVisibility || 'everyone',
+      statusVisibleUids: profile.statusVisibleUids,
+      showSafetyNumberPublicly: profile.showSafetyNumberPublicly !== false,
+      updatedAt: profile.updatedAt,
+    };
+  }, [profile, myPublicKeyJwk, myFingerprint, currentPresence]);
+
+  const voiceCall = useVoiceCall(
+    firebaseUser?.uid || null,
+    profile?.displayName || 'ClearLine User',
+    chats,
+    Boolean(profile?.pushEnabled)
+  );
+
+  const handleSignIn = async (draft?: RegistrationDraft) => {
+    if (signInInFlightRef.current) return;
+    signInInFlightRef.current = true;
+    setAuthError(null);
+    setAuthLoading(true);
+    registrationDraftRef.current = draft;
+    try {
+      await signInWithGooglePopup();
+    } catch (err) {
+      registrationDraftRef.current = undefined;
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      const projectId = auth.app?.options?.projectId || 'configured Firebase project';
+
+      if (code === 'auth/unauthorized-domain') {
+        setAuthError(
+          `Domain "${host}" is not authorized for Firebase project "${projectId}". Add "${host}" under Firebase Console -> Authentication -> Settings -> Authorized domains, or connect a Firebase project under this account.`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError(
+          'Sign-in popup was blocked by your browser. Allow popups for this site or open the app in a new tab and try again.'
+        );
+      } else if (code === 'auth/popup-closed-by-user') {
+        setAuthError('Sign-in window was closed before completing Google login.');
+      } else if (code === 'auth/web-storage-unsupported') {
+        setAuthError(
+          'Browser storage or third-party cookies required for Google Sign-In are blocked in this embedded view. Open the app in a new tab or allow site storage and try again.'
+        );
+      } else if (isFirebaseAuthPopupRaceError(err)) {
+        setAuthError(
+          'Google Sign-In popup was interrupted before finishing. Please click Sign in with Google again or open the app in a standalone tab.'
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        setAuthError(
+          `Google Sign-In is not enabled in Firebase Authentication -> Sign-in method for "${projectId}".`
+        );
+      } else {
+        setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+      }
+    } finally {
+      signInInFlightRef.current = false;
+      setAuthLoading(false);
+    }
+  };
+
+  const handleClearTransientCaches = useCallback(async () => {
+    clearTranslationCache();
+    mediaChunkCacheRef.current = {};
+    decryptedPayloadCacheRef.current.clear();
+    setDecryptedChunkMedia({});
+    await scrubLocalDeviceData({
+      wipeKeys: false,
+      onClearCaches: clearTranslationCache,
+    });
+  }, []);
+
+  const handleSignOut = async () => {
+    await handleClearTransientCaches();
+    resetRtcConfigCache();
+    roomKeysRef.current = {};
+    setRoomKeys({});
+    setRawServerMsgDocs([]);
+    setDecryptedServerMessages([]);
+    setDecryptedPreviews({});
+    await signOutAuth();
+  };
+
+  const handleSignOutAndWipeDevice = async () => {
+    await scrubLocalDeviceData({
+      wipeKeys: true,
+      onClearCaches: clearTranslationCache,
+    });
+    resetRtcConfigCache();
+    await clearAllOfflineOutbox();
+    setOutboxItems([]);
+    roomKeysRef.current = {};
+    setRoomKeys({});
+    setRawServerMsgDocs([]);
+    setDecryptedServerMessages([]);
+    setDecryptedPreviews({});
+    mediaChunkCacheRef.current = {};
+    decryptedPayloadCacheRef.current.clear();
+    setDecryptedChunkMedia({});
+    await signOutAuth();
+  };
+
+  const handleToggleTheme = async () => {
+    const next: ThemePreference = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    if (firebaseUser) {
+      await updateUserPreferences(firebaseUser.uid, { themePreference: next });
+    }
+  };
+
+  const handleTypingActivity = useCallback(
+    (isTyping: boolean) => {
+      if (!firebaseUser || !profile || !activeChat || activeChat.type === 'self') return;
+      if (profile.typingIndicatorsEnabled === false || !workspaceSettings.allowTypingIndicators) {
+        return;
+      }
+      void setChatTypingState(
+        activeChat.id,
+        firebaseUser.uid,
+        profile.displayName,
+        activeChat.memberUids,
+        isTyping
+      );
+    },
+    [firebaseUser, profile, activeChat, workspaceSettings.allowTypingIndicators]
+  );
+
+  const handleSendMessage = async (input: {
+    kind: MessageKind;
+    text: string;
+    mediaDataUrl?: string;
+    mediaMimeType?: string;
+    mediaName?: string;
+    mediaSize?: number;
+    replyToId?: string;
+    forwarded?: boolean;
+  }) => {
+    if (!firebaseUser || !profile || !activeChat) return;
+    const roomKey = roomKeys[activeChat.id];
+    if (!roomKey) throw new Error('Encryption key not ready yet.');
+
+    const clientMessageId = `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const packed = await buildEncryptedOutboxPayload(roomKey, {
+      text: input.text,
+      mediaDataUrl: input.mediaDataUrl,
+      forwarded: input.forwarded,
+    });
+    const safeMediaName = input.mediaName ? input.mediaName.slice(0, 128) : undefined;
+    const safeMediaMime = input.mediaMimeType ? input.mediaMimeType.slice(0, 100) : undefined;
+    const timerSec = activeChat.disappearingTimerSec || 0;
+    const expiresAtMs = timerSec > 0 ? Date.now() + timerSec * 1000 : undefined;
+    const previewLabel = expiresAtMs
+      ? 'Disappearing message'
+      : input.kind === 'image'
+      ? 'Photo'
+      : input.kind === 'audio'
+      ? 'Voice note'
+      : input.kind === 'file'
+      ? safeMediaName || 'Attachment'
+      : input.text.slice(0, 120);
+    const previewEncrypted = await encryptPayload(roomKey, { text: previewLabel });
+
+    const outboxItem: OfflineOutboxItem = {
+      id: clientMessageId,
+      chatId: activeChat.id,
+      clientMessageId,
+      senderId: firebaseUser.uid,
+      senderName: (profile.displayName || 'ClearLine User').slice(0, 80),
+      memberUids: activeChat.memberUids,
+      kind: input.kind,
+      ciphertext: packed.ciphertext,
+      iv: packed.iv,
+      previewCiphertext: previewEncrypted.ciphertext,
+      previewIv: previewEncrypted.iv,
+      mediaMimeType: safeMediaMime,
+      mediaName: safeMediaName,
+      mediaSize:
+        typeof input.mediaSize === 'number'
+          ? Math.max(0, Math.min(7000000, Math.round(input.mediaSize)))
+          : undefined,
+      chunkCount: packed.chunkCount,
+      encryptedChunks: packed.encryptedChunks,
+      replyToId: input.replyToId,
+      forwarded: input.forwarded,
+      expiresAtMs,
+      localTextPreview: input.text,
+      localMediaDataUrl: input.mediaDataUrl,
+      createdAtMs: Date.now(),
+    };
+
+    await enqueueOfflineMessage(outboxItem);
+    await refreshOutbox();
+
+    if (navigator.onLine) {
+      try {
+        await sendEncryptedMessageBatch(outboxItem);
+        await removeOfflineMessage(outboxItem.id);
+        await refreshOutbox();
+      } catch {
+        // Remains safely queued in IndexedDB outbox until network recovers
+      }
+    }
+  };
+
+  const handleScheduleMessage = async (input: {
+    kind: MessageKind;
+    text: string;
+    replyToId?: string;
+    scheduledForMs: number;
+  }) => {
+    if (!firebaseUser || !profile || !activeChat) return;
+    const roomKey = roomKeys[activeChat.id];
+    if (!roomKey) throw new Error('Encryption key not ready yet.');
+
+    const clientMessageId = `sched_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const encrypted = await encryptPayload(roomKey, { text: input.text });
+    const previewEncrypted = await encryptPayload(roomKey, { text: input.text.slice(0, 120) });
+
+    await createScheduledMessage({
+      ownerId: firebaseUser.uid,
+      ownerName: profile.displayName,
+      chatId: activeChat.id,
+      chatTitle: activeChat.title,
+      memberUids: activeChat.memberUids,
+      kind: input.kind,
+      ciphertext: encrypted.ciphertext,
+      iv: encrypted.iv,
+      previewCiphertext: previewEncrypted.ciphertext,
+      previewIv: previewEncrypted.iv,
+      replyToId: input.replyToId,
+      clientMessageId,
+      scheduledForMs: input.scheduledForMs,
+    });
+  };
+
+  const handleConfirmForwardMessages = async (
+    message: DecryptedMessage,
+    targetChatIds: string[]
+  ) => {
+    if (!firebaseUser || !profile || !myPrivateKey) return;
+    for (const targetChatId of targetChatIds) {
+      const targetChat = chats.find((c) => c.id === targetChatId);
+      if (!targetChat) continue;
+
+      let roomKey: CryptoKey | null | undefined = roomKeysRef.current[targetChatId];
+      if (!roomKey) {
+        roomKey = await resolveRoomKeyForChat(targetChat, firebaseUser.uid, myPrivateKey);
+        if (roomKey) {
+          roomKeysRef.current = { ...roomKeysRef.current, [targetChatId]: roomKey };
+          setRoomKeys((prev) => ({ ...prev, [targetChatId]: roomKey! }));
+        }
+      }
+      if (!roomKey) {
+        throw new Error(`Unable to unwrap encryption key for "${targetChat.title}".`);
+      }
+
+      const clientMessageId = `fwd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      const packed = await buildEncryptedOutboxPayload(roomKey, {
+        text: message.text,
+        mediaDataUrl: message.mediaDataUrl,
+        forwarded: true,
+      });
+      const safeMediaName = message.mediaName ? message.mediaName.slice(0, 128) : undefined;
+      const safeMediaMime = message.mediaMimeType ? message.mediaMimeType.slice(0, 100) : undefined;
+      const previewLabel =
+        message.kind === 'image'
+          ? 'Forwarded photo'
+          : message.kind === 'audio'
+          ? 'Forwarded voice note'
+          : message.kind === 'file'
+          ? `Forwarded: ${safeMediaName || 'Attachment'}`
+          : `Forwarded: ${message.text.slice(0, 100)}`;
+      const previewEncrypted = await encryptPayload(roomKey, { text: previewLabel });
+
+      const outboxItem: OfflineOutboxItem = {
+        id: clientMessageId,
+        chatId: targetChat.id,
+        clientMessageId,
+        senderId: firebaseUser.uid,
+        senderName: (profile.displayName || 'ClearLine User').slice(0, 80),
+        memberUids: targetChat.memberUids,
+        kind: message.kind,
+        ciphertext: packed.ciphertext,
+        iv: packed.iv,
+        previewCiphertext: previewEncrypted.ciphertext,
+        previewIv: previewEncrypted.iv,
+        mediaMimeType: safeMediaMime,
+        mediaName: safeMediaName,
+        mediaSize:
+          typeof message.mediaSize === 'number'
+            ? Math.max(0, Math.min(7000000, Math.round(message.mediaSize)))
+            : undefined,
+        chunkCount: packed.chunkCount,
+        encryptedChunks: packed.encryptedChunks,
+        forwarded: true,
+        localTextPreview: message.text,
+        localMediaDataUrl: message.mediaDataUrl,
+        createdAtMs: Date.now(),
+      };
+
+      await enqueueOfflineMessage(outboxItem);
+      if (navigator.onLine) {
+        try {
+          await sendEncryptedMessageBatch(outboxItem);
+          await removeOfflineMessage(outboxItem.id);
+        } catch {
+          // Keeps item safely in offline outbox
+        }
+      }
+    }
+    await refreshOutbox();
+    if (targetChatIds.length === 1) {
+      setActiveChatId(targetChatIds[0]);
+      setMobileView('chat');
+    }
+  };
+
+  const handleForwardExternalToChat = (input: {
+    senderName: string;
+    kind: 'text' | 'image';
+    text: string;
+    mediaDataUrl?: string;
+    mediaName?: string;
+  }) => {
+    const ts = Date.now();
+    setForwardTargetMessage({
+      id: `ext_${ts.toString(36)}`,
+      clientMessageId: `ext_cli_${ts.toString(36)}`,
+      senderId: firebaseUser?.uid || 'external',
+      senderName: input.senderName,
+      kind: input.kind,
+      text: input.text,
+      mediaDataUrl: input.mediaDataUrl,
+      mediaName: input.mediaName,
+      createdAtMs: ts,
+      status: 'sent',
+      forwarded: true,
+    });
+  };
+
+  const handleToggleArchiveChat = async (chatId: string) => {
+    if (!profile) return;
+    const nextIds = await toggleArchiveChat(profile.uid, chatId, profile.archivedChatIds || []);
+    setProfile((prev) => (prev ? { ...prev, archivedChatIds: nextIds } : prev));
+  };
+
+  const handleArchiveMessage = async (msg: DecryptedMessage) => {
+    if (!profile || !activeChat) return;
+    await archiveIndividualMessage(profile.uid, activeChat.id, activeChat.title, msg);
+  };
+
+  const handleStartDirectChat = async (peer: UserDirectoryEntry) => {
+    if (!firebaseUser || !myPrivateKey || !myPublicKeyJwk) return;
+    const existingDirect = chats.find(
+      (c) =>
+        c.type === 'direct' &&
+        c.memberUids.includes(firebaseUser.uid) &&
+        c.memberUids.includes(peer.uid)
+    );
+    if (!existingDirect && peer.uid !== firebaseUser.uid) {
+      const check = await verifyDirectChatPermission(
+        firebaseUser.uid,
+        peer,
+        savedContactUidSet.has(peer.uid)
+      );
+      if (!check.allowed) {
+        const msg = check.reason || `${peer.displayName} restricts direct messages.`;
+        setPeerPermissionNotice(msg);
+        throw new Error(msg);
+      }
+    }
+    await saveUserContact(firebaseUser.uid, peer, false);
+    const chatId = await createEncryptedDirectChat(
+      firebaseUser,
+      myPrivateKey,
+      myPublicKeyJwk,
+      peer
+    );
+    setActiveChatId(chatId);
+    setMobileView('chat');
+  };
+
+  const handleStartCall = (chat: ChatRoom, mode: CallMode) => {
+    if (!firebaseUser) return;
+    if (chat.type === 'direct') {
+      const peerUid = chat.memberUids.find((uid) => uid !== firebaseUser.uid);
+      const peerEntry = peerUid ? peerDirectories[peerUid] : undefined;
+      const callCheck = canViewerCallUser(peerEntry, firebaseUser.uid, {
+        isSavedContact: Boolean(peerUid && savedContactUidSet.has(peerUid)),
+      });
+      if (!callCheck.allowed) {
+        setPeerPermissionNotice(callCheck.reason || 'This user restricts incoming calls.');
+        return;
+      }
+    }
+    void voiceCall.startCall(chat, mode);
+  };
+
+  const handleStartDirectCallFromProfile = async (
+    peer: UserDirectoryEntry,
+    mode: CallMode
+  ) => {
+    if (!firebaseUser || !myPrivateKey || !myPublicKeyJwk) return;
+    const callCheck = canViewerCallUser(peer, firebaseUser.uid, {
+      isSavedContact: savedContactUidSet.has(peer.uid),
+    });
+    if (!callCheck.allowed) {
+      const msg = callCheck.reason || 'This user restricts incoming calls.';
+      setPeerPermissionNotice(msg);
+      throw new Error(msg);
+    }
+    await handleStartDirectChat(peer);
+    const sorted = [firebaseUser.uid, peer.uid].sort();
+    const candidateChat = chats.find(
+      (c) =>
+        c.type === 'direct' &&
+        c.memberUids.includes(firebaseUser.uid) &&
+        c.memberUids.includes(peer.uid)
+    );
+    const targetRoom: ChatRoom = candidateChat || {
+      id: `dm_${sorted[0]}_${sorted[1]}`.slice(0, 120),
+      type: 'direct',
+      title: peer.displayName,
+      createdBy: firebaseUser.uid,
+      memberUids: [firebaseUser.uid, peer.uid],
+      createdAt: peer.updatedAt,
+      updatedAt: peer.updatedAt,
+    };
+    void voiceCall.startCall(targetRoom, mode);
+  };
+
+  const handleReplyToStatus = async (statusPost: StatusPost, replyText: string) => {
+    if (!firebaseUser || !profile || !myPrivateKey || !myPublicKeyJwk) return;
+    const peer =
+      peerDirectories[statusPost.authorId] ||
+      (await lookupUserByEmailOrUid(statusPost.authorId, {
+        viewerUid: firebaseUser.uid,
+        bypassPrivacy: true,
+      }));
+    if (!peer) {
+      throw new Error('Author key directory entry is unavailable.');
+    }
+
+    const existingDirect = chats.find(
+      (c) =>
+        c.type === 'direct' &&
+        c.memberUids.includes(firebaseUser.uid) &&
+        c.memberUids.includes(peer.uid)
+    );
+    if (!existingDirect) {
+      const check = await verifyDirectChatPermission(
+        firebaseUser.uid,
+        peer,
+        savedContactUidSet.has(peer.uid)
+      );
+      if (!check.allowed) {
+        throw new Error(check.reason || 'Messaging is restricted by this user.');
+      }
+    }
+
+    const chatId = await createEncryptedDirectChat(
+      firebaseUser,
+      myPrivateKey,
+      myPublicKeyJwk,
+      peer
+    );
+    let roomKey: CryptoKey | null | undefined = roomKeysRef.current[chatId];
+    if (!roomKey) {
+      const chatObj = existingDirect || {
+        id: chatId,
+        type: 'direct' as const,
+        title: peer.displayName,
+        createdBy: firebaseUser.uid,
+        memberUids: [firebaseUser.uid, peer.uid],
+        createdAt: peer.updatedAt,
+        updatedAt: peer.updatedAt,
+      };
+      roomKey = await resolveRoomKeyForChat(chatObj, firebaseUser.uid, myPrivateKey);
+      if (roomKey) {
+        roomKeysRef.current = { ...roomKeysRef.current, [chatId]: roomKey };
+        setRoomKeys((prev) => ({ ...prev, [chatId]: roomKey! }));
+      }
+    }
+    if (!roomKey) {
+      throw new Error('Could not unwrap room encryption key for reply.');
+    }
+
+    const snippet = statusPost.text
+      ? statusPost.text.slice(0, 60)
+      : statusPost.kind === 'video'
+      ? 'Video status'
+      : 'Photo status';
+    const fullText = `[Reply to status: "${snippet}"]\n${replyText}`;
+    const clientMessageId = `srep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const encrypted = await encryptPayload(roomKey, { text: fullText });
+    const previewEncrypted = await encryptPayload(roomKey, { text: replyText.slice(0, 120) });
+
+    const outboxItem: OfflineOutboxItem = {
+      id: clientMessageId,
+      chatId,
+      clientMessageId,
+      senderId: firebaseUser.uid,
+      senderName: profile.displayName,
+      memberUids: [firebaseUser.uid, peer.uid],
+      kind: 'text',
+      ciphertext: encrypted.ciphertext,
+      iv: encrypted.iv,
+      previewCiphertext: previewEncrypted.ciphertext,
+      previewIv: previewEncrypted.iv,
+      localTextPreview: fullText,
+      createdAtMs: Date.now(),
+    };
+
+    await enqueueOfflineMessage(outboxItem);
+    if (navigator.onLine) {
+      try {
+        await sendEncryptedMessageBatch(outboxItem);
+        await removeOfflineMessage(outboxItem.id);
+      } catch {
+        // Remains in outbox
+      }
+    }
+    await refreshOutbox();
+  };
+
+  const handleCreateGroupAndReturnId = async (
+    title: string,
+    peers: UserDirectoryEntry[]
+  ): Promise<string> => {
+    if (!firebaseUser || !myPrivateKey || !myPublicKeyJwk) {
+      throw new Error('Encrypted identity not ready.');
+    }
+    await Promise.all(peers.map((p) => saveUserContact(firebaseUser.uid, p, false)));
+    return createEncryptedGroupChat(
+      firebaseUser,
+      myPrivateKey,
+      myPublicKeyJwk,
+      title,
+      peers,
+      workspaceSettings.maxGroupMembers
+    );
+  };
+
+  const handleStartGroupChat = async (title: string, peers: UserDirectoryEntry[]) => {
+    const chatId = await handleCreateGroupAndReturnId(title, peers);
+    setActiveChatId(chatId);
+    setMobileView('chat');
+  };
+
+  const handleOpenSelfSync = async () => {
+    if (!firebaseUser || !myPrivateKey || !myPublicKeyJwk) return;
+    const chatId = await createSelfSyncRoom(firebaseUser, myPrivateKey, myPublicKeyJwk);
+    setActiveChatId(chatId);
+    setMobileView('chat');
+  };
+
+  const handleSaveProfile = async (updates: {
+    displayName: string;
+    username: string;
+    bio: string;
+    socialLinks?: import('./types/chat').SocialProfileLink[];
+    statusMessage: string;
+    phoneNumber: string;
+    locale: string;
+    presence: UserPresence;
+    onlineVisibility: OnlineVisibility;
+    onlineVisibleUids: string[];
+    profileVisibility: ProfileVisibility;
+    profileVisibleUids: string[];
+    avatarDataUrl: string | null;
+    coverDataUrl: string | null;
+    typingIndicatorsEnabled: boolean;
+    readReceiptsEnabled: boolean;
+    allowSearchByUsername: boolean;
+    allowSearchByEmail: boolean;
+    allowSearchByPhone: boolean;
+    messagePermission: MessagePermission;
+    callPermission: CallPermission;
+    groupInvitePermission: GroupInvitePermission;
+    statusVisibility: StatusVisibility;
+    statusVisibleUids: string[];
+    showSafetyNumberPublicly: boolean;
+  }) => {
+    if (!profile) return;
+    const result = await updateUserProfileAndDirectory(profile.uid, profile.email, myFingerprint, {
+      displayName: updates.displayName,
+      username: updates.username,
+      previousUsername: profile.username || '',
+      previousUsernameChangeCount: profile.usernameChangeCount ?? 0,
+      bio: updates.bio,
+      socialLinks: updates.socialLinks,
+      statusMessage: updates.statusMessage,
+      locale: updates.locale,
+      presence: updates.presence,
+      onlineVisibility: updates.onlineVisibility,
+      onlineVisibleUids: updates.onlineVisibleUids,
+      profileVisibility: updates.profileVisibility,
+      profileVisibleUids: updates.profileVisibleUids,
+      avatarDataUrl: updates.avatarDataUrl,
+      coverDataUrl: updates.coverDataUrl,
+      phoneNumber: updates.phoneNumber,
+      previousPhoneNumber: profile.phoneNumber || '',
+      typingIndicatorsEnabled: updates.typingIndicatorsEnabled,
+      readReceiptsEnabled: updates.readReceiptsEnabled,
+      allowSearchByUsername: updates.allowSearchByUsername,
+      allowSearchByEmail: updates.allowSearchByEmail,
+      allowSearchByPhone: updates.allowSearchByPhone,
+      messagePermission: updates.messagePermission,
+      callPermission: updates.callPermission,
+      groupInvitePermission: updates.groupInvitePermission,
+      statusVisibility: updates.statusVisibility,
+      statusVisibleUids: updates.statusVisibleUids,
+      showSafetyNumberPublicly: updates.showSafetyNumberPublicly,
+    });
+    const normalizedPhone = updates.phoneNumber ? normalizePhoneNumber(updates.phoneNumber) : '';
+    setCurrentPresence(updates.presence);
+    setProfile((prev) =>
+      prev
+        ? {
+            ...prev,
+            displayName: updates.displayName,
+            username: result.normalizedUsername,
+            usernameChangeCount: result.usernameChangeCount,
+            bio: updates.bio || undefined,
+            socialLinks: updates.socialLinks ?? prev.socialLinks,
+            statusMessage: updates.statusMessage,
+            phoneNumber: normalizedPhone,
+            locale: updates.locale,
+            onlineVisibility: updates.onlineVisibility,
+            onlineVisibleUids: updates.onlineVisibleUids,
+            profileVisibility: updates.profileVisibility,
+            profileVisibleUids: updates.profileVisibleUids,
+            avatarDataUrl: updates.avatarDataUrl || undefined,
+            coverDataUrl: updates.coverDataUrl || undefined,
+            typingIndicatorsEnabled: updates.typingIndicatorsEnabled,
+            readReceiptsEnabled: updates.readReceiptsEnabled,
+            allowSearchByUsername: updates.allowSearchByUsername,
+            allowSearchByEmail: updates.allowSearchByEmail,
+            allowSearchByPhone: updates.allowSearchByPhone,
+            messagePermission: updates.messagePermission,
+            callPermission: updates.callPermission,
+            groupInvitePermission: updates.groupInvitePermission,
+            statusVisibility: updates.statusVisibility,
+            statusVisibleUids: updates.statusVisibleUids,
+            showSafetyNumberPublicly: updates.showSafetyNumberPublicly,
+          }
+        : prev
+    );
+  };
+
+  const handleOpenSupport = useCallback((tab: SupportTab = 'ask') => {
+    setSupportInitialTab(tab);
+    setShowSupportModal(true);
+  }, []);
+
+  const handleBlockUser = useCallback(
+    async (input: {
+      blockedUid: string;
+      blockedName: string;
+      blockedUsername?: string;
+      reason?: string;
+    }) => {
+      if (!firebaseUser) return;
+      await blockUserAccount({
+        ownerId: firebaseUser.uid,
+        blockedUid: input.blockedUid,
+        blockedName: input.blockedName,
+        blockedUsername: input.blockedUsername,
+        reason: input.reason,
+      });
+      setPeerPermissionNotice(`${input.blockedName} blocked. Their posts & statuses are now hidden.`);
+    },
+    [firebaseUser]
+  );
+
+  const handleUnblockUser = useCallback(
+    async (blockedUid: string, blockedName?: string) => {
+      if (!firebaseUser) return;
+      await unblockUserAccount(firebaseUser.uid, blockedUid);
+      setPeerPermissionNotice(`${blockedName || 'User'} unblocked.`);
+    },
+    [firebaseUser]
+  );
+
+  const handleHideContent = useCallback(
+    async (input: {
+      targetType: HiddenContentTargetType;
+      targetId: string;
+      parentId?: string;
+      authorId?: string;
+      authorName?: string;
+      previewText?: string;
+      durationMode: HideDurationMode;
+      customHours?: number;
+    }) => {
+      if (!firebaseUser) return;
+      await hideContentItem({
+        ownerId: firebaseUser.uid,
+        ...input,
+      });
+      setPeerPermissionNotice(
+        input.durationMode === 'forever'
+          ? 'Hidden permanently. Manage anytime in Support -> Blocked & Hidden.'
+          : `Hidden for ${input.durationMode}. Manage anytime in Support -> Blocked & Hidden.`
+      );
+    },
+    [firebaseUser]
+  );
+
+  const handleUnhideContent = useCallback(
+    async (itemId: string) => {
+      if (!firebaseUser) return;
+      await unhideContentItem(firebaseUser.uid, itemId);
+    },
+    [firebaseUser]
+  );
+
+  const handleChangeLocale = useCallback(
+    async (newLocale: string) => {
+      const safe = newLocale.trim().slice(0, 20) || 'en-US';
+      setGuestLocale(safe);
+      localStorage.setItem('clearline_locale', safe);
+      if (profile) {
+        setProfile((prev) => (prev ? { ...prev, locale: safe } : prev));
+        try {
+          await updateUserPreferences(profile.uid, { locale: safe });
+        } catch {
+          // Local override remains active even offline
+        }
+      }
+    },
+    [profile]
+  );
+
+  const handleEditEncryptedMessage = useCallback(
+    async (messageId: string, newText: string) => {
+      if (!activeChat) return;
+      const roomKey = roomKeys[activeChat.id];
+      if (!roomKey) throw new Error('Encryption key not ready.');
+      const targetMsg = messages.find((m) => m.id === messageId);
+      await editEncryptedMessage({
+        chatId: activeChat.id,
+        messageId,
+        roomKey,
+        nextText: newText,
+        currentEditCount: targetMsg?.editCount || 0,
+      });
+    },
+    [activeChat, roomKeys, messages]
+  );
+
+  const handleClearChatHistoryForRoom = useCallback(
+    async (chatId: string, deleteOwnMessages: boolean) => {
+      if (!firebaseUser) return;
+      const res = await clearChatHistoryForUser({
+        ownerId: firebaseUser.uid,
+        chatId,
+        deleteOwnMessages,
+      });
+      await refreshOutbox();
+      setPeerPermissionNotice(
+        res.deletedMessages > 0
+          ? `Chat cleared (${res.deletedMessages} of your sent messages also removed).`
+          : 'Chat history cleared for your account.'
+      );
+    },
+    [firebaseUser, refreshOutbox]
+  );
+
+  const handlePurgeOrDeleteChatForRoom = useCallback(
+    async (chat: ChatRoom) => {
+      if (!firebaseUser) return;
+      const res = await purgeOrDeleteChatRoom({
+        chat,
+        uid: firebaseUser.uid,
+        isAdmin,
+      });
+      await refreshOutbox();
+      if (res.outcome !== 'cleared' && activeChatId === chat.id) {
+        const remaining = chats.filter((c) => c.id !== chat.id);
+        setActiveChatId(remaining[0]?.id || null);
+        setMobileView('list');
+      }
+      setPeerPermissionNotice(
+        res.outcome === 'deleted'
+          ? `Deleted "${chat.title}" and purged ${res.deletedMessages} message(s).`
+          : res.outcome === 'left'
+          ? `Left "${chat.title}" and removed your history.`
+          : `Cleared "${chat.title}" (${res.deletedMessages} message(s) removed).`
+      );
+    },
+    [firebaseUser, isAdmin, refreshOutbox, activeChatId, chats]
+  );
+
+  const handleTogglePinChat = useCallback(
+    async (chatId: string) => {
+      if (!firebaseUser) return;
+      const currentPinned = Boolean(chatCustomizations[chatId]?.pinned);
+      await toggleChatPinOrMute(firebaseUser.uid, chatId, { pinned: !currentPinned });
+    },
+    [firebaseUser, chatCustomizations]
+  );
+
+  const handleToggleMuteChat = useCallback(
+    async (chatId: string) => {
+      if (!firebaseUser) return;
+      const currentMuted = Boolean(chatCustomizations[chatId]?.muted);
+      await toggleChatPinOrMute(firebaseUser.uid, chatId, { muted: !currentMuted });
+    },
+    [firebaseUser, chatCustomizations]
+  );
+
+  const handleStartLiveLocation = useCallback(
+    async (opts: {
+      durationMinutes: number;
+      precisionMode: LiveLocationPrecisionMode;
+      transportMode: LiveLocationTransportMode;
+      label?: string;
+      pingIntervalSec: number;
+      notifyChat: boolean;
+    }) => {
+      if (!firebaseUser || !profile || !activeChat) return;
+      setLiveGpsError(null);
+      setLivePingIntervalSec(opts.pingIntervalSec);
+      localStorage.setItem('clearline_live_loc_ping_sec', String(opts.pingIntervalSec));
+      liveConfigRef.current = {
+        precisionMode: opts.precisionMode,
+        transportMode: opts.transportMode,
+        label: opts.label,
+        durationMinutes: opts.durationMinutes,
+      };
+      const geo = await detectDeviceGpsLocation({
+        highAccuracy: opts.precisionMode === 'exact',
+        coarsenForPrivacy: opts.precisionMode === 'city',
+        resolveAddress: true,
+      });
+      await startOrPingLiveLocationShare({
+        chat: activeChat,
+        uid: firebaseUser.uid,
+        displayName: profile.displayName,
+        lat: geo.lat,
+        lng: geo.lng,
+        accuracyMeters: geo.accuracyMeters,
+        label: opts.label || geo.label,
+        precisionMode: opts.precisionMode,
+        transportMode: opts.transportMode,
+        durationMinutes: opts.durationMinutes,
+        isInitialStart: true,
+      });
+      if (opts.notifyChat) {
+        const hrs = Math.floor(opts.durationMinutes / 60);
+        const mins = opts.durationMinutes % 60;
+        const durLabel =
+          hrs > 0 ? `${hrs}h${mins > 0 ? ` ${mins}m` : ''}` : `${mins} min`;
+        const noticeText = `🛰️ Live location tracking started for ${durLabel}${
+          opts.label ? ` · ${opts.label}` : ''
+        }\n${buildEncryptedLocationMessageText({
+          label: geo.label,
+          lat: geo.lat,
+          lng: geo.lng,
+          accuracyMeters: geo.accuracyMeters,
+        })}`;
+        await handleSendMessage({ kind: 'text', text: noticeText });
+      }
+    },
+    [firebaseUser, profile, activeChat, handleSendMessage]
+  );
+
+  const handlePingLiveLocationNow = useCallback(async () => {
+    if (!firebaseUser || !profile || !activeChat || !myActiveLiveShare) return;
+    setLiveGpsError(null);
+    const geo = await detectDeviceGpsLocation({
+      highAccuracy: myActiveLiveShare.precisionMode === 'exact',
+      coarsenForPrivacy: myActiveLiveShare.precisionMode === 'city',
+      resolveAddress: false,
+    });
+    await startOrPingLiveLocationShare({
+      chat: activeChat,
+      uid: firebaseUser.uid,
+      displayName: profile.displayName,
+      lat: geo.lat,
+      lng: geo.lng,
+      accuracyMeters: geo.accuracyMeters,
+      label: liveConfigRef.current.label ?? myActiveLiveShare.label,
+      precisionMode: myActiveLiveShare.precisionMode,
+      transportMode: myActiveLiveShare.transportMode,
+      durationMinutes: myActiveLiveShare.durationMinutes,
+      isInitialStart: false,
+    });
+  }, [firebaseUser, profile, activeChat, myActiveLiveShare]);
+
+  const handleExtendLiveLocation = useCallback(
+    async (addMinutes: number) => {
+      if (!firebaseUser || !activeChat) return;
+      await extendLiveLocationShare(activeChat.id, firebaseUser.uid, addMinutes);
+    },
+    [firebaseUser, activeChat]
+  );
+
+  const handleTogglePauseLiveLocation = useCallback(async () => {
+    if (!firebaseUser || !activeChat || !myActiveLiveShare) return;
+    const nextStatus = myActiveLiveShare.status === 'paused' ? 'active' : 'paused';
+    await setLiveLocationStatus(activeChat.id, firebaseUser.uid, nextStatus);
+  }, [firebaseUser, activeChat, myActiveLiveShare]);
+
+  const handleStopLiveLocation = useCallback(async () => {
+    if (!firebaseUser || !activeChat) return;
+    await setLiveLocationStatus(activeChat.id, firebaseUser.uid, 'stopped');
+  }, [firebaseUser, activeChat]);
+
+  const handleSharePlaceToActiveChat = useCallback(
+    async (place: WorldwidePlaceSuggestion) => {
+      if (!activeChat) return;
+      const text = buildEncryptedLocationMessageText({
+        label: place.label,
+        lat: place.lat,
+        lng: place.lng,
+      });
+      await handleSendMessage({ kind: 'text', text });
+    },
+    [activeChat, handleSendMessage]
+  );
+
+  const handleExecuteDiagnosticFix = useCallback(
+    async (actionId: DiagnosticFixActionId) => {
+      if (actionId === 'flush_outbox') {
+        await handleFlushOutbox();
+      } else if (actionId === 'clear_broken_drafts') {
+        await clearAllMediaDrafts();
+        setMediaDraftsCount(0);
+      } else if (actionId === 'reset_ui_prefs') {
+        localStorage.removeItem('clearline_text_scale');
+        setTextScalePct(100);
+        setAnimatedReactionsEnabled(true);
+      } else if (actionId === 'retry_firestore') {
+        const ok = await testConnection();
+        setFirestoreOffline(!ok);
+      } else if (actionId === 'reload_app') {
+        window.location.reload();
+        return;
+      }
+      await runAutoHealthScan({
+        isOnline,
+        firestoreOffline,
+        pendingOutboxCount: outboxItems.length,
+      });
+    },
+    [handleFlushOutbox, isOnline, firestoreOffline, outboxItems.length]
+  );
+
+  const handlePublishStudioToFeed = useCallback(
+    async (input: {
+      text: string;
+      imageDataUrl?: string;
+      category?: string;
+      locationLabel?: string;
+      audienceType: GlobalFeedAudience;
+    }) => {
+      if (!profile) throw new Error('Sign in required to publish.');
+      const allowedUids = await resolveGlobalFeedAudienceUids({
+        authorId: profile.uid,
+        audienceType: input.audienceType,
+        savedContacts: contacts,
+        phoneContacts,
+      });
+      await createGlobalFeedPost({
+        authorId: profile.uid,
+        authorName: profile.displayName,
+        authorUsername: profile.username,
+        authorPhotoURL:
+          profile.avatarDataUrl && profile.avatarDataUrl.length <= 512 && !profile.avatarDataUrl.startsWith('data:')
+            ? profile.avatarDataUrl
+            : profile.photoURL,
+        text: input.text,
+        imageDataUrl: input.imageDataUrl,
+        category: input.category,
+        locationLabel: input.locationLabel,
+        audienceType: input.audienceType,
+        allowedUids,
+      });
+    },
+    [profile, contacts, phoneContacts]
+  );
+
+  const handlePublishStudioToStatus = useCallback(
+    async (input: {
+      kind: 'image' | 'video';
+      text?: string;
+      imageDataUrl?: string;
+      videoDataUrl?: string;
+      videoMimeType?: string;
+      videoDurationSec?: number;
+      locationLabel?: string;
+    }) => {
+      if (!profile) throw new Error('Sign in required to post status.');
+      await createStatusPost({
+        authorId: profile.uid,
+        authorName: profile.displayName,
+        authorPhotoURL:
+          profile.avatarDataUrl && profile.avatarDataUrl.length <= 512 && !profile.avatarDataUrl.startsWith('data:')
+            ? profile.avatarDataUrl
+            : profile.photoURL,
+        authorUsername: profile.username,
+        kind: input.kind,
+        text: input.text,
+        imageDataUrl: input.imageDataUrl,
+        videoDataUrl: input.videoDataUrl,
+        videoMimeType: input.videoMimeType,
+        videoDurationSec: input.videoDurationSec,
+        locationLabel: input.locationLabel,
+        durationHours: defaultStatusHours,
+      });
+    },
+    [profile, defaultStatusHours]
+  );
+
+  const handleSendStudioToChat = useCallback(
+    async (input: {
+      chatId: string;
+      kind: 'image' | 'file';
+      text: string;
+      mediaDataUrl: string;
+      mediaMimeType: string;
+      mediaName: string;
+      mediaSize: number;
+    }) => {
+      if (!firebaseUser || !profile || !myPrivateKey) {
+        throw new Error('Sign in required to send encrypted media.');
+      }
+      const targetChat = chats.find((c) => c.id === input.chatId);
+      if (!targetChat) throw new Error('Target chat not found.');
+
+      let roomKey: CryptoKey | null | undefined = roomKeysRef.current[input.chatId];
+      if (!roomKey) {
+        roomKey = await resolveRoomKeyForChat(targetChat, firebaseUser.uid, myPrivateKey);
+        if (roomKey) {
+          roomKeysRef.current = { ...roomKeysRef.current, [input.chatId]: roomKey };
+          setRoomKeys((prev) => ({ ...prev, [input.chatId]: roomKey! }));
+        }
+      }
+      if (!roomKey) throw new Error(`Unable to unlock encryption key for "${targetChat.title}".`);
+
+      const clientMessageId = `studio_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      const packed = await buildEncryptedOutboxPayload(roomKey, {
+        text: input.text,
+        mediaDataUrl: input.mediaDataUrl,
+      });
+      const previewEncrypted = await encryptPayload(roomKey, {
+        text: input.kind === 'image' ? 'Photo' : input.mediaName,
+      });
+
+      const outboxItem: OfflineOutboxItem = {
+        id: clientMessageId,
+        chatId: targetChat.id,
+        clientMessageId,
+        senderId: firebaseUser.uid,
+        senderName: (profile.displayName || 'ClearLine User').slice(0, 80),
+        memberUids: targetChat.memberUids,
+        kind: input.kind,
+        ciphertext: packed.ciphertext,
+        iv: packed.iv,
+        previewCiphertext: previewEncrypted.ciphertext,
+        previewIv: previewEncrypted.iv,
+        mediaMimeType: input.mediaMimeType.slice(0, 100),
+        mediaName: input.mediaName.slice(0, 128),
+        mediaSize: Math.max(0, Math.min(7000000, Math.round(input.mediaSize))),
+        chunkCount: packed.chunkCount,
+        encryptedChunks: packed.encryptedChunks,
+        localTextPreview: input.text,
+        localMediaDataUrl: input.mediaDataUrl,
+        createdAtMs: Date.now(),
+      };
+      await enqueueOfflineMessage(outboxItem);
+      await refreshOutbox();
+      if (navigator.onLine) {
+        try {
+          await sendEncryptedMessageBatch(outboxItem);
+          await removeOfflineMessage(outboxItem.id);
+          await refreshOutbox();
+        } catch {
+          // Remains in offline outbox
+        }
+      }
+      setActiveChatId(targetChat.id);
+      setMobileView('chat');
+    },
+    [firebaseUser, profile, myPrivateKey, chats, refreshOutbox]
+  );
+
+  if (!authReady || (firebaseUser && !profile && !authError)) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-[#0B0F14] flex flex-col items-center justify-center px-6 text-center select-none">
+        <div className="flex flex-col items-center gap-4">
+          <div className="relative h-16 w-16 rounded-2xl overflow-hidden shadow-lg shadow-emerald-500/15 border border-slate-200 dark:border-slate-800 bg-[#0B0F14] flex items-center justify-center">
+            <img
+              src="/icon.svg"
+              alt="ClearLine logo"
+              className="h-full w-full object-cover"
+            />
+          </div>
+          <div className="space-y-1">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+              ClearLine
+            </h1>
+            <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+              End-to-End Encrypted Workspace
+            </p>
+          </div>
+          <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="h-3.5 w-3.5 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
+            <span>Unlocking keys &amp; syncing chats...</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!firebaseUser || !profile) {
+    return (
+      <AuthScreen
+        onSignIn={handleSignIn}
+        loading={authLoading}
+        error={authError}
+        theme={theme}
+        locale={activeLocale}
+        onChangeLocale={handleChangeLocale}
+        onToggleTheme={() => void handleToggleTheme()}
+      />
+    );
+  }
+
+  if (isLocked) {
+    return (
+      <BiometricLockScreen
+        uid={profile.uid}
+        displayName={profile.displayName}
+        credentialId={profile.biometricCredentialId}
+        onUnlocked={() => setIsLocked(false)}
+        onSignOut={() => void handleSignOut()}
+      />
+    );
+  }
+
+  const archivedChats = chats.filter((c) => archivedChatIds.includes(c.id));
+
+  return (
+    <div className="h-dvh w-full flex flex-col bg-slate-50 dark:bg-[#0B0F14] text-slate-900 dark:text-slate-100 overflow-hidden">
+      {privacyShieldEnabled && isPrivacyShieldActive && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-[100] bg-slate-950/92 backdrop-blur-2xl flex flex-col items-center justify-center p-6 text-center select-none"
+        >
+          <div className="h-14 w-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center mb-3">
+            <Shield className="h-7 w-7" />
+          </div>
+          <p className="text-base font-bold text-white tracking-tight">
+            ClearLine Privacy Shield Active
+          </p>
+          <p className="mt-1 text-xs text-slate-400 max-w-xs">
+            Decrypted messages are hidden while this window is inactive.
+          </p>
+        </div>
+      )}
+      <VoiceCallOverlay
+        activeCall={voiceCall.activeCall}
+        incomingCall={voiceCall.incomingCall}
+        audioLevel={voiceCall.audioLevel}
+        callError={voiceCall.callError}
+        localStream={voiceCall.localStream}
+        remoteStream={voiceCall.remoteStream}
+        videoEffects={voiceCall.videoEffects}
+        audioPrefs={voiceCall.audioPrefs}
+        callQualityStats={voiceCall.callQualityStats}
+        onClearError={voiceCall.clearCallError}
+        onAnswer={() => void voiceCall.answerIncomingCall()}
+        onDecline={() => void voiceCall.declineIncomingCall()}
+        onEnd={() => void voiceCall.endActiveCall()}
+        onToggleMute={voiceCall.toggleMute}
+        onToggleHold={voiceCall.toggleHold}
+        onToggleSpeaker={voiceCall.toggleSpeaker}
+        onToggleVideo={voiceCall.toggleVideo}
+        onSwitchCamera={() => void voiceCall.switchCamera()}
+        onUpdateVideoEffects={voiceCall.updateVideoEffects}
+        onUpdateAudioPrefs={(prefs) => void voiceCall.updateAudioPrefs(prefs)}
+        onReconnect={() => void voiceCall.reconnectCall()}
+      />
+
+      {peerPermissionNotice && (
+        <div
+          role="alert"
+          className="px-4 py-2 bg-amber-500/15 border-b border-amber-500/30 flex items-center justify-between gap-3 text-xs text-amber-800 dark:text-amber-200 shrink-0"
+        >
+          <span>{peerPermissionNotice}</span>
+          <button
+            type="button"
+            onClick={() => setPeerPermissionNotice(null)}
+            className="font-semibold underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {diagnosticsSnapshot.issues.some((i) => !i.resolved && i.severity === 'critical') && (
+        <div
+          role="alert"
+          className="px-4 py-2 bg-rose-500/15 border-b border-rose-500/30 flex items-center justify-between gap-3 text-xs text-rose-800 dark:text-rose-200 shrink-0"
+        >
+          <span className="inline-flex items-center gap-1.5 truncate">
+            <Activity className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              Issue detected:{' '}
+              {diagnosticsSnapshot.issues.find((i) => !i.resolved && i.severity === 'critical')?.title}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowDiagnosticsModal(true)}
+            className="font-semibold underline cursor-pointer shrink-0"
+          >
+            Open Auto-Fix
+          </button>
+        </div>
+      )}
+
+      {cloudBackupMismatch && (
+        <div
+          role="alert"
+          className="px-4 py-2 bg-sky-500/15 border-b border-sky-500/30 flex items-center justify-between gap-3 text-xs text-sky-900 dark:text-sky-200 shrink-0"
+        >
+          <span className="inline-flex items-center gap-1.5 truncate">
+            <KeyRound className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              Cloud encryption key backup differs from this device&apos;s key. Restore to unlock older encrypted chats.
+            </span>
+          </span>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setKeyBackupInitialTab('restore');
+                setShowKeyBackupModal(true);
+              }}
+              className="font-semibold underline cursor-pointer"
+            >
+              Restore Key Backup
+            </button>
+            <button
+              type="button"
+              onClick={() => setCloudBackupMismatch(false)}
+              className="opacity-75 hover:opacity-100 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex-1 flex min-h-0">
+        {/* Sidebar: visible on desktop always, or on mobile when in list view */}
+        <div
+          className={`${
+            mobileView === 'chat' ? 'hidden md:flex' : 'flex'
+          } w-full md:w-80 lg:w-[360px] shrink-0 h-full`}
+        >
+          <Sidebar
+            profile={profile}
+            currentPresence={currentPresence}
+            locale={activeLocale}
+            onChangeLocale={handleChangeLocale}
+            isAdmin={isAdmin}
+            maintenanceMode={workspaceSettings.maintenanceMode}
+            maintenanceNotice={workspaceSettings.maintenanceNotice}
+            chats={chats}
+            decryptedPreviews={decryptedPreviews}
+            participantNamesMap={participantNamesMap}
+            archivedChatIds={archivedChatIds}
+            archivedMessagesCount={archivedMessages.length}
+            peerDirectories={peerDirectories}
+            activeChatId={activeChatId}
+            statusPosts={activeStatusPosts}
+            onSelectChat={(id) => {
+              setActiveChatId(id);
+              setMobileView('chat');
+            }}
+            onOpenNewChat={() => setShowNewChatModal(true)}
+            onOpenContacts={() => setShowContactsModal(true)}
+            onOpenArchivedVault={() => setShowArchivedModal(true)}
+            onToggleArchiveChat={(chatId) => void handleToggleArchiveChat(chatId)}
+            onOpenStatusComposer={() => {
+              setStatusModalMode('compose');
+              setStatusAuthorId(null);
+              setShowStatusModal(true);
+            }}
+            onOpenStatusViewer={(authorId) => {
+              setStatusModalMode('view');
+              setStatusAuthorId(authorId);
+              setShowStatusModal(true);
+            }}
+            onOpenSettings={() => setShowSettingsDrawer(true)}
+            onOpenSafety={() => setShowSafetyModal(true)}
+            onOpenProfile={() => setShowProfileModal(true)}
+            onOpenProfileViewer={(uid) => setViewedProfileUid(uid)}
+            onStartDirectChat={handleStartDirectChat}
+            onOpenQuickCall={() => setShowQuickCallModal(true)}
+            onStartChatCall={handleStartCall}
+            onStartDirectCall={handleStartDirectCallFromProfile}
+            onOpenDiscover={(q) => {
+              setDiscoverInitialQuery(q || '');
+              setShowDiscoverModal(true);
+            }}
+            onOpenAdmin={() => setShowAdminModal(true)}
+            onOpenPagesGroups={(tab = 'pages', createKind = 'page') => {
+              setDeepLinkedPageId(null);
+              setDeepLinkedGroupId(null);
+              setPagesGroupsTab(tab);
+              setPagesGroupsCreateKind(createKind);
+              setShowPagesGroupsModal(true);
+            }}
+            showStatusStrip={showStatusStrip}
+            onToggleStatusStrip={() => {
+              setShowStatusStrip((prev) => {
+                const next = !prev;
+                localStorage.setItem('clearline_show_status_strip', String(next));
+                return next;
+              });
+            }}
+            pendingScheduledCount={pendingScheduledCount}
+            onOpenGlobalFeed={() => setShowGlobalFeedModal(true)}
+            onOpenScheduledMessages={() => setShowScheduledModal(true)}
+            onOpenSupport={() => handleOpenSupport('ask')}
+            onOpenDemoAiCall={openDemoAiCall}
+            isOnline={isOnline && !firestoreOffline}
+            pendingOutboxCount={outboxItems.length}
+            onFlushOutbox={() => void handleFlushOutbox()}
+            chatCustomizations={chatCustomizations}
+            onOpenUniversalSearch={(q) => openUniversalSearch(q || '', 'all')}
+            onTogglePinChat={(chatId) => void handleTogglePinChat(chatId)}
+            onToggleMuteChat={(chatId) => void handleToggleMuteChat(chatId)}
+            onClearChatHistory={(chat) => {
+              setSidebarChatDeleteOwnMsgs(false);
+              setSidebarChatActionError(null);
+              setSidebarChatActionTarget({ chat, mode: 'clear' });
+            }}
+            onDeleteOrLeaveChat={(chat) => {
+              setSidebarChatActionError(null);
+              setSidebarChatActionTarget({ chat, mode: 'delete' });
+            }}
+            draftsCount={mediaDraftsCount}
+            onOpenMediaEditor={() => openMediaEditorStudio({ destination: 'post' })}
+            unresolvedIssuesCount={
+              diagnosticsSnapshot.issues.filter((i) => !i.resolved).length
+            }
+            onOpenDiagnostics={() => setShowDiagnosticsModal(true)}
+            unreadCounts={unreadCounts}
+            hasKeyBackup={hasKeyBackup}
+            onOpenProfileSetup={() => setShowProfileSetupModal(true)}
+            onOpenKeyBackup={() => {
+              setKeyBackupInitialTab('backup');
+              setShowKeyBackupModal(true);
+            }}
+          />
+        </div>
+
+        {/* Chat Viewport: visible on desktop always, or on mobile when in chat view */}
+        <div
+          className={`${
+            mobileView === 'list' ? 'hidden md:flex' : 'flex'
+          } flex-1 min-w-0 h-full`}
+        >
+          <ChatViewport
+            chat={activeChat}
+            messages={displayedMessages}
+            hasMoreMessages={hasMoreMessages}
+            onLoadMoreMessages={() => setMessageDisplayLimit((prev) => prev + 60)}
+            onUpdateDisappearingTimer={
+              activeChat
+                ? (timerSec) => updateChatDisappearingTimer(activeChat.id, timerSec)
+                : undefined
+            }
+            currentUserId={firebaseUser.uid}
+            locale={activeLocale}
+            theme={theme}
+            customization={activeChat ? chatCustomizations[activeChat.id] : undefined}
+            typingPeers={activeTypingPeers}
+            peerEntry={activeChatPeerEntry}
+            peerOnlineStatusLabel={activeChatPeerStatusLabel}
+            isChatArchived={Boolean(activeChat && archivedChatIds.includes(activeChat.id))}
+            isPeerBlocked={Boolean(activeChatPeerEntry && blockedUidSet.has(activeChatPeerEntry.uid))}
+            canSendTyping={
+              profile.typingIndicatorsEnabled !== false &&
+              workspaceSettings.allowTypingIndicators
+            }
+            isAdmin={isAdmin}
+            workspaceSettings={workspaceSettings}
+            enterToSend={enterToSend}
+            imageQualityPreset={imageQualityPreset}
+            onOpenUserProfile={(uid) => setViewedProfileUid(uid)}
+            onTypingActivity={handleTypingActivity}
+            onBackMobile={() => setMobileView('list')}
+            onSendMessage={handleSendMessage}
+            onDeleteMessage={(msgId) =>
+              activeChat ? deleteEncryptedMessage(activeChat.id, msgId) : Promise.resolve()
+            }
+            onToggleReaction={(msgId, emoji) =>
+              activeChat
+                ? toggleMessageReaction(activeChat.id, msgId, firebaseUser.uid, emoji)
+                : Promise.resolve()
+            }
+            onForwardMessage={(msg) => setForwardTargetMessage(msg)}
+            onArchiveMessage={handleArchiveMessage}
+            onToggleArchiveChat={
+              activeChat ? () => void handleToggleArchiveChat(activeChat.id) : undefined
+            }
+            onStartCall={handleStartCall}
+            onOpenChatCustomization={() => {
+              setSettingsInitialSection('customization');
+              setShowSettingsDrawer(true);
+            }}
+            onOpenSafetyModal={() => setShowSafetyModal(true)}
+            onBlockPeer={
+              activeChatPeerEntry
+                ? () =>
+                    void handleBlockUser({
+                      blockedUid: activeChatPeerEntry.uid,
+                      blockedName: activeChatPeerEntry.displayName,
+                      blockedUsername: activeChatPeerEntry.username,
+                      reason: 'Blocked from direct chat',
+                    })
+                : undefined
+            }
+            onUnblockPeer={
+              activeChatPeerEntry
+                ? () =>
+                    void handleUnblockUser(
+                      activeChatPeerEntry.uid,
+                      activeChatPeerEntry.displayName
+                    )
+                : undefined
+            }
+            onReportTarget={(target) => setReportTarget(target)}
+            onOpenNewChat={() => setShowNewChatModal(true)}
+            pendingScheduledCount={pendingScheduledCount}
+            onScheduleMessage={handleScheduleMessage}
+            onOpenScheduledMessages={() => setShowScheduledModal(true)}
+            roomKeyReady={Boolean(activeChat && roomKeys[activeChat.id])}
+            readReceiptsEnabled={profile.readReceiptsEnabled !== false}
+            showSmartReplies={showSmartReplies}
+            onToggleSmartReplies={() => {
+              setShowSmartReplies((prev) => {
+                const next = !prev;
+                localStorage.setItem('clearline_show_smart_replies', String(next));
+                return next;
+              });
+            }}
+            onOpenDemoAiCall={openDemoAiCall}
+            liveShares={chatLiveLocations}
+            myLiveShare={myActiveLiveShare}
+            isWatchingLiveGps={isWatchingLiveGps}
+            liveGpsError={liveGpsError}
+            defaultLiveDurationMins={liveLocationDefaultMins}
+            livePingIntervalSec={livePingIntervalSec}
+            distanceUnit={distanceUnit}
+            onOpenUniversalSearch={() => openUniversalSearch('', 'chats')}
+            onEditMessage={handleEditEncryptedMessage}
+            onClearChatHistory={
+              activeChat
+                ? (deleteOwnMessages) =>
+                    handleClearChatHistoryForRoom(activeChat.id, deleteOwnMessages)
+                : undefined
+            }
+            onDeleteOrLeaveChat={
+              activeChat ? () => handlePurgeOrDeleteChatForRoom(activeChat) : undefined
+            }
+            onStartLiveLocation={handleStartLiveLocation}
+            onPingLiveLocationNow={handlePingLiveLocationNow}
+            onExtendLiveLocation={handleExtendLiveLocation}
+            onTogglePauseLiveLocation={handleTogglePauseLiveLocation}
+            onStopLiveLocation={handleStopLiveLocation}
+            onChangeLivePingIntervalSec={(sec) => {
+              setLivePingIntervalSec(sec);
+              localStorage.setItem('clearline_live_loc_ping_sec', String(sec));
+            }}
+            onChangeDistanceUnit={(unit) => {
+              setDistanceUnit(unit);
+              localStorage.setItem('clearline_distance_unit', unit);
+            }}
+            animatedReactionsEnabled={animatedReactionsEnabled}
+            draftsCount={mediaDraftsCount}
+            onOpenGlobalFeed={() => setShowGlobalFeedModal(true)}
+            onOpenGlobalFeedComposer={() => {
+              setGlobalFeedOpenComposer(true);
+              setShowGlobalFeedModal(true);
+            }}
+            onOpenQuickCall={() => setShowQuickCallModal(true)}
+            onStartDirectCall={handleStartDirectCallFromProfile}
+            onStartDirectChat={handleStartDirectChat}
+            onOpenContacts={() => setShowContactsModal(true)}
+            currentUserName={profile.displayName}
+            homePeers={homeQuickCallPeers}
+            homeFeedPosts={visibleGlobalFeedPosts}
+            onOpenPagesGroups={() => {
+              setDeepLinkedPageId(null);
+              setDeepLinkedGroupId(null);
+              setPagesGroupsTab('pages');
+              setShowPagesGroupsModal(true);
+            }}
+            onOpenMediaEditor={(media) =>
+              openMediaEditorStudio({
+                media: media || null,
+                destination: 'chat',
+                onApply: (res) => {
+                  void handleSendMessage({
+                    kind: res.kind === 'image' ? 'image' : 'file',
+                    text: res.caption || res.name,
+                    mediaDataUrl: res.dataUrl,
+                    mediaMimeType: res.mimeType,
+                    mediaName: res.name,
+                    mediaSize: res.dataUrl.length,
+                  });
+                },
+              })
+            }
+          />
+        </div>
+      </div>
+
+      {/* Mobile Bottom Sheet for "+" Menu (Pages, Contacts, Settings & Quick Actions) */}
+      {mobileView === 'list' && showMobilePlusMenu && (
+        <>
+          <div
+            role="presentation"
+            onClick={() => setShowMobilePlusMenu(false)}
+            className="fixed inset-x-0 top-0 bottom-16 z-20 bg-black/45 backdrop-blur-[1px] md:hidden"
+          />
+          <div
+            role="dialog"
+            aria-label="Quick actions and workspace menu"
+            className="fixed inset-x-0 bottom-16 z-30 md:hidden rounded-t-3xl border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111720] shadow-2xl px-4 pt-3 pb-5 max-h-[75dvh] overflow-y-auto"
+          >
+            <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mb-3" />
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Quick Menu &amp; Workspace
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Pages, Contacts, Settings &amp; quick creation
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMobilePlusMenu(false)}
+                aria-label="Close quick menu"
+                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Primary Workspace Grid: Pages, Contacts, Settings */}
+            <div className="grid grid-cols-3 gap-2.5 mb-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobilePlusMenu(false);
+                  setDeepLinkedPageId(null);
+                  setDeepLinkedGroupId(null);
+                  setPagesGroupsTab('pages');
+                  setShowPagesGroupsModal(true);
+                }}
+                className="min-h-[76px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#161E29] hover:border-emerald-500/40 p-2.5 flex flex-col items-center justify-center gap-1.5 text-slate-800 dark:text-slate-100 cursor-pointer"
+              >
+                <Layers className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="text-xs font-semibold truncate max-w-full">
+                  {t('pagesTab')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobilePlusMenu(false);
+                  setShowContactsModal(true);
+                }}
+                className="min-h-[76px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#161E29] hover:border-emerald-500/40 p-2.5 flex flex-col items-center justify-center gap-1.5 text-slate-800 dark:text-slate-100 cursor-pointer"
+              >
+                <BookUser className="h-5 w-5 text-sky-600 dark:text-sky-400 shrink-0" />
+                <span className="text-xs font-semibold truncate max-w-full">
+                  {t('contactsTab')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobilePlusMenu(false);
+                  setShowSettingsDrawer(true);
+                }}
+                className="min-h-[76px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#161E29] hover:border-emerald-500/40 p-2.5 flex flex-col items-center justify-center gap-1.5 text-slate-800 dark:text-slate-100 cursor-pointer"
+              >
+                <Settings className="h-5 w-5 text-slate-600 dark:text-slate-300 shrink-0" />
+                <span className="text-xs font-semibold truncate max-w-full">
+                  {t('settingsTab')}
+                </span>
+              </button>
+            </div>
+
+            {/* Secondary Instant Actions */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobilePlusMenu(false);
+                  setShowQuickCallModal(true);
+                }}
+                className="min-h-[44px] rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer"
+              >
+                <Phone className="h-4 w-4 shrink-0" />
+                <span className="truncate">Instant Call</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobilePlusMenu(false);
+                  setShowNewChatModal(true);
+                }}
+                className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+              >
+                <MessageSquare className="h-4 w-4 text-emerald-500 shrink-0" />
+                <span className="truncate">New Chat</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobilePlusMenu(false);
+                  setGlobalFeedOpenComposer(true);
+                  setShowGlobalFeedModal(true);
+                }}
+                className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+              >
+                <Globe className="h-4 w-4 text-emerald-500 shrink-0" />
+                <span className="truncate">New Feed Post</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobilePlusMenu(false);
+                  openMediaEditorStudio({ destination: 'post' });
+                }}
+                className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+              >
+                <Sparkles className="h-4 w-4 text-emerald-500 shrink-0" />
+                <span className="truncate">Media Studio</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobilePlusMenu(false);
+                  setStatusModalMode('compose');
+                  setStatusAuthorId(null);
+                  setShowStatusModal(true);
+                }}
+                className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+              >
+                <Radio className="h-4 w-4 text-sky-500 shrink-0" />
+                <span className="truncate">Post Status</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobilePlusMenu(false);
+                  setDiscoverInitialQuery('');
+                  setShowDiscoverModal(true);
+                }}
+                className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+              >
+                <Compass className="h-4 w-4 text-indigo-500 shrink-0" />
+                <span className="truncate">Discover People</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobilePlusMenu(false);
+                  setShowArchivedModal(true);
+                }}
+                className="col-span-2 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center justify-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                <Archive className="h-4 w-4 text-slate-500 shrink-0" />
+                <span className="truncate">Archived Vault</span>
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Mobile Bottom Tab Navigation (4 clean tabs: Chats | Call | Feed | +) */}
+      {mobileView === 'list' && (
+        <nav className="md:hidden relative z-30 grid grid-cols-4 min-h-16 pb-[env(safe-area-inset-bottom)] border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111720]/95 backdrop-blur-md shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setShowMobilePlusMenu(false);
+              setMobileView('list');
+            }}
+            className={`relative min-h-[48px] py-1.5 flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+              !showMobilePlusMenu
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <div className="relative">
+              <MessageSquare className="h-5 w-5" />
+              {totalUnreadCount > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-[10px] font-mono font-bold text-white flex items-center justify-center tabular-nums">
+                  {totalUnreadCount > 99 ? '99+' : totalUnreadCount}
+                </span>
+              )}
+            </div>
+            <span className="text-[11px] font-medium truncate max-w-full px-0.5">
+              {t('chatsTab')}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowMobilePlusMenu(false);
+              setShowQuickCallModal(true);
+            }}
+            className="min-h-[48px] py-1.5 flex flex-col items-center justify-center gap-0.5 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer"
+          >
+            <Phone className="h-5 w-5" />
+            <span className="text-[11px] font-medium truncate max-w-full px-0.5">
+              {t('callTab')}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowMobilePlusMenu(false);
+              setShowGlobalFeedModal(true);
+            }}
+            className="min-h-[48px] py-1.5 flex flex-col items-center justify-center gap-0.5 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer"
+          >
+            <Globe className="h-5 w-5" />
+            <span className="text-[11px] font-medium truncate max-w-full px-0.5">
+              {t('feedTab')}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowMobilePlusMenu((prev) => !prev)}
+            aria-expanded={showMobilePlusMenu}
+            aria-label="More pages, contacts and settings"
+            className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+          >
+            <span
+              className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors ${
+                showMobilePlusMenu
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+              }`}
+            >
+              <Plus
+                className={`h-5 w-5 transition-transform duration-150 ${
+                  showMobilePlusMenu ? 'rotate-45' : ''
+                }`}
+              />
+            </span>
+          </button>
+        </nav>
+      )}
+
+      <Suspense fallback={null}>
+        {showNewChatModal && (
+          <NewChatModal
+            isOpen={showNewChatModal}
+            onClose={() => setShowNewChatModal(false)}
+            currentUserId={firebaseUser.uid}
+            maxGroupMembers={workspaceSettings.maxGroupMembers}
+            savedContacts={contacts}
+            customContactLists={profile.customContactLists || []}
+            onStartDirectChat={handleStartDirectChat}
+            onStartGroupChat={handleStartGroupChat}
+            onOpenSelfSync={handleOpenSelfSync}
+            onViewProfile={(uid) => {
+              setShowNewChatModal(false);
+              setViewedProfileUid(uid);
+            }}
+            onOpenDiscover={() => {
+              setDiscoverInitialQuery('');
+              setShowDiscoverModal(true);
+            }}
+          />
+        )}
+
+        {showContactsModal && (
+          <ContactsManagerModal
+            isOpen={showContactsModal}
+            onClose={() => setShowContactsModal(false)}
+            profile={profile}
+            currentPresence={currentPresence}
+            myFingerprint={myFingerprint}
+            savedContacts={contacts}
+            phoneContacts={phoneContacts}
+            onStartDirectChat={handleStartDirectChat}
+            onStartGroupChat={handleStartGroupChat}
+            onProfilePhoneUpdated={(phoneNumber) =>
+              setProfile((prev) => (prev ? { ...prev, phoneNumber } : prev))
+            }
+            onCustomListsUpdated={(customContactLists) =>
+              setProfile((prev) => (prev ? { ...prev, customContactLists } : prev))
+            }
+            onViewProfile={(uid) => {
+              setShowContactsModal(false);
+              setViewedProfileUid(uid);
+            }}
+          />
+        )}
+
+        {showDiscoverModal && (
+          <DiscoverPeopleModal
+            isOpen={showDiscoverModal}
+            initialQuery={discoverInitialQuery}
+            onClose={() => {
+              setShowDiscoverModal(false);
+              setDiscoverInitialQuery('');
+            }}
+            profile={profile}
+            savedContacts={contacts}
+            myFollowingEdges={myFollowingEdges}
+            blockedUidSet={blockedUidSet}
+            onViewProfile={(uid) => {
+              setShowDiscoverModal(false);
+              setDiscoverInitialQuery('');
+              setViewedProfileUid(uid);
+            }}
+            onStartDirectChat={handleStartDirectChat}
+          />
+        )}
+
+        {showArchivedModal && (
+          <ArchivedVaultModal
+            isOpen={showArchivedModal}
+            onClose={() => setShowArchivedModal(false)}
+            locale={activeLocale}
+            archivedChats={archivedChats}
+            archivedMessages={archivedMessages}
+            decryptedPreviews={decryptedPreviews}
+            onOpenChat={(chatId) => {
+              setActiveChatId(chatId);
+              setMobileView('chat');
+            }}
+            onUnarchiveChat={handleToggleArchiveChat}
+            onUnarchiveMessage={(archiveId) => unarchiveIndividualMessage(profile.uid, archiveId)}
+          />
+        )}
+
+        {Boolean(forwardTargetMessage) && (
+          <ForwardMessageModal
+            isOpen={Boolean(forwardTargetMessage)}
+            message={forwardTargetMessage}
+            chats={chats}
+            archivedChatIds={archivedChatIds}
+            participantNamesMap={participantNamesMap}
+            onClose={() => setForwardTargetMessage(null)}
+            onConfirmForward={handleConfirmForwardMessages}
+          />
+        )}
+
+        {showSafetyModal && (
+          <SafetyNumberModal
+            isOpen={showSafetyModal}
+            onClose={() => setShowSafetyModal(false)}
+            currentUserId={firebaseUser.uid}
+            myFingerprint={myFingerprint}
+            activeChat={activeChat}
+            hasKeyBackup={hasKeyBackup}
+            onOpenKeyBackup={() => {
+              setShowSafetyModal(false);
+              setKeyBackupInitialTab('backup');
+              setShowKeyBackupModal(true);
+            }}
+          />
+        )}
+
+        {showProfileModal && (
+          <UserProfileModal
+            isOpen={showProfileModal}
+            onClose={() => setShowProfileModal(false)}
+            profile={profile}
+            currentPresence={currentPresence}
+            myFingerprint={myFingerprint}
+            savedContacts={contacts}
+            onPreviewOwnProfile={() => {
+              setShowProfileModal(false);
+              setViewedProfileUid(profile.uid);
+            }}
+            onSaveProfile={handleSaveProfile}
+          />
+        )}
+
+        {showProfileSetupModal && (
+          <ProfileSetupModal
+            isOpen={showProfileSetupModal}
+            onClose={() => setShowProfileSetupModal(false)}
+            onSkip={() => {
+              try {
+                localStorage.setItem(
+                  `clearline_profile_setup_done_v1_${profile.uid}`,
+                  'skipped'
+                );
+              } catch {
+                // Ignore storage errors
+              }
+              setShowProfileSetupModal(false);
+              setPeerPermissionNotice(
+                'You can add your profile photo, cover, and bio anytime from Profile or Quick Setup.'
+              );
+            }}
+            profile={profile}
+            currentPresence={currentPresence}
+            onSaveProfile={handleSaveProfile}
+          />
+        )}
+
+        {showSettingsDrawer && (
+          <SettingsDrawer
+            isOpen={showSettingsDrawer}
+            initialSection={settingsInitialSection}
+            onClose={() => {
+              setShowSettingsDrawer(false);
+              setSettingsInitialSection('all');
+            }}
+            profile={profile}
+            locale={activeLocale}
+            onChangeLocale={handleChangeLocale}
+            isAdmin={isAdmin}
+            workspaceSettings={workspaceSettings}
+            announcements={announcements}
+            chats={chats}
+            activeChatId={activeChatId}
+            chatCustomizations={chatCustomizations}
+            savedContacts={contacts}
+            phoneContacts={phoneContacts}
+            theme={theme}
+            soundEnabled={soundAlertsEnabled}
+            enterToSend={enterToSend}
+            imageQualityPreset={imageQualityPreset}
+            textScalePct={textScalePct}
+            autoLockMinutes={autoLockMinutes}
+            defaultStatusHours={defaultStatusHours}
+            onToggleTheme={() => void handleToggleTheme()}
+            onToggleSound={() => {
+              setSoundAlertsEnabled((prev) => {
+                const next = !prev;
+                localStorage.setItem('clearline_sound_enabled', String(next));
+                return next;
+              });
+            }}
+            onToggleEnterToSend={() => {
+              setEnterToSend((prev) => {
+                const next = !prev;
+                localStorage.setItem('clearline_enter_to_send', String(next));
+                return next;
+              });
+            }}
+            onChangeImageQuality={(preset) => {
+              setImageQualityPreset(preset);
+              localStorage.setItem('clearline_image_quality', preset);
+            }}
+            onChangeTextScale={(pct) => setTextScalePct(pct)}
+            onChangeAutoLockMinutes={(mins) => {
+              setAutoLockMinutes(mins);
+              localStorage.setItem('clearline_auto_lock_mins', String(mins));
+            }}
+            onChangeDefaultStatusHours={(hrs) => {
+              setDefaultStatusHours(hrs);
+              localStorage.setItem('clearline_default_status_hours', String(hrs));
+            }}
+            onSaveChatCustomization={(
+              chatId: string,
+              input: {
+                patternId: ChatWallpaperPatternId;
+                customImageDataUrl?: string | null;
+                dimOpacity: number;
+                bubbleStyle?: ChatBubbleStyle;
+              }
+            ) => saveChatCustomization(profile.uid, chatId, input)}
+            onResetChatCustomization={(chatId: string) =>
+              resetChatCustomization(profile.uid, chatId)
+            }
+            onOpenProfile={() => setShowProfileModal(true)}
+            onOpenProfileViewer={() => setViewedProfileUid(profile.uid)}
+            onOpenDiscover={() => {
+              setDiscoverInitialQuery('');
+              setShowDiscoverModal(true);
+            }}
+            onOpenPagesGroups={() => {
+              setDeepLinkedPageId(null);
+              setDeepLinkedGroupId(null);
+              setPagesGroupsTab('pages');
+              setShowPagesGroupsModal(true);
+            }}
+            onOpenAdmin={() => setShowAdminModal(true)}
+            onOpenSupport={handleOpenSupport}
+            onOpenDemoAiCall={openDemoAiCall}
+            blockedCount={blockedUsers.length}
+            hiddenCount={
+              hiddenContentItems.filter((item) => isHiddenItemActive(item, statusNowMs)).length
+            }
+            onUpdateBiometric={async (enabled, credentialId) => {
+              await updateUserPreferences(profile.uid, {
+                biometricEnabled: enabled,
+                ...(credentialId ? { biometricCredentialId: credentialId } : {}),
+              });
+              setProfile((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      biometricEnabled: enabled,
+                      biometricCredentialId: credentialId || prev.biometricCredentialId,
+                    }
+                  : prev
+              );
+            }}
+            onUpdatePush={async (enabled) => {
+              await updateUserPreferences(profile.uid, { pushEnabled: enabled });
+              setProfile((prev) => (prev ? { ...prev, pushEnabled: enabled } : prev));
+              if (enabled) {
+                const sub = await registerPushSubscription();
+                if (sub) {
+                  await savePushDeviceSubscription(profile.uid, sub);
+                }
+              }
+            }}
+            onLockNow={() => {
+              setShowSettingsDrawer(false);
+              setIsLocked(true);
+            }}
+            onSignOut={() => void handleSignOut()}
+            pendingOutboxCount={outboxItems.length}
+            onFlushOutbox={handleFlushOutbox}
+            liveLocationDefaultMins={liveLocationDefaultMins}
+            liveLocationPingSec={livePingIntervalSec}
+            distanceUnit={distanceUnit}
+            onChangeLiveLocationDefaultMins={(mins) => {
+              setLiveLocationDefaultMins(mins);
+              localStorage.setItem('clearline_live_loc_mins', String(mins));
+            }}
+            onChangeLiveLocationPingSec={(sec) => {
+              setLivePingIntervalSec(sec);
+              localStorage.setItem('clearline_live_loc_ping_sec', String(sec));
+            }}
+            onChangeDistanceUnit={(unit) => {
+              setDistanceUnit(unit);
+              localStorage.setItem('clearline_distance_unit', unit);
+            }}
+            onOpenUniversalSearch={() => {
+              setShowSettingsDrawer(false);
+              openUniversalSearch('', 'all');
+            }}
+            draftsCount={mediaDraftsCount}
+            onOpenMediaEditor={() => openMediaEditorStudio({ destination: 'post' })}
+            unresolvedIssuesCount={
+              diagnosticsSnapshot.issues.filter((i) => !i.resolved).length
+            }
+            onOpenDiagnostics={() => setShowDiagnosticsModal(true)}
+            autoDiagnosticsEnabled={diagnosticsSnapshot.enabled}
+            onToggleAutoDiagnostics={(enabled) => setAutoDiagnosticsEnabled(enabled)}
+            animatedReactionsEnabled={animatedReactionsEnabled}
+            onToggleAnimatedReactions={(enabled) => {
+              setAnimatedReactionsEnabled(enabled);
+              localStorage.setItem('clearline_animated_reactions', String(enabled));
+            }}
+            hasKeyBackup={hasKeyBackup}
+            onOpenKeyBackup={() => {
+              setShowSettingsDrawer(false);
+              setKeyBackupInitialTab('backup');
+              setShowKeyBackupModal(true);
+            }}
+            privacyShieldEnabled={privacyShieldEnabled}
+            onTogglePrivacyShield={(enabled) => {
+              setPrivacyShieldEnabled(enabled);
+              localStorage.setItem('clearline_privacy_shield', String(enabled));
+              if (!enabled) setIsPrivacyShieldActive(false);
+            }}
+            lockOnTabSwitch={lockOnTabSwitch}
+            onToggleLockOnTabSwitch={(enabled) => {
+              setLockOnTabSwitch(enabled);
+              localStorage.setItem('clearline_lock_on_tab_switch', String(enabled));
+            }}
+            onClearDeviceCache={handleClearTransientCaches}
+            onSignOutAndWipeDevice={handleSignOutAndWipeDevice}
+          />
+        )}
+
+        {showStatusModal && (
+          <StatusStoriesModal
+            isOpen={showStatusModal}
+            initialMode={statusModalMode}
+            initialAuthorId={statusAuthorId}
+            onClose={() => setShowStatusModal(false)}
+            profile={profile}
+            peerDirectories={peerDirectories}
+            savedContacts={contacts}
+            phoneContacts={phoneContacts}
+            isAdmin={isAdmin}
+            locale={activeLocale}
+            statusPosts={activeStatusPosts}
+            defaultDurationHours={defaultStatusHours}
+            onOpenUserProfile={(uid) => {
+              setShowStatusModal(false);
+              setViewedProfileUid(uid);
+            }}
+            onToggleReaction={(statusId, emoji) =>
+              toggleStatusReaction(statusId, firebaseUser.uid, emoji)
+            }
+            onReplyToStatus={handleReplyToStatus}
+            onForwardToChat={(payload) => {
+              setShowStatusModal(false);
+              handleForwardExternalToChat(payload);
+            }}
+            onHideStatus={(status, durationMode, customHours) =>
+              void handleHideContent({
+                targetType: 'status',
+                targetId: status.id,
+                authorId: status.authorId,
+                authorName: status.authorName,
+                previewText: status.text || `${status.kind} status`,
+                durationMode,
+                customHours,
+              })
+            }
+            onBlockUser={(uid, name, username) =>
+              void handleBlockUser({
+                blockedUid: uid,
+                blockedName: name,
+                blockedUsername: username,
+                reason: 'Blocked from Status Stories',
+              })
+            }
+            onReportTarget={(target) => setReportTarget(target)}
+            onOpenMediaEditor={(media, onApply) =>
+              openMediaEditorStudio({
+                media: media || null,
+                destination: 'status',
+                onApply: onApply || null,
+              })
+            }
+          />
+        )}
+
+        {showScheduledModal && (
+          <ScheduledMessagesModal
+            isOpen={showScheduledModal}
+            onClose={() => setShowScheduledModal(false)}
+            locale={activeLocale}
+            scheduledMessages={scheduledMessages}
+            roomKeys={roomKeys}
+            onOpenChat={(chatId) => {
+              setActiveChatId(chatId);
+              setMobileView('chat');
+            }}
+          />
+        )}
+
+        {Boolean(viewedProfileUid) && (
+          <ProfileViewerModal
+            targetUid={viewedProfileUid}
+            onClose={() => setViewedProfileUid(null)}
+            viewerProfile={profile}
+            viewerDirectoryFallback={ownDirectoryFallback}
+            statusPosts={activeStatusPosts}
+            feedPosts={globalFeedPosts}
+            locale={activeLocale}
+            isAdmin={isAdmin}
+            peerDirectories={peerDirectories}
+            blockedUidSet={blockedUidSet}
+            hiddenContentItems={hiddenContentItems}
+            animatedReactionsEnabled={animatedReactionsEnabled}
+            isBlocked={Boolean(viewedProfileUid && blockedUidSet.has(viewedProfileUid))}
+            onStartDirectChat={handleStartDirectChat}
+            onStartDirectCall={handleStartDirectCallFromProfile}
+            onOpenStatusViewer={(authorId) => {
+              setViewedProfileUid(null);
+              setStatusModalMode('view');
+              setStatusAuthorId(authorId);
+              setShowStatusModal(true);
+            }}
+            onOpenEditOwnProfile={() => {
+              setViewedProfileUid(null);
+              setShowProfileModal(true);
+            }}
+            onOpenGlobalFeedComposer={() => {
+              setViewedProfileUid(null);
+              setGlobalFeedOpenComposer(true);
+              setShowGlobalFeedModal(true);
+            }}
+            onOpenProfileViewer={(uid) => setViewedProfileUid(uid)}
+            onForwardToChat={(payload) => {
+              setViewedProfileUid(null);
+              handleForwardExternalToChat(payload);
+            }}
+            onBlockUser={(entry) =>
+              handleBlockUser({
+                blockedUid: entry.uid,
+                blockedName: entry.displayName,
+                blockedUsername: entry.username,
+                reason: 'Blocked from profile',
+              })
+            }
+            onUnblockUser={(uid, name) => handleUnblockUser(uid, name)}
+            onReportUser={(target) => setReportTarget(target)}
+          />
+        )}
+
+        {showSupportModal && (
+          <SupportModal
+            isOpen={showSupportModal}
+            onClose={() => setShowSupportModal(false)}
+            initialTab={supportInitialTab}
+            currentUid={profile.uid}
+            currentName={profile.displayName}
+            currentEmail={profile.email}
+            tickets={mySupportTickets}
+            reports={myReports}
+            blockedUsers={blockedUsers}
+            hiddenItems={hiddenContentItems}
+            onToast={(msg) => setPeerPermissionNotice(msg)}
+            onOpenDemoAiCall={openDemoAiCall}
+          />
+        )}
+
+        {Boolean(reportTarget) && (
+          <ReportModal
+            target={reportTarget}
+            onClose={() => setReportTarget(null)}
+            currentUid={profile.uid}
+            currentName={profile.displayName}
+            isOwnerAlreadyBlocked={Boolean(
+              reportTarget?.targetOwnerId && blockedUidSet.has(reportTarget.targetOwnerId)
+            )}
+            onOpenSupport={() => handleOpenSupport('tickets')}
+            onToast={(msg) => setPeerPermissionNotice(msg)}
+          />
+        )}
+      </Suspense>
+
+      {sidebarChatActionTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Manage Chat History"
+          onClick={(e) => {
+            if (!sidebarChatActionBusy && e.target === e.currentTarget) {
+              setSidebarChatActionTarget(null);
+              setSidebarChatActionError(null);
+            }
+          }}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111720] border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-2xl">
+            <div>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                {sidebarChatActionTarget.mode === 'clear'
+                  ? `Clear history in "${sidebarChatActionTarget.chat.title}"`
+                  : sidebarChatActionTarget.chat.type === 'group' &&
+                    sidebarChatActionTarget.chat.createdBy !== firebaseUser.uid &&
+                    !isAdmin
+                  ? `Leave "${sidebarChatActionTarget.chat.title}"?`
+                  : `Delete "${sidebarChatActionTarget.chat.title}"?`}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                {sidebarChatActionTarget.mode === 'clear'
+                  ? 'Hides all prior messages in this conversation across your devices without deleting the room.'
+                  : 'Removes queued messages, live location shares, and clears or deletes this chat.'}
+              </p>
+            </div>
+
+            {sidebarChatActionTarget.mode === 'clear' && (
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F14] text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sidebarChatDeleteOwnMsgs}
+                  onChange={(e) => setSidebarChatDeleteOwnMsgs(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300 text-emerald-600"
+                />
+                <span className="text-slate-700 dark:text-slate-200">
+                  Also permanently delete messages I sent from Firestore for all members
+                </span>
+              </label>
+            )}
+
+            {sidebarChatActionError && (
+              <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">
+                {sidebarChatActionError}
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={sidebarChatActionBusy}
+                onClick={() => {
+                  setSidebarChatActionTarget(null);
+                  setSidebarChatActionError(null);
+                }}
+                className="min-h-[38px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={sidebarChatActionBusy}
+                onClick={async () => {
+                  setSidebarChatActionBusy(true);
+                  setSidebarChatActionError(null);
+                  try {
+                    if (sidebarChatActionTarget.mode === 'clear') {
+                      await handleClearChatHistoryForRoom(
+                        sidebarChatActionTarget.chat.id,
+                        sidebarChatDeleteOwnMsgs
+                      );
+                    } else {
+                      await handlePurgeOrDeleteChatForRoom(sidebarChatActionTarget.chat);
+                    }
+                    setSidebarChatActionTarget(null);
+                  } catch (err) {
+                    setSidebarChatActionError(
+                      err instanceof Error ? err.message : 'Unable to update chat history.'
+                    );
+                  } finally {
+                    setSidebarChatActionBusy(false);
+                  }
+                }}
+                className={`min-h-[38px] px-4 rounded-xl text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                  sidebarChatActionTarget.mode === 'delete'
+                    ? 'bg-rose-600 hover:bg-rose-500'
+                    : 'bg-amber-600 hover:bg-amber-500'
+                }`}
+              >
+                {sidebarChatActionBusy
+                  ? 'Working...'
+                  : sidebarChatActionTarget.mode === 'clear'
+                  ? 'Clear History'
+                  : 'Confirm Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Suspense fallback={null}>
+        {isAdmin && showAdminModal && (
+          <AdminPanelModal
+            isOpen={showAdminModal}
+            onClose={() => setShowAdminModal(false)}
+            profile={profile}
+            isBootstrappedAdmin={isBootstrappedAdmin}
+            workspaceSettings={workspaceSettings}
+            announcements={announcements}
+            locale={activeLocale}
+            pendingOutboxCount={outboxItems.length}
+            onFlushOutbox={handleFlushOutbox}
+            onOpenUserProfile={(uid) => {
+              setShowAdminModal(false);
+              setViewedProfileUid(uid);
+            }}
+            onOpenDemoAiCall={openDemoAiCall}
+          />
+        )}
+
+        {showPagesGroupsModal && (
+          <PagesGroupsModal
+            isOpen={showPagesGroupsModal}
+            initialTab={pagesGroupsTab}
+            initialCreateKind={pagesGroupsCreateKind}
+            initialPageId={deepLinkedPageId}
+            initialGroupId={deepLinkedGroupId}
+            onClose={() => {
+              setShowPagesGroupsModal(false);
+              setDeepLinkedPageId(null);
+              setDeepLinkedGroupId(null);
+            }}
+            profile={profile}
+            locale={activeLocale}
+            isAdmin={isAdmin}
+            savedContacts={contacts}
+            blockedUidSet={blockedUidSet}
+            activeHiddenKeySet={activeHiddenKeySet}
+            onCreateEncryptedGroupFromPeers={handleCreateGroupAndReturnId}
+            onOpenChatRoom={(id) => {
+              setActiveChatId(id);
+              setMobileView('chat');
+            }}
+            onOpenUserProfile={(uid) => {
+              setShowPagesGroupsModal(false);
+              setViewedProfileUid(uid);
+            }}
+            onForwardToChat={(payload) => {
+              setShowPagesGroupsModal(false);
+              handleForwardExternalToChat(payload);
+            }}
+            onHideCommunityItem={(input) => void handleHideContent(input)}
+            onBlockUser={(uid, name) =>
+              void handleBlockUser({
+                blockedUid: uid,
+                blockedName: name,
+                reason: 'Blocked from Pages & Groups',
+              })
+            }
+            onReportTarget={(target) => setReportTarget(target)}
+            animatedReactionsEnabled={animatedReactionsEnabled}
+          />
+        )}
+
+        {showGlobalFeedModal && (
+          <GlobalFeedModal
+            isOpen={showGlobalFeedModal}
+            onClose={() => {
+              setShowGlobalFeedModal(false);
+              setGlobalFeedOpenComposer(false);
+            }}
+            profile={profile}
+            locale={activeLocale}
+            isAdmin={isAdmin}
+            savedContacts={contacts}
+            phoneContacts={phoneContacts}
+            peerDirectories={peerDirectories}
+            sharedPosts={globalFeedPosts}
+            initialOpenComposer={globalFeedOpenComposer}
+            myFollowingEdges={myFollowingEdges}
+            blockedUidSet={blockedUidSet}
+            hiddenContentItems={hiddenContentItems}
+            onCustomListsUpdated={(customContactLists) =>
+              setProfile((prev) => (prev ? { ...prev, customContactLists } : prev))
+            }
+            onOpenProfileViewer={(uid) => {
+              setShowGlobalFeedModal(false);
+              setGlobalFeedOpenComposer(false);
+              setViewedProfileUid(uid);
+            }}
+            onStartDirectChat={handleStartDirectChat}
+            onStartDirectCall={handleStartDirectCallFromProfile}
+            onOpenQuickCall={() => setShowQuickCallModal(true)}
+            onForwardToChat={(payload) => {
+              setShowGlobalFeedModal(false);
+              setGlobalFeedOpenComposer(false);
+              handleForwardExternalToChat(payload);
+            }}
+            onHideFeedPost={(post, durationMode, customHours) =>
+              void handleHideContent({
+                targetType: 'post',
+                targetId: post.id,
+                authorId: post.authorId,
+                authorName: post.authorName,
+                previewText: post.text || 'Photo update',
+                durationMode,
+                customHours,
+              })
+            }
+            onUnhideContent={(itemId) => void handleUnhideContent(itemId)}
+            onBlockAuthor={(uid, name, username) =>
+              void handleBlockUser({
+                blockedUid: uid,
+                blockedName: name,
+                blockedUsername: username,
+                reason: 'Blocked from Global Feed',
+              })
+            }
+            onReportTarget={(target) => setReportTarget(target)}
+            onOpenSafetySettings={() => handleOpenSupport('safety')}
+            animatedReactionsEnabled={animatedReactionsEnabled}
+            onOpenMediaEditor={(media, onApply) =>
+              openMediaEditorStudio({
+                media: media || null,
+                destination: 'post',
+                onApply: onApply || null,
+              })
+            }
+          />
+        )}
+
+        {showQuickCallModal && (
+          <QuickCallModal
+            isOpen={showQuickCallModal}
+            onClose={() => setShowQuickCallModal(false)}
+            profile={profile}
+            chats={chats}
+            savedContacts={contacts}
+            peerDirectories={peerDirectories}
+            blockedUidSet={blockedUidSet}
+            allowVoiceCalls={workspaceSettings.allowVoiceCalls}
+            allowVideoCalls={workspaceSettings.allowVideoCalls !== false}
+            isAdmin={isAdmin}
+            maintenanceMode={workspaceSettings.maintenanceMode}
+            onStartChatCall={handleStartCall}
+            onStartDirectCall={handleStartDirectCallFromProfile}
+            onStartDirectChat={handleStartDirectChat}
+            onSelectChat={(chatId) => {
+              setActiveChatId(chatId);
+              setMobileView('chat');
+            }}
+            onViewProfile={(uid) => {
+              setShowQuickCallModal(false);
+              setViewedProfileUid(uid);
+            }}
+            onOpenDemoAiCall={openDemoAiCall}
+          />
+        )}
+
+        {showDemoAiCallModal && (
+          <DemoAiCallModal
+            isOpen={showDemoAiCallModal}
+            initialMode={demoCallInitialMode}
+            onClose={() => setShowDemoAiCallModal(false)}
+            callerName={profile.displayName}
+            locale={activeLocale}
+            isAdmin={isAdmin}
+            onTestCompleted={(summary) =>
+              setPeerPermissionNotice(`Demo AI Call QA check finished (${summary}).`)
+            }
+          />
+        )}
+
+        {showUniversalSearchModal && (
+          <UniversalSearchModal
+            isOpen={showUniversalSearchModal}
+            initialQuery={universalSearchInitialQuery}
+            initialTab={universalSearchInitialTab}
+            onClose={() => setShowUniversalSearchModal(false)}
+            profile={profile}
+            locale={activeLocale}
+            chats={chats}
+            decryptedPreviews={decryptedPreviews}
+            participantNamesMap={participantNamesMap}
+            activeChatMessages={displayedMessages}
+            activeChat={activeChat}
+            savedContacts={contacts}
+            statusPosts={activeStatusPosts}
+            blockedUidSet={blockedUidSet}
+            onSelectChat={(chatId) => {
+              setActiveChatId(chatId);
+              setMobileView('chat');
+            }}
+            onOpenUserProfile={(uid) => setViewedProfileUid(uid)}
+            onStartDirectChat={handleStartDirectChat}
+            onOpenPage={(pageId) => {
+              setDeepLinkedGroupId(null);
+              setDeepLinkedPageId(pageId);
+              setPagesGroupsTab('pages');
+              setShowPagesGroupsModal(true);
+            }}
+            onOpenGroup={(groupId) => {
+              setDeepLinkedPageId(null);
+              setDeepLinkedGroupId(groupId);
+              setPagesGroupsTab('groups');
+              setShowPagesGroupsModal(true);
+            }}
+            onOpenGlobalFeed={() => setShowGlobalFeedModal(true)}
+            onOpenStatusViewer={(authorId) => {
+              setStatusModalMode('view');
+              setStatusAuthorId(authorId);
+              setShowStatusModal(true);
+            }}
+            onSharePlaceToActiveChat={activeChat ? handleSharePlaceToActiveChat : undefined}
+          />
+        )}
+
+        {showMediaEditorModal && (
+          <MediaEditorModal
+            isOpen={showMediaEditorModal}
+            onClose={() => {
+              setShowMediaEditorModal(false);
+              setMediaEditorInitialMedia(null);
+              mediaEditorApplyCbRef.current = null;
+            }}
+            initialMedia={mediaEditorInitialMedia}
+            initialDestination={mediaEditorInitialDest}
+            chats={chats}
+            activeChatId={activeChatId}
+            savedContactsCount={contacts.length}
+            defaultStatusHours={defaultStatusHours}
+            defaultImageQualityPreset={imageQualityPreset}
+            onApplyToActiveComposer={mediaEditorApplyCbRef.current || undefined}
+            onPublishToGlobalFeed={handlePublishStudioToFeed}
+            onPublishToStatus={handlePublishStudioToStatus}
+            onSendToChat={handleSendStudioToChat}
+            onDraftsChanged={(count) => setMediaDraftsCount(count)}
+          />
+        )}
+
+        {showDiagnosticsModal && (
+          <DiagnosticsModal
+            isOpen={showDiagnosticsModal}
+            onClose={() => setShowDiagnosticsModal(false)}
+            snapshot={diagnosticsSnapshot}
+            onRunScan={async () => {
+              await runAutoHealthScan({
+                isOnline,
+                firestoreOffline,
+                pendingOutboxCount: outboxItems.length,
+              });
+            }}
+            onExecuteFixAction={handleExecuteDiagnosticFix}
+          />
+        )}
+
+        {showKeyBackupModal && (
+          <KeyBackupModal
+            isOpen={showKeyBackupModal}
+            initialTab={keyBackupInitialTab}
+            onClose={() => setShowKeyBackupModal(false)}
+            currentUserId={firebaseUser.uid}
+            myFingerprint={myFingerprint}
+            onBackupStatusChange={(has) => setHasKeyBackup(has)}
+            onIdentityRestored={(next) => {
+              setMyPrivateKey(next.privateKey);
+              setMyPublicKeyJwk(next.publicKeyJwk);
+              setMyFingerprint(next.safetyFingerprint);
+              roomKeysRef.current = {};
+              setRoomKeys({});
+              mediaChunkCacheRef.current = {};
+              decryptedPayloadCacheRef.current.clear();
+              setDecryptedChunkMedia({});
+              setCloudBackupMismatch(false);
+              setPeerPermissionNotice(
+                'Encryption key identity restored. Previous chats and attachments are re-unlocking.'
+              );
+            }}
+          />
+        )}
+      </Suspense>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <ClearLineApp />
+    </ErrorBoundary>
+  );
+}

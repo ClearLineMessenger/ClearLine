@@ -1,0 +1,1745 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private user account profile containing PII, locale, privacy, and security preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "statusMessage": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]{3,24}$"
+        },
+        "usernameChangeCount": {
+          "type": "number"
+        },
+        "profileCreatedAtMs": {
+          "type": "number"
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 50000
+        },
+        "socialLinks": {
+          "type": "array"
+        },
+        "locale": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "avatarDataUrl": {
+          "type": "string",
+          "maxLength": 450000
+        },
+        "coverDataUrl": {
+          "type": "string",
+          "maxLength": 450000
+        },
+        "biometricEnabled": {
+          "type": "boolean"
+        },
+        "biometricCredentialId": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "pushEnabled": {
+          "type": "boolean"
+        },
+        "typingIndicatorsEnabled": {
+          "type": "boolean"
+        },
+        "readReceiptsEnabled": {
+          "type": "boolean"
+        },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "onlineVisibility": {
+          "type": "string",
+          "enum": ["everyone", "nobody", "specific"]
+        },
+        "onlineVisibleUids": {
+          "type": "array"
+        },
+        "profileVisibility": {
+          "type": "string",
+          "enum": ["public", "private", "specific"]
+        },
+        "profileVisibleUids": {
+          "type": "array"
+        },
+        "allowSearchByUsername": {
+          "type": "boolean"
+        },
+        "allowSearchByEmail": {
+          "type": "boolean"
+        },
+        "allowSearchByPhone": {
+          "type": "boolean"
+        },
+        "messagePermission": {
+          "type": "string",
+          "enum": ["everyone", "contacts", "followers"]
+        },
+        "callPermission": {
+          "type": "string",
+          "enum": ["everyone", "contacts", "nobody"]
+        },
+        "groupInvitePermission": {
+          "type": "string",
+          "enum": ["everyone", "contacts", "nobody"]
+        },
+        "statusVisibility": {
+          "type": "string",
+          "enum": ["everyone", "contacts", "specific", "nobody"]
+        },
+        "statusVisibleUids": {
+          "type": "array"
+        },
+        "showSafetyNumberPublicly": {
+          "type": "boolean"
+        },
+        "archivedChatIds": {
+          "type": "array"
+        },
+        "customContactLists": {
+          "type": "array"
+        },
+        "themePreference": {
+          "type": "string",
+          "enum": ["dark", "light"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "biometricEnabled", "pushEnabled", "themePreference", "createdAt", "updatedAt"]
+    },
+    "UserContact": {
+      "title": "UserContact",
+      "description": "Saved E2EE contact entry owned by a user with category list tags.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "contactUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "safetyFingerprint": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "listTags": {
+          "type": "array"
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "contactUid", "displayName", "safetyFingerprint", "verified", "addedAt"]
+    },
+    "UserDirectoryEntry": {
+      "title": "UserDirectoryEntry",
+      "description": "Non-PII public identity and ECDH P-256 public key for E2EE session establishment.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "statusMessage": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]{3,24}$"
+        },
+        "usernameChangeCount": {
+          "type": "number"
+        },
+        "profileCreatedAtMs": {
+          "type": "number"
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 50000
+        },
+        "socialLinks": {
+          "type": "array"
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "avatarDataUrl": {
+          "type": "string",
+          "maxLength": 450000
+        },
+        "coverDataUrl": {
+          "type": "string",
+          "maxLength": 450000
+        },
+        "publicKeyJwk": {
+          "type": "object"
+        },
+        "safetyFingerprint": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "presence": {
+          "type": "string",
+          "enum": ["online", "away", "offline"]
+        },
+        "onlineVisibility": {
+          "type": "string",
+          "enum": ["everyone", "nobody", "specific"]
+        },
+        "onlineVisibleUids": {
+          "type": "array"
+        },
+        "profileVisibility": {
+          "type": "string",
+          "enum": ["public", "private", "specific"]
+        },
+        "profileVisibleUids": {
+          "type": "array"
+        },
+        "allowSearchByUsername": {
+          "type": "boolean"
+        },
+        "allowSearchByEmail": {
+          "type": "boolean"
+        },
+        "allowSearchByPhone": {
+          "type": "boolean"
+        },
+        "messagePermission": {
+          "type": "string",
+          "enum": ["everyone", "contacts", "followers"]
+        },
+        "callPermission": {
+          "type": "string",
+          "enum": ["everyone", "contacts", "nobody"]
+        },
+        "groupInvitePermission": {
+          "type": "string",
+          "enum": ["everyone", "contacts", "nobody"]
+        },
+        "statusVisibility": {
+          "type": "string",
+          "enum": ["everyone", "contacts", "specific", "nobody"]
+        },
+        "statusVisibleUids": {
+          "type": "array"
+        },
+        "showSafetyNumberPublicly": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "publicKeyJwk", "safetyFingerprint", "presence", "updatedAt"]
+    },
+    "EmailLookup": {
+      "title": "EmailLookup",
+      "description": "SHA-256 hashed email lookup pointer to UID without exposing email addresses in directory queries.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "safetyFingerprint": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "safetyFingerprint", "updatedAt"]
+    },
+    "PhoneLookup": {
+      "title": "PhoneLookup",
+      "description": "SHA-256 hashed mobile phone lookup pointer to UID without exposing raw phone numbers publicly.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "safetyFingerprint": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "safetyFingerprint", "updatedAt"]
+    },
+    "UsernameLookup": {
+      "title": "UsernameLookup",
+      "description": "Unique lowercase @username reservation pointing to a ClearLine user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]{3,24}$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "safetyFingerprint": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "searchable": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "displayName", "safetyFingerprint", "updatedAt"]
+    },
+    "FollowEdge": {
+      "title": "FollowEdge",
+      "description": "Directed follow and subscription relationship between two ClearLine users.",
+      "type": "object",
+      "properties": {
+        "followerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "followerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "targetName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "subscribed": {
+          "type": "boolean"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["followerUid", "targetUid", "followerName", "targetName", "subscribed", "isPublic", "createdAt", "updatedAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Encrypted direct, group, or self-sync chat channel metadata.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["direct", "group", "self"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberUids": {
+          "type": "array"
+        },
+        "disappearingTimerSec": {
+          "type": "number"
+        },
+        "lastMessageCiphertext": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "lastMessageIv": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "lastMessageSenderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lastMessageAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["type", "title", "createdBy", "memberUids", "createdAt", "updatedAt"]
+    },
+    "ChatMember": {
+      "title": "ChatMember",
+      "description": "Chat participant membership and wrapped symmetric AES-GCM room key envelope.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "member"]
+        },
+        "memberUids": {
+          "type": "array"
+        },
+        "wrappedRoomKeyCiphertext": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "wrappedRoomKeyIv": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "senderPublicKeyJwk": {
+          "type": "object"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "memberUids", "wrappedRoomKeyCiphertext", "wrappedRoomKeyIv", "senderPublicKeyJwk", "joinedAt"]
+    },
+    "TypingIndicator": {
+      "title": "TypingIndicator",
+      "description": "Ephemeral real-time typing state for a participant inside a chat.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "memberUids": {
+          "type": "array"
+        },
+        "isTyping": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "memberUids", "isTyping", "updatedAt"]
+    },
+    "EncryptedMessage": {
+      "title": "EncryptedMessage",
+      "description": "End-to-end encrypted text or media message inside a chat room.",
+      "type": "object",
+      "properties": {
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "memberUids": {
+          "type": "array"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["text", "image", "audio", "file"]
+        },
+        "ciphertext": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 450000
+        },
+        "iv": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64
+        },
+        "mediaMimeType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "mediaName": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "mediaSize": {
+          "type": "number"
+        },
+        "chunkCount": {
+          "type": "number"
+        },
+        "replyToId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "clientMessageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "reactions": {
+          "type": "object",
+          "description": "Map of emoji string to array of reacting participant UIDs."
+        },
+        "editCount": {
+          "type": "number"
+        },
+        "lastEditedAtMs": {
+          "type": "number"
+        },
+        "expiresAtMs": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["senderId", "senderName", "memberUids", "kind", "ciphertext", "iv", "clientMessageId", "createdAt"]
+    },
+    "ChatMessageChunk": {
+      "title": "ChatMessageChunk",
+      "description": "Ordered AES-GCM encrypted media chunk for large encrypted chat photos, videos, audio, and files.",
+      "type": "object",
+      "properties": {
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberUids": {
+          "type": "array"
+        },
+        "index": {
+          "type": "number"
+        },
+        "ciphertext": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 450000
+        },
+        "iv": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64
+        }
+      },
+      "required": ["senderId", "memberUids", "index", "ciphertext", "iv"]
+    },
+    "LiveLocationShare": {
+      "title": "LiveLocationShare",
+      "description": "Real-time mutual live GPS location share scoped to a chat room up to 24 hours maximum.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "memberUids": { "type": "array" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "headingDeg": { "type": "number" },
+        "speedKmh": { "type": "number" },
+        "label": { "type": "string", "maxLength": 120 },
+        "precisionMode": { "type": "string", "enum": ["exact", "city"] },
+        "transportMode": { "type": "string", "enum": ["stationary", "walking", "driving", "transit"] },
+        "durationMinutes": { "type": "number" },
+        "updatesCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "paused", "stopped"] },
+        "startedAtMs": { "type": "number" },
+        "expiresAtMs": { "type": "number" },
+        "lastPingAtMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "uid", "displayName", "memberUids", "lat", "lng", "precisionMode", "transportMode", "durationMinutes", "updatesCount", "status", "startedAtMs", "expiresAtMs", "lastPingAtMs", "updatedAt"]
+    },
+    "VoiceCallSession": {
+      "title": "VoiceCallSession",
+      "description": "WebRTC voice call signaling session scoped to a chat.",
+      "type": "object",
+      "properties": {
+        "callerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "callerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "memberUids": {
+          "type": "array"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ringing", "active", "ended", "declined", "missed"]
+        },
+        "callMode": {
+          "type": "string",
+          "enum": ["voice", "video"]
+        },
+        "offerSdp": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "answerSdp": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["callerId", "callerName", "memberUids", "status", "startedAt", "updatedAt"]
+    },
+    "IceCandidateRecord": {
+      "title": "IceCandidateRecord",
+      "description": "WebRTC ICE candidate exchanged between call participants.",
+      "type": "object",
+      "properties": {
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberUids": {
+          "type": "array"
+        },
+        "candidate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "sdpMid": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "sdpMLineIndex": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["senderId", "memberUids", "candidate", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted workspace administrator role grant.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "grantedBy", "createdAt"]
+    },
+    "WorkspaceSettings": {
+      "title": "WorkspaceSettings",
+      "description": "Global platform feature toggles and security policy settings managed by admins.",
+      "type": "object",
+      "properties": {
+        "allowVoiceCalls": {
+          "type": "boolean"
+        },
+        "allowVideoCalls": {
+          "type": "boolean"
+        },
+        "allowMediaSharing": {
+          "type": "boolean"
+        },
+        "allowTypingIndicators": {
+          "type": "boolean"
+        },
+        "requireBiometricPolicy": {
+          "type": "boolean"
+        },
+        "maintenanceMode": {
+          "type": "boolean"
+        },
+        "maintenanceNotice": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "maxGroupMembers": {
+          "type": "number"
+        },
+        "latestVersion": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["allowVoiceCalls", "allowMediaSharing", "allowTypingIndicators", "requireBiometricPolicy", "maintenanceMode", "maxGroupMembers", "latestVersion", "updatedBy", "updatedAt"]
+    },
+    "SystemAnnouncement": {
+      "title": "SystemAnnouncement",
+      "description": "Latest feature updates, security notices, and release notes published by admins.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "category": {
+          "type": "string",
+          "enum": ["feature", "security", "maintenance"]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "version", "category", "summary", "published", "authorId", "createdAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable admin governance and policy change audit trail.",
+      "type": "object",
+      "properties": {
+        "actorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorId", "actorName", "action", "detail", "createdAt"]
+    },
+    "StatusPost": {
+      "title": "StatusPost",
+      "description": "Ephemeral user status update (text post, picture, or 30s/60s video) with configurable 24h to 7d lifetime.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorPhotoURL": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "authorUsername": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["text", "image", "video"]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "bgStyle": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "fontStyle": {
+          "type": "string",
+          "enum": ["sans", "serif", "mono"]
+        },
+        "locationLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "audienceType": {
+          "type": "string",
+          "enum": ["everyone", "contacts", "friends", "family", "specific"]
+        },
+        "allowedUids": {
+          "type": "array"
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "maxLength": 480000
+        },
+        "videoMimeType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "videoChunkCount": {
+          "type": "number"
+        },
+        "videoDurationSec": {
+          "type": "number"
+        },
+        "durationHours": {
+          "type": "number",
+          "enum": [24, 48, 72, 96, 120, 144, 168]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "reactions": {
+          "type": "object",
+          "description": "Map of emoji string to array of reacting ClearLine user UIDs."
+        },
+        "viewedBy": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["authorId", "authorName", "kind", "durationHours", "active", "createdAt", "expiresAt"]
+    },
+    "StatusVideoChunk": {
+      "title": "StatusVideoChunk",
+      "description": "Ordered base64 chunk of a 30s or 60s video status post.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "index": {
+          "type": "number"
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500000
+        }
+      },
+      "required": ["authorId", "index", "data"]
+    },
+    "PhoneContact": {
+      "title": "PhoneContact",
+      "description": "Synced mobile phone contact saved online under the owning user's account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32
+        },
+        "phoneHash": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "matchedUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "listTags": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "phoneNumber", "phoneHash", "createdAt", "updatedAt"]
+    },
+    "ArchivedMessage": {
+      "title": "ArchivedMessage",
+      "description": "Individual message archived/saved by the owning user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chatTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "messageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["text", "image", "audio", "file"]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "mediaName": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "originalCreatedAtMs": {
+          "type": "number"
+        },
+        "archivedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "chatId", "chatTitle", "messageId", "senderName", "kind", "text", "originalCreatedAtMs", "archivedAt"]
+    },
+    "CommunityPage": {
+      "title": "CommunityPage",
+      "description": "Public or private ClearLine Page with updates, @handle, rules, polls, events, and configurable settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "handle": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[a-z0-9_]+$" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 400 },
+        "rules": { "type": "string", "maxLength": 1000 },
+        "welcomeNote": { "type": "string", "maxLength": 400 },
+        "location": { "type": "string", "maxLength": 80 },
+        "website": { "type": "string", "maxLength": 200 },
+        "tags": { "type": "array" },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "coverDataUrl": { "type": "string", "maxLength": 350000 },
+        "avatarDataUrl": { "type": "string", "maxLength": 200000 },
+        "allowReactions": { "type": "boolean" },
+        "allowComments": { "type": "boolean" },
+        "allowMemberPosts": { "type": "boolean" },
+        "allowPolls": { "type": "boolean" },
+        "allowEvents": { "type": "boolean" },
+        "requirePostApproval": { "type": "boolean" },
+        "slowModeSec": { "type": "number" },
+        "memberUids": { "type": "array" },
+        "followersCount": { "type": "number" },
+        "postsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "title", "category", "visibility", "allowReactions", "allowComments", "allowMemberPosts", "slowModeSec", "memberUids", "followersCount", "postsCount", "createdAt", "updatedAt"]
+    },
+    "PageFollower": {
+      "title": "PageFollower",
+      "description": "Follower, subscriber, moderator, or pending invitee record for a ClearLine Page.",
+      "type": "object",
+      "properties": {
+        "pageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pageOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isPublic": { "type": "boolean" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["owner", "moderator", "subscriber"] },
+        "subscribed": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "pending"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pageId", "pageOwnerId", "isPublic", "uid", "displayName", "role", "subscribed", "status", "joinedAt"]
+    },
+    "PagePost": {
+      "title": "PagePost",
+      "description": "Update post, photo, poll, or event published inside a Public or Private Page.",
+      "type": "object",
+      "properties": {
+        "pageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pageOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isPublic": { "type": "boolean" },
+        "pageMemberUids": { "type": "array" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["text", "image", "poll", "event"] },
+        "text": { "type": "string", "maxLength": 2000 },
+        "imageDataUrl": { "type": "string", "maxLength": 450000 },
+        "topicTag": { "type": "string", "maxLength": 32 },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "replyToAuthor": { "type": "string", "maxLength": 80 },
+        "replyToSnippet": { "type": "string", "maxLength": 120 },
+        "pollQuestion": { "type": "string", "maxLength": 200 },
+        "pollOptions": { "type": "array" },
+        "pollVotes": { "type": "object" },
+        "pollMultiple": { "type": "boolean" },
+        "eventTitle": { "type": "string", "maxLength": 120 },
+        "eventDateMs": { "type": "number" },
+        "eventLocation": { "type": "string", "maxLength": 120 },
+        "eventRsvps": { "type": "object" },
+        "commentsCount": { "type": "number" },
+        "pinned": { "type": "boolean" },
+        "reactions": { "type": "object" },
+        "editCount": { "type": "number" },
+        "lastEditedAtMs": { "type": "number" },
+        "editHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pageId", "pageOwnerId", "isPublic", "pageMemberUids", "authorId", "authorName", "kind", "text", "pinned", "createdAt", "updatedAt"]
+    },
+    "CommunityGroup": {
+      "title": "CommunityGroup",
+      "description": "Public or private community group with join policies, rules, invite codes, slow-mode slider, and live room chat.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 400 },
+        "rules": { "type": "string", "maxLength": 1000 },
+        "welcomeNote": { "type": "string", "maxLength": 400 },
+        "location": { "type": "string", "maxLength": 80 },
+        "tags": { "type": "array" },
+        "inviteCode": { "type": "string", "maxLength": 16 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "joinPolicy": { "type": "string", "enum": ["open", "approval", "invite_only"] },
+        "coverDataUrl": { "type": "string", "maxLength": 350000 },
+        "avatarDataUrl": { "type": "string", "maxLength": 200000 },
+        "slowModeSec": { "type": "number" },
+        "maxMembers": { "type": "number" },
+        "allowMediaSharing": { "type": "boolean" },
+        "allowReactions": { "type": "boolean" },
+        "allowComments": { "type": "boolean" },
+        "allowMemberInvites": { "type": "boolean" },
+        "allowPolls": { "type": "boolean" },
+        "allowEvents": { "type": "boolean" },
+        "linkedChatId": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "membersCount": { "type": "number" },
+        "messagesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "title", "category", "visibility", "joinPolicy", "slowModeSec", "maxMembers", "allowMediaSharing", "allowReactions", "allowMemberInvites", "memberUids", "membersCount", "messagesCount", "createdAt", "updatedAt"]
+    },
+    "CommunityGroupMember": {
+      "title": "CommunityGroupMember",
+      "description": "Membership record and role for a Public or Private Group.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "groupOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isPublic": { "type": "boolean" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["owner", "admin", "member"] },
+        "status": { "type": "string", "enum": ["active", "pending"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "groupOwnerId", "isPublic", "uid", "displayName", "role", "status", "joinedAt"]
+    },
+    "CommunityGroupMessage": {
+      "title": "CommunityGroupMessage",
+      "description": "Message, photo, poll, or event posted inside a Public or Private Group.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "groupOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isPublic": { "type": "boolean" },
+        "groupMemberUids": { "type": "array" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["text", "image", "poll", "event"] },
+        "text": { "type": "string", "maxLength": 2000 },
+        "imageDataUrl": { "type": "string", "maxLength": 450000 },
+        "topicTag": { "type": "string", "maxLength": 32 },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "replyToAuthor": { "type": "string", "maxLength": 80 },
+        "replyToSnippet": { "type": "string", "maxLength": 120 },
+        "pollQuestion": { "type": "string", "maxLength": 200 },
+        "pollOptions": { "type": "array" },
+        "pollVotes": { "type": "object" },
+        "pollMultiple": { "type": "boolean" },
+        "eventTitle": { "type": "string", "maxLength": 120 },
+        "eventDateMs": { "type": "number" },
+        "eventLocation": { "type": "string", "maxLength": 120 },
+        "eventRsvps": { "type": "object" },
+        "commentsCount": { "type": "number" },
+        "pinned": { "type": "boolean" },
+        "reactions": { "type": "object" },
+        "editCount": { "type": "number" },
+        "lastEditedAtMs": { "type": "number" },
+        "editHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "groupOwnerId", "isPublic", "groupMemberUids", "senderId", "senderName", "kind", "text", "pinned", "createdAt", "updatedAt"]
+    },
+    "CommunityComment": {
+      "title": "CommunityComment",
+      "description": "Threaded reply/comment on a Page post or Community Group message.",
+      "type": "object",
+      "properties": {
+        "parentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "communityOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isPublic": { "type": "boolean" },
+        "communityMemberUids": { "type": "array" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["parentId", "targetId", "communityOwnerId", "isPublic", "communityMemberUids", "authorId", "authorName", "text", "createdAt", "updatedAt"]
+    },
+    "ChatCustomization": {
+      "title": "ChatCustomization",
+      "description": "Per-chat wallpaper pattern, custom uploaded image, dim contrast, and bubble style owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "patternId": {
+          "type": "string",
+          "enum": ["default", "whatsapp-doodle", "signal-topo", "emerald-grid", "signal-dots", "midnight-waves", "botanical-mist", "dune-horizon", "ocean-abyss", "custom"]
+        },
+        "customImageDataUrl": {
+          "type": "string",
+          "maxLength": 380000
+        },
+        "dimOpacity": {
+          "type": "number"
+        },
+        "bubbleStyle": {
+          "type": "string",
+          "enum": ["default", "compact", "classic"]
+        },
+        "clearedAtMs": {
+          "type": "number"
+        },
+        "muted": {
+          "type": "boolean"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "chatId", "patternId", "dimOpacity", "updatedAt"]
+    },
+    "ScheduledMessage": {
+      "title": "ScheduledMessage",
+      "description": "End-to-end encrypted message queued in Firestore for future delivery by the owner's ClearLine client.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chatTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "memberUids": { "type": "array" },
+        "kind": { "type": "string", "enum": ["text", "image", "audio", "file"] },
+        "ciphertext": { "type": "string", "minLength": 1, "maxLength": 850000 },
+        "iv": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "previewCiphertext": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "previewIv": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mediaMimeType": { "type": "string", "maxLength": 128 },
+        "mediaName": { "type": "string", "maxLength": 256 },
+        "mediaSize": { "type": "number" },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "clientMessageId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "scheduledForMs": { "type": "number" },
+        "scheduledFor": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["pending", "processing", "sent", "cancelled", "failed"] },
+        "errorMessage": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "sentAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "chatId", "chatTitle", "memberUids", "kind", "ciphertext", "iv", "previewCiphertext", "previewIv", "clientMessageId", "scheduledForMs", "scheduledFor", "status", "createdAt", "updatedAt"]
+    },
+    "GlobalFeedPost": {
+      "title": "GlobalFeedPost",
+      "description": "Location-aware community feed post targeted to public, followers, subscribers, friends, family, custom lists, or specific users.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorUsername": { "type": "string", "maxLength": 24 },
+        "authorPhotoURL": { "type": "string", "maxLength": 512 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "imageDataUrl": { "type": "string", "maxLength": 450000 },
+        "locationLabel": { "type": "string", "maxLength": 80 },
+        "locationLat": { "type": "number" },
+        "locationLng": { "type": "number" },
+        "category": { "type": "string", "maxLength": 32 },
+        "audienceType": { "type": "string", "enum": ["public", "followers", "subscribers", "friends", "family", "custom_list", "specific"] },
+        "customListName": { "type": "string", "maxLength": 40 },
+        "allowedUids": { "type": "array" },
+        "allowReactions": { "type": "boolean" },
+        "allowComments": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "reactions": { "type": "object" },
+        "editCount": { "type": "number" },
+        "lastEditedAtMs": { "type": "number" },
+        "editHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "text", "audienceType", "allowedUids", "allowReactions", "createdAt", "updatedAt"]
+    },
+    "GlobalFeedComment": {
+      "title": "GlobalFeedComment",
+      "description": "Comment on a Global Feed post scoped by the parent post's audience visibility.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postAuthorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postAudienceType": { "type": "string", "enum": ["public", "followers", "subscribers", "friends", "family", "custom_list", "specific"] },
+        "postAllowedUids": { "type": "array" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorUsername": { "type": "string", "maxLength": 24 },
+        "authorPhotoURL": { "type": "string", "maxLength": 512 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "postAuthorId", "postAudienceType", "postAllowedUids", "authorId", "authorName", "text", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "User support questions, feedback, feature requests, and bug reports submitted to workspace admins.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorEmail": { "type": "string", "maxLength": 254 },
+        "type": { "type": "string", "enum": ["question", "feedback", "feature_request", "bug_report", "general"] },
+        "category": { "type": "string", "enum": ["Messaging & E2EE", "Voice & Video Calls", "Global Feed & GPS", "Status Stories", "Pages & Groups", "Privacy & Safety", "Account & Sync", "Other"] },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "priority": { "type": "string", "enum": ["low", "normal", "high"] },
+        "status": { "type": "string", "enum": ["open", "in_review", "answered", "planned", "resolved", "closed"] },
+        "diagnosticsNote": { "type": "string", "maxLength": 500 },
+        "adminReply": { "type": "string", "maxLength": 2000 },
+        "adminRepliedBy": { "type": "string", "maxLength": 80 },
+        "adminRepliedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "type", "category", "subject", "message", "priority", "status", "createdAt", "updatedAt"]
+    },
+    "ContentReport": {
+      "title": "ContentReport",
+      "description": "Safety report submitted by a user targeting a post, profile, page, group, or status.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetType": { "type": "string", "enum": ["post", "user", "page", "page_post", "group", "group_message", "status", "message"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "targetTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "targetOwnerId": { "type": "string", "maxLength": 128 },
+        "targetOwnerName": { "type": "string", "maxLength": 80 },
+        "reason": { "type": "string", "enum": ["spam", "harassment", "hate_or_abuse", "misinformation", "impersonation", "scam", "inappropriate", "privacy_violation", "other"] },
+        "details": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["pending", "reviewing", "action_taken", "dismissed"] },
+        "adminNote": { "type": "string", "maxLength": 1000 },
+        "reviewedBy": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "reporterName", "targetType", "targetId", "targetTitle", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "Per-user blocked account record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockedUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockedName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "blockedUsername": { "type": "string", "maxLength": 24 },
+        "reason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "blockedUid", "blockedName", "createdAt"]
+    },
+    "HiddenContentItem": {
+      "title": "HiddenContentItem",
+      "description": "Per-user hidden post or status record supporting limited-time expiration or permanent hiding.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["post", "page_post", "group_message", "status"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "previewText": { "type": "string", "maxLength": 140 },
+        "durationMode": { "type": "string", "enum": ["1h", "24h", "7d", "30d", "custom", "forever"] },
+        "hiddenUntilMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "targetType", "targetId", "durationMode", "hiddenUntilMs", "createdAt", "updatedAt"]
+    },
+    "UserKeyBackup": {
+      "title": "UserKeyBackup",
+      "description": "Client-side PBKDF2 + AES-GCM encrypted backup of the user's ECDH P-256 identity key for cross-device recovery.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "algorithm": { "type": "string", "enum": ["AES-GCM"] },
+        "kdf": { "type": "string", "enum": ["PBKDF2-SHA256"] },
+        "iterations": { "type": "number" },
+        "salt": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "iv": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "wrappedKeyCiphertext": { "type": "string", "minLength": 16, "maxLength": 4096 },
+        "publicKeyJwk": { "type": "object" },
+        "safetyFingerprint": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "hint": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "algorithm", "kdf", "iterations", "salt", "iv", "wrappedKeyCiphertext", "publicKeyJwk", "safetyFingerprint", "updatedAt"]
+    },
+    "PushDeviceSubscription": {
+      "title": "PushDeviceSubscription",
+      "description": "Browser Web Push / notification endpoint metadata registered for background alerts.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "endpoint": { "type": "string", "maxLength": 1024 },
+        "p256dh": { "type": "string", "maxLength": 512 },
+        "auth": { "type": "string", "maxLength": 512 },
+        "permission": { "type": "string", "enum": ["default", "granted", "denied"] },
+        "userAgent": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "deviceId", "endpoint", "permission", "userAgent", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Private user account documents strictly isolated to the owning user."
+    },
+    "/users/{userId}/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/UserContact" },
+      "description": "Saved contacts, list tags, and verification states belonging to the owning user."
+    },
+    "/users/{userId}/phoneContacts/{contactId}": {
+      "schema": { "$ref": "#/entities/PhoneContact" },
+      "description": "Mobile phone numbers synced and saved online by the owning user."
+    },
+    "/users/{userId}/archivedMessages/{archiveId}": {
+      "schema": { "$ref": "#/entities/ArchivedMessage" },
+      "description": "Individual messages archived into the owning user's personal vault."
+    },
+    "/users/{userId}/chatCustomizations/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatCustomization" },
+      "description": "Per-conversation wallpaper patterns, custom uploaded backgrounds, and contrast settings."
+    },
+    "/userDirectory/{userId}": {
+      "schema": { "$ref": "#/entities/UserDirectoryEntry" },
+      "description": "Public E2EE key directory containing ECDH public keys and visibility-controlled presence without PII."
+    },
+    "/emailLookups/{emailHash}": {
+      "schema": { "$ref": "#/entities/EmailLookup" },
+      "description": "SHA-256 email hash pointer for exact-match contact discovery without list exposure."
+    },
+    "/phoneLookups/{phoneHash}": {
+      "schema": { "$ref": "#/entities/PhoneLookup" },
+      "description": "SHA-256 phone number hash pointer for privacy-preserving ClearLine mobile discovery."
+    },
+    "/usernameLookups/{username}": {
+      "schema": { "$ref": "#/entities/UsernameLookup" },
+      "description": "Unique lowercase @username reservation and lookup index."
+    },
+    "/userFollows/{edgeId}": {
+      "schema": { "$ref": "#/entities/FollowEdge" },
+      "description": "Directed follow and subscription relationships between ClearLine users."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatRoom" },
+      "description": "Direct, group, and self-sync encrypted conversation metadata."
+    },
+    "/chats/{chatId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/ChatMember" },
+      "description": "Chat participants and per-member ECDH-wrapped room keys."
+    },
+    "/chats/{chatId}/typing/{typingUid}": {
+      "schema": { "$ref": "#/entities/TypingIndicator" },
+      "description": "Real-time typing indicator status for active chat participants."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/EncryptedMessage" },
+      "description": "End-to-end encrypted messages, media attachments, and emoji reaction metadata."
+    },
+    "/chats/{chatId}/messages/{messageId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/ChatMessageChunk" },
+      "description": "Encrypted AES-GCM chunks for larger chat media attachments."
+    },
+    "/chats/{chatId}/liveLocations/{trackerUid}": {
+      "schema": { "$ref": "#/entities/LiveLocationShare" },
+      "description": "Real-time mutual live GPS location shares inside a chat conversation (up to 24h)."
+    },
+    "/chats/{chatId}/calls/{callId}": {
+      "schema": { "$ref": "#/entities/VoiceCallSession" },
+      "description": "WebRTC voice call signaling sessions for a chat."
+    },
+    "/chats/{chatId}/calls/{callId}/candidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/IceCandidateRecord" },
+      "description": "WebRTC ICE candidates for active voice call establishment."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator grant records."
+    },
+    "/appSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSettings" },
+      "description": "Global workspace policies and feature controls."
+    },
+    "/systemAnnouncements/{announcementId}": {
+      "schema": { "$ref": "#/entities/SystemAnnouncement" },
+      "description": "Latest updates and release announcements published by admins."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable admin action audit log."
+    },
+    "/statusPosts/{statusId}": {
+      "schema": { "$ref": "#/entities/StatusPost" },
+      "description": "User status updates (text, photo, or 30s/60s video) expiring after 24h to 7d."
+    },
+    "/statusPosts/{statusId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/StatusVideoChunk" },
+      "description": "Ordered media chunks for video status updates."
+    },
+    "/pages/{pageId}": {
+      "schema": { "$ref": "#/entities/CommunityPage" },
+      "description": "Public and private community/creator Pages."
+    },
+    "/pages/{pageId}/followers/{followerUid}": {
+      "schema": { "$ref": "#/entities/PageFollower" },
+      "description": "Page followers, moderators, subscribers, and pending private page requests."
+    },
+    "/pages/{pageId}/posts/{postId}": {
+      "schema": { "$ref": "#/entities/PagePost" },
+      "description": "Page updates, photos, polls, events, and animated emoji reactions."
+    },
+    "/pages/{pageId}/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/CommunityComment" },
+      "description": "Threaded replies on Page posts."
+    },
+    "/communityGroups/{groupId}": {
+      "schema": { "$ref": "#/entities/CommunityGroup" },
+      "description": "Public and private community groups with join policy, rules, and slow-mode settings."
+    },
+    "/communityGroups/{groupId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/CommunityGroupMember" },
+      "description": "Group members, roles, and pending join requests."
+    },
+    "/communityGroups/{groupId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/CommunityGroupMessage" },
+      "description": "Real-time group updates, photos, polls, events, and animated emoji reactions."
+    },
+    "/communityGroups/{groupId}/messages/{messageId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/CommunityComment" },
+      "description": "Threaded replies on Community Group messages."
+    },
+    "/scheduledMessages/{scheduleId}": {
+      "schema": { "$ref": "#/entities/ScheduledMessage" },
+      "description": "Encrypted scheduled messages queued for timed delivery."
+    },
+    "/globalFeedPosts/{postId}": {
+      "schema": { "$ref": "#/entities/GlobalFeedPost" },
+      "description": "Global Feed updates with location and audience targeting (public, followers, subscribers, friends, family, custom lists, specific users)."
+    },
+    "/globalFeedPosts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/GlobalFeedComment" },
+      "description": "Replies and comments under Global Feed posts scoped by parent post audience."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "User questions, feedback, feature requests, and help tickets visible to the author and workspace admins."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ContentReport" },
+      "description": "Abuse and safety reports submitted by users for posts, profiles, pages, groups, and statuses."
+    },
+    "/users/{userId}/blockedUsers/{blockedUid}": {
+      "schema": { "$ref": "#/entities/BlockedUser" },
+      "description": "Blocked user records scoped strictly to the owning user."
+    },
+    "/users/{userId}/hiddenContent/{itemId}": {
+      "schema": { "$ref": "#/entities/HiddenContentItem" },
+      "description": "Hidden posts and statuses with timed expiration or permanent hiding scoped to the owning user."
+    },
+    "/users/{userId}/keyBackup/{backupId}": {
+      "schema": { "$ref": "#/entities/UserKeyBackup" },
+      "description": "Client-side passphrase-encrypted identity key backup for cross-device recovery."
+    },
+    "/users/{userId}/pushDevices/{deviceId}": {
+      "schema": { "$ref": "#/entities/PushDeviceSubscription" },
+      "description": "Web Push notification endpoint registrations scoped to the owning user."
+    }
+  }
+}

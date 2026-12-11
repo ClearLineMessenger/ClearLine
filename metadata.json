@@ -1,0 +1,12 @@
+{
+  "name": "clearlinemessenger",
+  "description": "End-to-end encrypted messaging, group chats, HD voice calls, biometric lock, and offline sync across mobile and web.",
+  "requestFramePermissions": [
+    "microphone",
+    "camera",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
