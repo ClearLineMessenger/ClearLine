@@ -232,8 +232,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [busy, setBusy] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const [showCustomizationSection, setShowCustomizationSection] = useState(true);
-  const [showSlidersSection, setShowSlidersSection] = useState(true);
+  const [showCustomizationSection, setShowCustomizationSection] = useState(
+    initialSection === 'customization'
+  );
+  const [showSlidersSection, setShowSlidersSection] = useState(false);
   const [showMessagingSection, setShowMessagingSection] = useState(true);
   const [showToolsSection, setShowToolsSection] = useState(false);
   const [showUpdatesSection, setShowUpdatesSection] = useState(false);
@@ -564,7 +566,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   Settings &amp; Personalization
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  Wallpapers, global language &amp; region, privacy, calls, and device security
+                  Theme, language, wallpapers, alerts &amp; app lock
                 </p>
               </div>
             </div>
@@ -676,6 +678,107 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </div>
           </div>
 
+          {/* Quick Controls Bar */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="min-h-[48px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#131922] hover:border-emerald-500/40 px-3 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-4 w-4 text-amber-500 shrink-0" />
+              ) : (
+                <Moon className="h-4 w-4 text-slate-700 shrink-0" />
+              )}
+              <div className="min-w-0">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-none">
+                  Theme
+                </p>
+                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate mt-0.5">
+                  {theme === 'dark' ? 'Dark' : 'Light'}
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleSound}
+              className="min-h-[48px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#131922] hover:border-emerald-500/40 px-3 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer"
+            >
+              <Volume2
+                className={`h-4 w-4 shrink-0 ${
+                  soundEnabled ? 'text-emerald-500' : 'text-slate-400'
+                }`}
+              />
+              <div className="min-w-0">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-none">
+                  Sounds
+                </p>
+                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate mt-0.5">
+                  {soundEnabled ? 'On' : 'Muted'}
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleEnablePush()}
+              className="min-h-[48px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#131922] hover:border-emerald-500/40 px-3 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Bell
+                className={`h-4 w-4 shrink-0 ${
+                  profile.pushEnabled ? 'text-emerald-500' : 'text-slate-400'
+                }`}
+              />
+              <div className="min-w-0">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-none">
+                  Alerts
+                </p>
+                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate mt-0.5">
+                  {profile.pushEnabled ? 'Active' : 'Turn On'}
+                </p>
+              </div>
+            </button>
+
+            {onOpenMediaEditor ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenMediaEditor();
+                }}
+                className="min-h-[48px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#131922] hover:border-emerald-500/40 px-3 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer"
+              >
+                <Sparkles className="h-4 w-4 text-emerald-500 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-none">
+                    Media
+                  </p>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white truncate mt-0.5">
+                    Photo Studio
+                  </p>
+                </div>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onToggleEnterToSend}
+                className="min-h-[48px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#131922] hover:border-emerald-500/40 px-3 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer"
+              >
+                <Keyboard className="h-4 w-4 text-emerald-500 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-none">
+                    Enter Key
+                  </p>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white truncate mt-0.5">
+                    {enterToSend ? 'Sends' : 'New Line'}
+                  </p>
+                </div>
+              </button>
+            )}
+          </div>
+
           {/* App Language & Live Chat Translation */}
           {onChangeLocale && (
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
@@ -727,7 +830,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             >
               <span className="inline-flex items-center gap-1.5">
                 <Palette className="h-3.5 w-3.5 text-emerald-500" />
-                <span>Chat Customization</span>
+                <span>Chat Wallpapers &amp; Bubbles</span>
               </span>
               {showCustomizationSection ? (
                 <ChevronUp className="h-4 w-4" />
@@ -802,7 +905,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         <div
                           className={`self-start max-w-[82%] ${previewRadiusClass} rounded-bl-sm ${previewPaddingClass} bg-white/95 dark:bg-[#151D28]/95 text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-800 shadow-xs`}
                         >
-                          Hey! Ready for our encrypted call?
+                          Hey! Ready for a quick call?
                         </div>
                         <div
                           className={`self-end max-w-[82%] ${previewRadiusClass} rounded-br-sm ${previewPaddingClass} bg-emerald-600 text-white shadow-xs`}
@@ -1402,12 +1505,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     <div>
                       <p className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
                         <Activity className="h-3.5 w-3.5 text-emerald-500" />
-                        <span>Auto Error &amp; Problem Detection</span>
+                        <span>Automatic Health Check</span>
                       </p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         {unresolvedIssuesCount > 0
-                          ? `${unresolvedIssuesCount} active issue(s) detected with 1-click fixes`
-                          : 'Monitors sync, encryption, storage & media pipelines automatically'}
+                          ? `${unresolvedIssuesCount} issue(s) found with 1-click fixes`
+                          : 'Checks connection, backups & media automatically'}
                       </p>
                     </div>
                     {onToggleAutoDiagnostics && (
@@ -1578,10 +1681,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   <div className="flex items-center justify-between gap-3 pt-1">
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                        Clear Transient Device Cache
+                        Clear Temporary Cache
                       </p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Clears translations &amp; recent searches (keeps E2EE keys)
+                        Clears cached searches &amp; translations (keeps private keys safe)
                       </p>
                     </div>
                     <button
@@ -1606,18 +1709,18 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             )}
           </div>
 
-          {/* Encrypted Key Backup & Recovery */}
+          {/* Chat History Backup & Recovery */}
           {onOpenKeyBackup && (
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-sm font-medium text-slate-900 dark:text-white flex items-center gap-2">
                   <KeyRound className="h-4 w-4 text-emerald-500 shrink-0" />
-                  <span>Encrypted Key Backup &amp; Recovery</span>
+                  <span>Chat History Backup &amp; Recovery</span>
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {hasKeyBackup
-                    ? 'Cloud backup saved · Ready for multi-device recovery'
-                    : 'Protect your E2EE chat history with a passphrase or 6-digit PIN'}
+                    ? 'Backup saved · Ready to restore on any device'
+                    : 'Save a passphrase or 6-digit PIN to restore chats anytime'}
                 </p>
               </div>
               <button
@@ -1691,10 +1794,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <div>
                 <p className="text-sm font-medium text-slate-900 dark:text-white flex items-center gap-2">
                   <Bot className="h-4 w-4 text-emerald-500" />
-                  Demo AI Test Call (Voice &amp; Video Check)
+                  Test Mic, Speaker &amp; Camera
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Test your mic echo, camera feed, voice notes, and text messages with ClearLine AI Robot before calling anyone.
+                  Try a quick self-check for your microphone, audio, and camera before calling anyone.
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1707,7 +1810,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 text-xs font-semibold text-white cursor-pointer"
                 >
                   <Phone className="h-4 w-4" />
-                  Demo AI Voice Call
+                  Voice Check
                 </button>
                 <button
                   type="button"
@@ -1718,7 +1821,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-sky-600 hover:bg-sky-500 px-3.5 text-xs font-semibold text-white cursor-pointer"
                 >
                   <Video className="h-4 w-4" />
-                  Demo AI Video Call
+                  Video Check
                 </button>
               </div>
             </div>
@@ -1796,8 +1899,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <>
                 {announcements.length === 0 ? (
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Per-chat wallpapers &amp; patterns, HD WebRTC video &amp; voice calls,
-                    real-time typing indicators, and public/private Pages &amp; Groups are active.
+                    Custom chat wallpapers, HD video &amp; voice calls, live typing indicators,
+                    and public or private Pages &amp; Groups are active.
                   </p>
                 ) : (
                   <div className="space-y-2.5">

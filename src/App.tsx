@@ -7,6 +7,7 @@ import {
   BookUser,
   Compass,
   Globe,
+  HelpCircle,
   KeyRound,
   Layers,
   MessageSquare,
@@ -3685,10 +3686,10 @@ function ClearLineApp() {
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Quick Menu &amp; Workspace
+                  Quick Actions &amp; Workspace
                 </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Pages, Contacts, Settings &amp; quick creation
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Everything you need in one tap
                 </p>
               </div>
               <button
@@ -3757,7 +3758,7 @@ function ClearLineApp() {
                   setShowMobilePlusMenu(false);
                   setShowQuickCallModal(true);
                 }}
-                className="min-h-[44px] rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer"
+                className="min-h-[46px] rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer"
               >
                 <Phone className="h-4 w-4 shrink-0" />
                 <span className="truncate">Instant Call</span>
@@ -3769,7 +3770,7 @@ function ClearLineApp() {
                   setShowMobilePlusMenu(false);
                   setShowNewChatModal(true);
                 }}
-                className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+                className="min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
               >
                 <MessageSquare className="h-4 w-4 text-emerald-500 shrink-0" />
                 <span className="truncate">New Chat</span>
@@ -3782,7 +3783,7 @@ function ClearLineApp() {
                   setGlobalFeedOpenComposer(true);
                   setShowGlobalFeedModal(true);
                 }}
-                className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+                className="min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
               >
                 <Globe className="h-4 w-4 text-emerald-500 shrink-0" />
                 <span className="truncate">New Feed Post</span>
@@ -3794,10 +3795,10 @@ function ClearLineApp() {
                   setShowMobilePlusMenu(false);
                   openMediaEditorStudio({ destination: 'post' });
                 }}
-                className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+                className="min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
               >
                 <Sparkles className="h-4 w-4 text-emerald-500 shrink-0" />
-                <span className="truncate">Media Studio</span>
+                <span className="truncate">Photo Studio</span>
               </button>
 
               <button
@@ -3808,7 +3809,7 @@ function ClearLineApp() {
                   setStatusAuthorId(null);
                   setShowStatusModal(true);
                 }}
-                className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+                className="min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
               >
                 <Radio className="h-4 w-4 text-sky-500 shrink-0" />
                 <span className="truncate">Post Status</span>
@@ -3821,10 +3822,10 @@ function ClearLineApp() {
                   setDiscoverInitialQuery('');
                   setShowDiscoverModal(true);
                 }}
-                className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+                className="min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
               >
                 <Compass className="h-4 w-4 text-indigo-500 shrink-0" />
-                <span className="truncate">Discover People</span>
+                <span className="truncate">Find People</span>
               </button>
 
               <button
@@ -3833,10 +3834,23 @@ function ClearLineApp() {
                   setShowMobilePlusMenu(false);
                   setShowArchivedModal(true);
                 }}
-                className="col-span-2 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center justify-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                className="min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
               >
                 <Archive className="h-4 w-4 text-slate-500 shrink-0" />
-                <span className="truncate">Archived Vault</span>
+                <span className="truncate">Archived</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobilePlusMenu(false);
+                  setSupportInitialTab('ask');
+                  setShowSupportModal(true);
+                }}
+                className="min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                <HelpCircle className="h-4 w-4 text-sky-500 shrink-0" />
+                <span className="truncate">Help &amp; Support</span>
               </button>
             </div>
           </div>

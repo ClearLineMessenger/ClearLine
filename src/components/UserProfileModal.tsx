@@ -457,7 +457,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 Your Profile &amp; Privacy
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
-                Update your photo, cover banner, @username &amp; visibility
+                Update your photo, wall cover, bio &amp; who can reach you
               </p>
             </div>
           </div>
@@ -485,7 +485,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             [
               { id: 'identity', label: 'Identity & Cover', icon: UserIcon },
               { id: 'privacy', label: 'Privacy & Visibility', icon: Lock },
-              { id: 'region', label: 'Worldwide Region & Chat', icon: Globe },
+              { id: 'region', label: 'Language & Chat', icon: Globe },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -1408,10 +1408,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                      Show Safety Fingerprint on Public Profile
+                      Show Safety Number on Public Profile
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Let visitors verify your ECDH key fingerprint on your profile card
+                      Let visitors confirm your private safety number on your profile card
                     </p>
                   </div>
                   <button
@@ -1443,7 +1443,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                       htmlFor="profile-locale"
                       className="text-xs font-semibold text-slate-800 dark:text-slate-200"
                     >
-                      Worldwide Country, Language &amp; Date Format ({WORLDWIDE_LOCALES.length}+ Languages)
+                      Language, Country &amp; Date Format ({WORLDWIDE_LOCALES.length}+ Languages)
                     </label>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -1556,7 +1556,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F14] p-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
                   <Shield className="h-4 w-4 text-emerald-500" />
-                  <span>Your Encryption Safety Number</span>
+                  <span>Your Private Safety Number</span>
                 </div>
                 <p className="mt-1.5 font-mono text-xs text-slate-700 dark:text-slate-300 break-all tabular-nums">
                   {myFingerprint || 'Initializing keypair...'}

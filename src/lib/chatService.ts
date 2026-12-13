@@ -7,6 +7,7 @@ import {
   doc,
   getDoc,
   getDocFromCache,
+  getDocFromServer,
   getDocs,
   limit,
   onSnapshot,
@@ -38,6 +39,7 @@ import {
   MAX_PROFILE_BIO_CHARS,
   MAX_PROFILE_BIO_WORDS,
   MAX_PROFILE_COVER_DATA_LENGTH,
+  SOCIAL_PLATFORMS,
 } from './profileVisuals';
 import type {
   AnnouncementCategory,
@@ -329,28 +331,66 @@ export async function initializeUserIdentityAndProfile(
       handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}`);
     }
   } else {
-    const patch: Record<string, unknown> = {};
-    if (draftPhone && !existingProfile.phoneNumber) {
-      patch.phoneNumber = draftPhone;
-    }
-    if (claimedDraftUsername && !existingProfile.username) {
-      patch.username = claimedDraftUsername;
-    }
-    if (typeof existingProfile.profileCreatedAtMs !== 'number') {
-      patch.profileCreatedAtMs = existingProfile.createdAt?.toMillis?.() ?? Date.now();
-    }
-    if (typeof existingProfile.usernameChangeCount !== 'number') {
-      patch.usernameChangeCount = 0;
-    }
-    if (Object.keys(patch).length > 0) {
+    // If profile was read from offline cache and appears to need a backfill/patch,
+    // verify against the live server copy first so stale cache never conflicts with
+    // immutable server fields (e.g., profileCreatedAtMs) or monotonic counters.
+    const needsServerCheck =
+      loadedFromCache &&
+      (Boolean(draftPhone && !existingProfile.phoneNumber) ||
+        Boolean(claimedDraftUsername && !existingProfile.username) ||
+        typeof existingProfile.profileCreatedAtMs !== 'number' ||
+        typeof existingProfile.usernameChangeCount !== 'number' ||
+        existingProfile.username === '');
+
+    let canSafelyPatch = !loadedFromCache;
+    if (needsServerCheck) {
       try {
-        await updateDoc(userRef, {
-          ...patch,
-          updatedAt: serverTimestamp(),
-        });
-        existingProfile = { ...existingProfile, ...patch };
-      } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
+        const freshSnap = await getDocFromServer(userRef);
+        if (freshSnap.exists()) {
+          existingProfile = freshSnap.data() as UserPrivateProfile;
+          canSafelyPatch = true;
+        }
+      } catch {
+        // Offline / server unreachable: keep cached profile and skip speculative backfill
+        canSafelyPatch = false;
+      }
+    }
+
+    if (canSafelyPatch) {
+      const patch: Record<string, unknown> = {};
+      if (draftPhone && !existingProfile.phoneNumber) {
+        patch.phoneNumber = draftPhone;
+      }
+      if (claimedDraftUsername && !existingProfile.username) {
+        patch.username = claimedDraftUsername;
+      } else if (existingProfile.username === '') {
+        patch.username = deleteField();
+      }
+      if (typeof existingProfile.profileCreatedAtMs !== 'number') {
+        const createdMs =
+          typeof existingProfile.createdAt?.toMillis === 'function'
+            ? existingProfile.createdAt.toMillis()
+            : Date.now();
+        patch.profileCreatedAtMs = Math.max(1, createdMs);
+      }
+      if (typeof existingProfile.usernameChangeCount !== 'number') {
+        patch.usernameChangeCount = 0;
+      }
+      if (Object.keys(patch).length > 0) {
+        try {
+          await updateDoc(userRef, {
+            ...patch,
+            updatedAt: serverTimestamp(),
+          });
+          existingProfile = { ...existingProfile, ...patch };
+          if (existingProfile.username === undefined) {
+            delete existingProfile.username;
+          }
+        } catch (error) {
+          if (!isFirestoreUnavailableError(error)) {
+            handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
+          }
+        }
       }
     }
   }
@@ -400,6 +440,19 @@ export async function initializeUserIdentityAndProfile(
     existingProfile?.showSafetyNumberPublicly ?? draftShowSafetyNumberPublicly;
   const effectivePhone = existingProfile?.phoneNumber || draftPhone || '';
 
+  const cleanSocialLinks = effectiveSocialLinks
+    .filter((item) => item && item.id && item.value && item.value.trim().length > 0)
+    .slice(0, 15);
+  const cleanVisibleUids = effectiveVisibleUids
+    .filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128)
+    .slice(0, 100);
+  const cleanProfileVisibleUids = effectiveProfileVisibleUids
+    .filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128)
+    .slice(0, 100);
+  const cleanStatusVisibleUids = effectiveStatusVisibleUids
+    .filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128)
+    .slice(0, 100);
+
   // Publish public ECDH key directory entry (zero PII)
   const dirRef = doc(db, 'userDirectory', user.uid);
   const dirPayload: Record<string, unknown> = {
@@ -408,15 +461,15 @@ export async function initializeUserIdentityAndProfile(
     usernameChangeCount: effectiveUsernameChangeCount,
     profileCreatedAtMs: effectiveProfileCreatedAtMs,
     bio: effectiveBio.slice(0, MAX_PROFILE_BIO_CHARS),
-    socialLinks: effectiveSocialLinks,
+    socialLinks: cleanSocialLinks,
     statusMessage: effectiveStatus,
     publicKeyJwk: keyRecord.publicKeyJwk,
     safetyFingerprint: keyRecord.safetyFingerprint,
     presence: 'online',
     onlineVisibility: effectiveVisibility,
-    onlineVisibleUids: effectiveVisibleUids.slice(0, 100),
+    onlineVisibleUids: cleanVisibleUids,
     profileVisibility: effectiveProfileVisibility,
-    profileVisibleUids: effectiveProfileVisibleUids.slice(0, 100),
+    profileVisibleUids: cleanProfileVisibleUids,
     allowSearchByUsername: effectiveSearchUsername,
     allowSearchByEmail: effectiveSearchEmail,
     allowSearchByPhone: effectiveSearchPhone,
@@ -424,7 +477,7 @@ export async function initializeUserIdentityAndProfile(
     callPermission: effectiveCallPermission,
     groupInvitePermission: effectiveGroupInvitePermission,
     statusVisibility: effectiveStatusVisibility,
-    statusVisibleUids: effectiveStatusVisibleUids.slice(0, 100),
+    statusVisibleUids: cleanStatusVisibleUids,
     showSafetyNumberPublicly: effectiveShowSafetyPublicly,
     updatedAt: serverTimestamp(),
   };
@@ -435,7 +488,24 @@ export async function initializeUserIdentityAndProfile(
 
   const syncDirectoryAndLookups = async () => {
     const tasks: Promise<unknown>[] = [
-      setDoc(dirRef, dirPayload).catch((error) => {
+      (async () => {
+        const existingDirSnap = await getDocFromServer(dirRef)
+          .catch(() => getDoc(dirRef))
+          .catch(() => null);
+        if (existingDirSnap?.exists()) {
+          const d = existingDirSnap.data() as Partial<UserDirectoryEntry>;
+          if (typeof d.profileCreatedAtMs === 'number' && d.profileCreatedAtMs > 0) {
+            dirPayload.profileCreatedAtMs = d.profileCreatedAtMs;
+          }
+          if (typeof d.usernameChangeCount === 'number' && d.usernameChangeCount >= 0) {
+            dirPayload.usernameChangeCount = Math.max(
+              effectiveUsernameChangeCount,
+              Math.floor(d.usernameChangeCount)
+            );
+          }
+        }
+        await setDoc(dirRef, dirPayload);
+      })().catch((error) => {
         if (!isFirestoreUnavailableError(error)) {
           console.warn('Background userDirectory sync deferred:', error);
         }
@@ -551,6 +621,8 @@ export async function initializeUserIdentityAndProfile(
   };
 }
 
+const VALID_SOCIAL_PLATFORM_SET = new Set<string>(SOCIAL_PLATFORMS.map((p) => p.id));
+
 export async function updateUserPreferences(
   uid: string,
   updates: Partial<{
@@ -571,9 +643,60 @@ export async function updateUserPreferences(
   }>
 ): Promise<void> {
   const userRef = doc(db, 'users', uid);
+  const sanitized: Record<string, unknown> = {};
+  if (updates.displayName !== undefined) {
+    sanitized.displayName = updates.displayName.trim().slice(0, 80) || 'ClearLine User';
+  }
+  if (updates.statusMessage !== undefined) {
+    sanitized.statusMessage = updates.statusMessage.trim().slice(0, 120);
+  }
+  if (updates.locale !== undefined) {
+    const loc = updates.locale.trim().slice(0, 20);
+    sanitized.locale = loc.length >= 2 ? loc : 'en-US';
+  }
+  if (updates.biometricEnabled !== undefined) {
+    sanitized.biometricEnabled = Boolean(updates.biometricEnabled);
+  }
+  if (updates.biometricCredentialId !== undefined) {
+    sanitized.biometricCredentialId = updates.biometricCredentialId.slice(0, 512);
+  }
+  if (updates.pushEnabled !== undefined) {
+    sanitized.pushEnabled = Boolean(updates.pushEnabled);
+  }
+  if (updates.typingIndicatorsEnabled !== undefined) {
+    sanitized.typingIndicatorsEnabled = Boolean(updates.typingIndicatorsEnabled);
+  }
+  if (updates.readReceiptsEnabled !== undefined) {
+    sanitized.readReceiptsEnabled = Boolean(updates.readReceiptsEnabled);
+  }
+  if (updates.phoneNumber !== undefined) {
+    sanitized.phoneNumber = updates.phoneNumber.trim().slice(0, 32);
+  }
+  if (updates.onlineVisibility !== undefined) {
+    sanitized.onlineVisibility = updates.onlineVisibility;
+  }
+  if (updates.onlineVisibleUids !== undefined) {
+    sanitized.onlineVisibleUids = Array.from(
+      new Set(updates.onlineVisibleUids.filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128))
+    ).slice(0, 100);
+  }
+  if (updates.archivedChatIds !== undefined) {
+    sanitized.archivedChatIds = Array.from(
+      new Set(updates.archivedChatIds.filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128))
+    ).slice(0, 200);
+  }
+  if (updates.customContactLists !== undefined) {
+    sanitized.customContactLists = Array.from(
+      new Set(updates.customContactLists.map((l) => l.trim().slice(0, 40)).filter(Boolean))
+    ).slice(0, 30);
+  }
+  if (updates.themePreference !== undefined) {
+    sanitized.themePreference = updates.themePreference;
+  }
+
   try {
     await updateDoc(userRef, {
-      ...updates,
+      ...sanitized,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -629,12 +752,13 @@ export async function updateUserProfileAndDirectory(
         .slice(0, 15)
         .map((item, idx) => ({
           id: (item.id || `link_${idx + 1}`).slice(0, 64),
-          platform: item.platform,
+          platform: VALID_SOCIAL_PLATFORM_SET.has(item.platform) ? item.platform : 'website',
           value: item.value.trim().slice(0, 300),
           ...(item.label?.trim() ? { label: item.label.trim().slice(0, 60) } : {}),
         }))
     : undefined;
-  const safeLocale = updates.locale.trim().slice(0, 20) || 'en-US';
+  const trimmedLocale = updates.locale.trim().slice(0, 20);
+  const safeLocale = trimmedLocale.length >= 2 ? trimmedLocale : 'en-US';
   const rawPhone = updates.phoneNumber ? updates.phoneNumber.trim() : '';
   const safePhone = rawPhone ? normalizePhoneNumber(rawPhone) : '';
   if (rawPhone && !safePhone) {
@@ -643,29 +767,25 @@ export async function updateUserProfileAndDirectory(
   const prevPhone = updates.previousPhoneNumber
     ? normalizePhoneNumber(updates.previousPhoneNumber)
     : '';
-  const safeVisibleUids = Array.from(new Set(updates.onlineVisibleUids)).slice(0, 100);
+  const safeVisibleUids = Array.from(
+    new Set(updates.onlineVisibleUids.filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128))
+  ).slice(0, 100);
   const safeProfileVisibleUids = updates.profileVisibleUids
-    ? Array.from(new Set(updates.profileVisibleUids)).slice(0, 100)
+    ? Array.from(
+        new Set(updates.profileVisibleUids.filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128))
+      ).slice(0, 100)
     : undefined;
   const safeStatusVisibleUids = updates.statusVisibleUids
-    ? Array.from(new Set(updates.statusVisibleUids)).slice(0, 100)
+    ? Array.from(
+        new Set(updates.statusVisibleUids.filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128))
+      ).slice(0, 100)
     : undefined;
 
   const hasUsernameArg = updates.username !== undefined;
   const normalizedUsername = hasUsernameArg ? normalizeUsername(updates.username || '') : undefined;
-  const prevUsername = updates.previousUsername
-    ? normalizeUsername(updates.previousUsername)
-    : undefined;
 
   if (hasUsernameArg && normalizedUsername && !isValidUsernameFormat(normalizedUsername)) {
     throw new Error('Username must be 3–24 lowercase letters, numbers, or underscores.');
-  }
-
-  if (hasUsernameArg && normalizedUsername && normalizedUsername !== prevUsername) {
-    const check = await checkUsernameAvailability(normalizedUsername, uid);
-    if (!check.available) {
-      throw new Error(check.reason || `@${normalizedUsername} is already taken.`);
-    }
   }
 
   if (updates.avatarDataUrl && updates.avatarDataUrl.length > MAX_PROFILE_AVATAR_DATA_LENGTH) {
@@ -675,18 +795,65 @@ export async function updateUserProfileAndDirectory(
     throw new Error('Wall cover media exceeds ~320 KB limit. Try a smaller photo, GIF, or shorter clip.');
   }
 
-  const prevChangeCount =
+  const userRef = doc(db, 'users', uid);
+  const dirRef = doc(db, 'userDirectory', uid);
+  let serverProfile: Partial<UserPrivateProfile> | undefined;
+  let serverDir: Partial<UserDirectoryEntry> | undefined;
+  let dirExists = false;
+
+  try {
+    const [uSnap, dSnap] = await Promise.all([
+      getDocFromServer(userRef).catch(() => getDoc(userRef)),
+      getDocFromServer(dirRef).catch(() => getDoc(dirRef)),
+    ]);
+    if (uSnap.exists()) {
+      serverProfile = uSnap.data() as UserPrivateProfile;
+    }
+    if (dSnap.exists()) {
+      serverDir = dSnap.data() as UserDirectoryEntry;
+      dirExists = true;
+    }
+  } catch {
+    // Proceed with local state fallback if reads are unavailable
+  }
+
+  const prevUsernameFromArg = updates.previousUsername
+    ? normalizeUsername(updates.previousUsername)
+    : undefined;
+  const prevUsernameFromServer = serverProfile?.username
+    ? normalizeUsername(serverProfile.username)
+    : undefined;
+  const prevUsername = prevUsernameFromServer || prevUsernameFromArg;
+
+  if (hasUsernameArg && normalizedUsername && normalizedUsername !== prevUsername) {
+    const check = await checkUsernameAvailability(normalizedUsername, uid);
+    if (!check.available) {
+      throw new Error(check.reason || `@${normalizedUsername} is already taken.`);
+    }
+  }
+
+  const prevChangeCountArg =
     typeof updates.previousUsernameChangeCount === 'number' &&
     updates.previousUsernameChangeCount >= 0
       ? Math.floor(updates.previousUsernameChangeCount)
       : 0;
+  const serverUserChangeCount =
+    typeof serverProfile?.usernameChangeCount === 'number' && serverProfile.usernameChangeCount >= 0
+      ? Math.floor(serverProfile.usernameChangeCount)
+      : 0;
+  const serverDirChangeCount =
+    typeof serverDir?.usernameChangeCount === 'number' && serverDir.usernameChangeCount >= 0
+      ? Math.floor(serverDir.usernameChangeCount)
+      : 0;
+  const baseChangeCount = Math.max(prevChangeCountArg, serverUserChangeCount, serverDirChangeCount);
+
   const usernameActuallyChanged =
     hasUsernameArg &&
     Boolean(prevUsername) &&
     (normalizedUsername || '') !== prevUsername;
   const nextUsernameChangeCount = usernameActuallyChanged
-    ? prevChangeCount + 1
-    : prevChangeCount;
+    ? baseChangeCount + 1
+    : baseChangeCount;
 
   const allowUsernameSearch = updates.allowSearchByUsername !== false;
   const allowEmailSearch = updates.allowSearchByEmail !== false;
@@ -766,108 +933,217 @@ export async function updateUserProfileAndDirectory(
     dirUpdate.profileVisibleUids = safeProfileVisibleUids;
   }
   if (updates.avatarDataUrl !== undefined) {
-    userUpdate.avatarDataUrl = updates.avatarDataUrl ? updates.avatarDataUrl : deleteField();
-    dirUpdate.avatarDataUrl = updates.avatarDataUrl ? updates.avatarDataUrl : deleteField();
+    if (updates.avatarDataUrl) {
+      userUpdate.avatarDataUrl = updates.avatarDataUrl;
+      dirUpdate.avatarDataUrl = updates.avatarDataUrl;
+    } else {
+      if (serverProfile?.avatarDataUrl !== undefined) userUpdate.avatarDataUrl = deleteField();
+      if (serverDir?.avatarDataUrl !== undefined) dirUpdate.avatarDataUrl = deleteField();
+    }
   }
   if (updates.coverDataUrl !== undefined) {
-    userUpdate.coverDataUrl = updates.coverDataUrl ? updates.coverDataUrl : deleteField();
-    dirUpdate.coverDataUrl = updates.coverDataUrl ? updates.coverDataUrl : deleteField();
+    if (updates.coverDataUrl) {
+      userUpdate.coverDataUrl = updates.coverDataUrl;
+      dirUpdate.coverDataUrl = updates.coverDataUrl;
+    } else {
+      if (serverProfile?.coverDataUrl !== undefined) userUpdate.coverDataUrl = deleteField();
+      if (serverDir?.coverDataUrl !== undefined) dirUpdate.coverDataUrl = deleteField();
+    }
   }
   if (hasUsernameArg) {
-    userUpdate.username = normalizedUsername ? normalizedUsername : deleteField();
-    dirUpdate.username = normalizedUsername ? normalizedUsername : deleteField();
-    userUpdate.usernameChangeCount = nextUsernameChangeCount;
-    dirUpdate.usernameChangeCount = nextUsernameChangeCount;
-  }
-
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'users', uid), userUpdate);
-  batch.update(doc(db, 'userDirectory', uid), dirUpdate);
-
-  if (email) {
-    const hash = await hashEmailForLookup(email);
-    const emailLookupRef = doc(db, 'emailLookups', hash);
-    if (allowEmailSearch) {
-      batch.set(emailLookupRef, {
-        uid,
-        displayName: safeName,
-        safetyFingerprint,
-        updatedAt: serverTimestamp(),
-      });
+    if (normalizedUsername) {
+      userUpdate.username = normalizedUsername;
+      dirUpdate.username = normalizedUsername;
     } else {
-      try {
-        const existingEmailSnap = await getDoc(emailLookupRef);
-        if (existingEmailSnap.exists() && (existingEmailSnap.data() as { uid?: string }).uid === uid) {
-          batch.delete(emailLookupRef);
-        }
-      } catch {
-        // Ignore if already absent
-      }
+      if (serverProfile?.username !== undefined) userUpdate.username = deleteField();
+      if (serverDir?.username !== undefined) dirUpdate.username = deleteField();
+    }
+    if (
+      usernameActuallyChanged ||
+      typeof serverProfile?.usernameChangeCount !== 'number'
+    ) {
+      userUpdate.usernameChangeCount = nextUsernameChangeCount;
+    }
+    if (
+      usernameActuallyChanged ||
+      typeof serverDir?.usernameChangeCount !== 'number'
+    ) {
+      dirUpdate.usernameChangeCount = nextUsernameChangeCount;
     }
   }
 
-  if (prevPhone && (prevPhone !== safePhone || !allowPhoneSearch)) {
-    const oldPhoneHash = await hashPhoneForLookup(prevPhone);
-    const oldPhoneRef = doc(db, 'phoneLookups', oldPhoneHash);
-    try {
-      const existingOldPhone = await getDoc(oldPhoneRef);
-      if (existingOldPhone.exists() && (existingOldPhone.data() as { uid?: string }).uid === uid) {
-        batch.delete(oldPhoneRef);
-      }
-    } catch {
-      // Ignore if absent
-    }
-  }
-
-  if (safePhone) {
-    const newPhoneHash = await hashPhoneForLookup(safePhone);
-    const newPhoneRef = doc(db, 'phoneLookups', newPhoneHash);
-    if (allowPhoneSearch) {
-      batch.set(newPhoneRef, {
-        uid,
-        displayName: safeName,
-        safetyFingerprint,
-        updatedAt: serverTimestamp(),
-      });
-    } else if (safePhone !== prevPhone) {
-      try {
-        const existingNewPhone = await getDoc(newPhoneRef);
-        if (existingNewPhone.exists() && (existingNewPhone.data() as { uid?: string }).uid === uid) {
-          batch.delete(newPhoneRef);
-        }
-      } catch {
-        // Ignore
-      }
-    }
-  }
-
-  if (hasUsernameArg && prevUsername && prevUsername !== normalizedUsername) {
-    const oldUnameRef = doc(db, 'usernameLookups', prevUsername);
-    try {
-      const oldUnameSnap = await getDoc(oldUnameRef);
-      if (oldUnameSnap.exists() && (oldUnameSnap.data() as { uid?: string }).uid === uid) {
-        batch.delete(oldUnameRef);
-      }
-    } catch {
-      // Ignore if absent or inaccessible
-    }
-  }
-  if (hasUsernameArg && normalizedUsername) {
-    batch.set(doc(db, 'usernameLookups', normalizedUsername), {
-      uid,
-      username: normalizedUsername,
-      displayName: safeName,
-      safetyFingerprint,
-      searchable: allowUsernameSearch,
-      updatedAt: serverTimestamp(),
-    });
-  }
-
+  // Update private profile document first with exact error attribution
   try {
-    await batch.commit();
+    await updateDoc(userRef, userUpdate);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
   }
+
+  // Update or create public directory document cleanly without masking path on failure
+  if (dirExists) {
+    try {
+      await updateDoc(dirRef, dirUpdate);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `userDirectory/${uid}`);
+    }
+  } else {
+    const keyRecord = await getOrCreateIdentityKeyPair(uid);
+    const createdMs =
+      typeof serverProfile?.profileCreatedAtMs === 'number'
+        ? serverProfile.profileCreatedAtMs
+        : typeof serverProfile?.createdAt?.toMillis === 'function'
+          ? serverProfile.createdAt.toMillis()
+          : Date.now();
+    const createDirPayload: Record<string, unknown> = {
+      uid,
+      displayName: safeName,
+      usernameChangeCount: nextUsernameChangeCount,
+      profileCreatedAtMs: Math.max(1, createdMs),
+      bio: safeBio ?? serverProfile?.bio ?? '',
+      socialLinks: safeSocialLinks ?? serverProfile?.socialLinks ?? [],
+      statusMessage: safeStatus,
+      publicKeyJwk: keyRecord.publicKeyJwk,
+      safetyFingerprint: safetyFingerprint || keyRecord.safetyFingerprint,
+      presence: updates.presence,
+      onlineVisibility: updates.onlineVisibility,
+      onlineVisibleUids: safeVisibleUids,
+      profileVisibility: updates.profileVisibility ?? serverProfile?.profileVisibility ?? 'public',
+      profileVisibleUids: safeProfileVisibleUids ?? serverProfile?.profileVisibleUids ?? [],
+      allowSearchByUsername: allowUsernameSearch,
+      allowSearchByEmail: allowEmailSearch,
+      allowSearchByPhone: allowPhoneSearch,
+      messagePermission: updates.messagePermission ?? serverProfile?.messagePermission ?? 'everyone',
+      callPermission: updates.callPermission ?? serverProfile?.callPermission ?? 'everyone',
+      groupInvitePermission:
+        updates.groupInvitePermission ?? serverProfile?.groupInvitePermission ?? 'everyone',
+      statusVisibility: updates.statusVisibility ?? serverProfile?.statusVisibility ?? 'everyone',
+      statusVisibleUids: safeStatusVisibleUids ?? serverProfile?.statusVisibleUids ?? [],
+      showSafetyNumberPublicly:
+        updates.showSafetyNumberPublicly ?? serverProfile?.showSafetyNumberPublicly ?? true,
+      updatedAt: serverTimestamp(),
+    };
+    const effectivePhoto = serverProfile?.photoURL;
+    if (effectivePhoto && effectivePhoto.length <= 512) {
+      createDirPayload.photoURL = effectivePhoto;
+    }
+    const effectiveUsername = normalizedUsername || serverProfile?.username;
+    if (effectiveUsername && isValidUsernameFormat(effectiveUsername)) {
+      createDirPayload.username = effectiveUsername;
+    }
+    const effectiveAvatar =
+      updates.avatarDataUrl !== undefined ? updates.avatarDataUrl : serverProfile?.avatarDataUrl;
+    if (effectiveAvatar) createDirPayload.avatarDataUrl = effectiveAvatar;
+    const effectiveCover =
+      updates.coverDataUrl !== undefined ? updates.coverDataUrl : serverProfile?.coverDataUrl;
+    if (effectiveCover) createDirPayload.coverDataUrl = effectiveCover;
+
+    try {
+      await setDoc(dirRef, createDirPayload);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `userDirectory/${uid}`);
+    }
+  }
+
+  // Sync discovery lookup indices independently so lookup collisions or transient index checks
+  // never block or misattribute profile saves.
+  const lookupTasks: Promise<unknown>[] = [];
+
+  if (email) {
+    lookupTasks.push(
+      (async () => {
+        const hash = await hashEmailForLookup(email);
+        const emailLookupRef = doc(db, 'emailLookups', hash);
+        const existingEmailSnap = await getDoc(emailLookupRef);
+        if (allowEmailSearch) {
+          if (!existingEmailSnap.exists() || (existingEmailSnap.data() as { uid?: string }).uid === uid) {
+            await setDoc(emailLookupRef, {
+              uid,
+              displayName: safeName,
+              safetyFingerprint,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } else if (
+          existingEmailSnap.exists() &&
+          (existingEmailSnap.data() as { uid?: string }).uid === uid
+        ) {
+          await deleteDoc(emailLookupRef);
+        }
+      })().catch(() => undefined)
+    );
+  }
+
+  if (prevPhone && (prevPhone !== safePhone || !allowPhoneSearch)) {
+    lookupTasks.push(
+      (async () => {
+        const oldPhoneHash = await hashPhoneForLookup(prevPhone);
+        const oldPhoneRef = doc(db, 'phoneLookups', oldPhoneHash);
+        const existingOldPhone = await getDoc(oldPhoneRef);
+        if (existingOldPhone.exists() && (existingOldPhone.data() as { uid?: string }).uid === uid) {
+          await deleteDoc(oldPhoneRef);
+        }
+      })().catch(() => undefined)
+    );
+  }
+
+  if (safePhone) {
+    lookupTasks.push(
+      (async () => {
+        const newPhoneHash = await hashPhoneForLookup(safePhone);
+        const newPhoneRef = doc(db, 'phoneLookups', newPhoneHash);
+        const existingNewPhone = await getDoc(newPhoneRef);
+        if (allowPhoneSearch) {
+          if (!existingNewPhone.exists() || (existingNewPhone.data() as { uid?: string }).uid === uid) {
+            await setDoc(newPhoneRef, {
+              uid,
+              displayName: safeName,
+              safetyFingerprint,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } else if (
+          safePhone !== prevPhone &&
+          existingNewPhone.exists() &&
+          (existingNewPhone.data() as { uid?: string }).uid === uid
+        ) {
+          await deleteDoc(newPhoneRef);
+        }
+      })().catch(() => undefined)
+    );
+  }
+
+  if (hasUsernameArg && prevUsername && prevUsername !== normalizedUsername) {
+    lookupTasks.push(
+      (async () => {
+        const oldUnameRef = doc(db, 'usernameLookups', prevUsername);
+        const oldUnameSnap = await getDoc(oldUnameRef);
+        if (oldUnameSnap.exists() && (oldUnameSnap.data() as { uid?: string }).uid === uid) {
+          await deleteDoc(oldUnameRef);
+        }
+      })().catch(() => undefined)
+    );
+  }
+
+  if (hasUsernameArg && normalizedUsername) {
+    lookupTasks.push(
+      (async () => {
+        const unameRef = doc(db, 'usernameLookups', normalizedUsername);
+        const unameSnap = await getDoc(unameRef);
+        if (!unameSnap.exists() || (unameSnap.data() as { uid?: string }).uid === uid) {
+          await setDoc(unameRef, {
+            uid,
+            username: normalizedUsername,
+            displayName: safeName,
+            safetyFingerprint,
+            searchable: allowUsernameSearch,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      })().catch(() => undefined)
+    );
+  }
+
+  await Promise.all(lookupTasks);
 
   return {
     normalizedUsername: normalizedUsername || undefined,
@@ -2257,10 +2533,13 @@ export async function toggleArchiveChat(
   chatId: string,
   currentArchivedIds: string[]
 ): Promise<string[]> {
-  const exists = currentArchivedIds.includes(chatId);
+  const cleanCurrent = currentArchivedIds.filter(
+    (id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128
+  );
+  const exists = cleanCurrent.includes(chatId);
   const nextIds = exists
-    ? currentArchivedIds.filter((id) => id !== chatId)
-    : [...currentArchivedIds, chatId].slice(0, 200);
+    ? cleanCurrent.filter((id) => id !== chatId)
+    : [...cleanCurrent, chatId].filter(Boolean).slice(0, 200);
   try {
     await updateDoc(doc(db, 'users', uid), {
       archivedChatIds: nextIds,

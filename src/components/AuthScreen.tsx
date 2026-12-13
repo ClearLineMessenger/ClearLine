@@ -52,47 +52,47 @@ const SHOWCASE_CONTENT: Record<
   }
 > = {
   encryption: {
-    eyebrow: 'ECDH P-256 · AES-256-GCM',
-    title: 'Zero-knowledge messaging across web & mobile',
+    eyebrow: 'Private by Default',
+    title: 'Messages & calls that stay strictly between you',
     description:
-      'Room keys are wrapped locally per participant and never leave your devices in plaintext. Forwarded threads and attachments are re-encrypted per destination chat.',
+      'Every text, voice note, photo, and file is locked on your device before it leaves. Not even ClearLine can read your private chats.',
     bullets: [
-      'SHA-256 safety numbers to verify peer identity',
-      'IndexedDB offline outbox auto-syncs on reconnect',
-      'WebRTC voice & video calls with live typing indicators',
+      'Compare a simple safety code with friends for extra peace of mind',
+      'Send messages even without signal — they deliver automatically once back online',
+      'Crystal-clear voice & video calls with live typing indicators',
     ],
   },
   lists: {
-    eyebrow: 'Structured Contact Lists',
-    title: 'Organize Family, Friends, Business & Communities',
+    eyebrow: 'Simple People Lists',
+    title: 'Keep Family, Friends, Work & Communities organized',
     description:
-      'Group saved ClearLine members and phone contacts into clear categories or custom lists tailored to your work, family, and neighborhood.',
+      'Sort saved people and phone contacts into clear folders so you always find the right person or group fast.',
     bullets: [
-      'Built-in Family, Friends, Business, Relatives & Neighborhood',
-      'Filter conversations, feeds, and audience lists in one tap',
-      'Launch encrypted group rooms from any list effortlessly',
+      'Ready-made lists for Family, Friends, Business, Relatives & Neighborhood',
+      'Filter your chats and feed posts by group in one tap',
+      'Start a private group chat from any list in seconds',
     ],
   },
   phone: {
-    eyebrow: 'Private Phone Discovery',
-    title: 'Sync mobile numbers safely without exposing data',
+    eyebrow: 'Safe Contact Sync',
+    title: 'Find friends from your phone without exposing your address book',
     description:
-      'Import contacts from your phone address book or .vcf / .csv backup. ClearLine hashes numbers with SHA-256 locally so peers match privately.',
+      'Import contacts from your phone or a backup file. ClearLine scrambles numbers privately on your device so only mutual contacts match.',
     bullets: [
-      'Device Contact Picker API + .vcf / .csv contact upload',
-      'Automatic ClearLine matching across synced numbers',
-      'Encrypted contact list sync tied to your account',
+      'Works directly with your phone contacts or .vcf / .csv backups',
+      'Finds people you already know on ClearLine automatically',
+      'Your contact list stays private and tied only to your account',
     ],
   },
   privacy: {
-    eyebrow: 'Granular Presence & Profile',
-    title: 'Control who sees your profile, cover, and online status',
+    eyebrow: 'Your Profile, Your Rules',
+    title: 'Choose who sees your photo, cover, and online status',
     description:
-      'Switch your live online indicator On for everyone, Hide it completely, or share visibility exclusively with selected trusted contacts.',
+      'Show when you are online to everyone, hide it completely, or share it only with specific people you trust.',
     bullets: [
-      '1-tap Public, Contacts Only, or Private privacy presets',
-      'Custom profile photo & wall cover—skip or edit anytime',
-      'Device biometric lock (Touch ID, Face ID, Windows Hello)',
+      'One-tap Public, Contacts Only, or Private presets',
+      'Pick a free profile icon, cover banner, photo, or skip and edit anytime',
+      'Optional screen lock with Fingerprint, Face ID, or Windows Hello',
     ],
   },
 };
@@ -101,34 +101,34 @@ const CAPABILITIES_GRID = [
   {
     num: '01',
     icon: KeyRound,
-    title: 'Zero-Knowledge Keys & 6-Digit Transfer',
+    title: '1-Tap Sign-In & Easy Device Transfer',
     summary:
-      'ECDH P-256 identity keys generate locally in Web Crypto. Back up encrypted keys with PBKDF2 passphrases or move between devices with a 6-digit PIN.',
-    spec: 'ECDH P-256 · AES-256-GCM · PBKDF2-SHA256',
+      'Start immediately with your Google account — no extra password needed. Save an optional backup phrase or move to a new phone in seconds using a 6-digit code.',
+    spec: 'No Passwords · 6-Digit Phone Transfer · Backup Phrase',
   },
   {
     num: '02',
     icon: Languages,
-    title: 'Borderless Live Translation & Voice Notes',
+    title: 'Chat Naturally in 125+ Languages',
     summary:
-      'Read incoming chats in 125+ languages automatically, compose replies in your peer’s language with optional bilingual view, and transcribe voice messages.',
-    spec: '125+ Locales · Auto & On-Demand · Audio STT',
+      'Read messages in your own language automatically, translate your replies before sending, and read voice notes as clear text whenever you cannot listen out loud.',
+    spec: '125+ Languages · Instant Translation · Voice-to-Text',
   },
   {
     num: '03',
     icon: Video,
-    title: 'HD Voice & Video Calls with Video FX',
+    title: 'Clear HD Voice & Video Calls',
     summary:
-      'Encrypted peer calls with background blur, low-light boost, noise suppression, hold/resume, ICE auto-reconnect, and an instant AI mic & video check.',
-    spec: 'DTLS-SRTP · STUN/TURN · Audio DSP',
+      'Tap once to voice or video call any friend or group. Includes background blur, low-light brightness boost, background noise removal, and a quick mic & camera test.',
+    spec: 'HD Voice & Video · Noise Removal · Background Blur',
   },
   {
     num: '04',
     icon: WifiOff,
-    title: 'Offline Sync, Global Feed & Live Maps',
+    title: 'Works Offline, Global Feed & Live Locations',
     summary:
-      'Messages encrypted offline queue into IndexedDB and send automatically on reconnect. Share time-boxed live GPS, Status stories, Pages, and Groups.',
-    spec: 'IndexedDB Outbox · PWA · SHA-256 Discovery',
+      'Write messages anywhere—even on a flight or weak signal—and they send automatically when connected. Share 24-hour Status updates, Global Feed posts, and live map pins.',
+    spec: 'Offline Outbox · Global Feed · Optional Live Location',
   },
 ];
 
@@ -151,9 +151,9 @@ const TRANSLATION_SAMPLES: TranslationSample[] = [
     sourceLabel: 'Spanish (es-ES)',
     sourceText: '¿Confirmamos la reunión de diseño a las 16:00? Te envié el archivo cifrado.',
     targetLabel: 'English (en-US)',
-    translatedText: 'Shall we confirm the design meeting at 16:00? I sent you the encrypted file.',
-    replyOriginal: 'Confirmed — I just unlocked the room key and reviewed it.',
-    replyTranslated: 'Confirmado: acabo de desbloquear la clave de la sala y revisarlo.',
+    translatedText: 'Shall we confirm the design meeting at 16:00? I sent you the private file.',
+    replyOriginal: 'Confirmed — I just reviewed the file and everything looks great.',
+    replyTranslated: 'Confirmado: acabo de revisar el archivo y todo se ve muy bien.',
     timestamp: '10:24 AM',
   },
   {
@@ -162,7 +162,7 @@ const TRANSLATION_SAMPLES: TranslationSample[] = [
     sourceLabel: 'Japanese (ja-JP)',
     sourceText: '駅に着きました。ライブ位置情報を15分間だけ共有しますね。',
     targetLabel: 'English (en-US)',
-    translatedText: 'I arrived at the station. Sharing live location for 15 minutes now.',
+    translatedText: 'I arrived at the station. Sharing my live location for 15 minutes now.',
     replyOriginal: 'On my way now — see you near the north exit in 5 minutes.',
     replyTranslated: '今向かっています。5分後に北口付近で会いましょう。',
     timestamp: '07:42 PM',
@@ -173,7 +173,7 @@ const TRANSLATION_SAMPLES: TranslationSample[] = [
     sourceLabel: 'Arabic (ar-EG)',
     sourceText: 'هل يمكنك سماع الرسالة الصوتية بوضوح؟ تم تشغيل عزل الضوضاء بنجاح.',
     targetLabel: 'English (en-US)',
-    translatedText: 'Can you hear the voice note clearly? Noise suppression is working well.',
+    translatedText: 'Can you hear the voice note clearly? Background noise removal is working well.',
     replyOriginal: 'Crystal clear! Switching to HD video call in a moment.',
     replyTranslated: 'واضح تماماً! سأنتقل إلى مكالمة الفيديو عالية الدقة بعد لحظات.',
     timestamp: '02:15 PM',
@@ -184,42 +184,42 @@ const TRANSLATION_SAMPLES: TranslationSample[] = [
     sourceLabel: 'Hindi (hi-IN)',
     sourceText: 'ऑफ़लाइन संदेश सुरक्षित रूप से कतार में थे और नेटवर्क आते ही भेज दिए गए।',
     targetLabel: 'English (en-US)',
-    translatedText: 'Offline messages were queued safely and delivered as soon as signal returned.',
-    replyOriginal: 'Received cleanly with matching safety numbers.',
-    replyTranslated: 'सही सुरक्षा संख्याओं के साथ सुरक्षित प्राप्त हो गया।',
+    translatedText: 'Offline messages waited safely and sent automatically as soon as signal returned.',
+    replyOriginal: 'Received cleanly — glad we are connected!',
+    replyTranslated: 'संदेश साफ-साफ मिल गया — जुड़कर अच्छा लगा!',
     timestamp: '06:08 PM',
   },
 ];
 
 const SECURITY_COLUMNS = [
   {
-    title: 'Encrypted on Your Device',
+    title: 'Private on Your Device',
     description:
-      'Cryptographic keys stay under your device control using Web Crypto and optional platform passkeys.',
+      'Your secret keys are created right on your phone or computer so private chats stay private.',
     points: [
-      'ECDH P-256 keypair stays local in browser storage or Passkey lock',
-      'AES-256-GCM encrypts every text, attachment chunk, and voice note',
-      'Biometric lock & tab-switch privacy shield protect open screens',
+      'Messages, photos, and voice notes are locked before leaving your device',
+      'Passkey & device lock protection keeps open browsers private',
+      'Automatic screen blur option when you switch tabs',
     ],
   },
   {
-    title: 'Verifiable & Portable',
+    title: 'Easy Backup & New Phone Setup',
     description:
-      'Verify peers directly and move across phones or laptops without weakening zero-knowledge custody.',
+      'Never lose your chats when you upgrade your phone or open ClearLine on a laptop.',
     points: [
-      'Compare 30-digit SHA-256 safety numbers with any contact',
-      'PBKDF2-SHA256 cloud key backup protected by your passphrase',
-      'One-time 6-digit PIN Device Transfer moves keys between phones',
+      'Check a simple safety code with any friend to confirm their identity',
+      'Optional cloud key backup protected by your own personal passphrase',
+      'Move your account to a second device fast with a one-time 6-digit code',
     ],
   },
   {
-    title: 'Private Discovery & Control',
+    title: 'You Control Everything',
     description:
-      'Connect with friends and colleagues without broadcasting personal details or losing visibility control.',
+      'Connect comfortably without sharing more than you want.',
     points: [
-      'Phone numbers are SHA-256 hashed locally before matching',
-      'Flexible online presence: Everyone, Nobody, or Selected contacts',
-      'Zero ad profiles, zero behavioral tracking, full wipe on sign-out',
+      'Phone numbers are scrambled locally so strangers cannot look you up randomly',
+      'Show your online status to Everyone, Nobody, or Selected contacts only',
+      'Zero ads, zero tracking profiles, and instant sign-out cleanup',
     ],
   },
 ];
@@ -227,19 +227,19 @@ const SECURITY_COLUMNS = [
 const FAQ_ITEMS = [
   {
     q: 'How fast is registration and setting up my profile?',
-    a: 'Tap Create Account with Google once to create your encrypted workspace in seconds. Right after signing in, you can upload your profile photo, pick or upload a wall cover, and add your bio—or click Skip for now and update everything later from your Profile.',
+    a: 'Tap Sign In or Create Account with Google once and your messenger opens right away. Right after joining, you can pick a free avatar, choose a wall cover, upload your own photo or video cover, and write a short About bio—or tap Skip and set it up anytime later.',
   },
   {
-    q: 'How do I restore encrypted messages when switching to a new phone or laptop?',
-    a: 'Inside ClearLine Settings, enable Cloud Key Backup with a personal passphrase or generate a 6-digit Device Transfer Code. Sign into your Google account on the new device and enter your code or passphrase to unlock chat history.',
+    q: 'How do I keep my messages when switching to a new phone or computer?',
+    a: 'Open Settings inside ClearLine and save a personal Backup Passphrase, or tap Generate 6-Digit Transfer Code on your current device. When you sign in on your new phone or laptop, enter that code or passphrase to unlock everything.',
   },
   {
-    q: 'Does syncing phone contacts expose my numbers publicly?',
-    a: 'No. ClearLine normalizes numbers into E.164 format and computes SHA-256 hashes locally on your device before matching against opted-in ClearLine accounts. Other users only match if they already possess your number and you allow phone search.',
+    q: 'Is syncing my phone contacts safe?',
+    a: 'Yes. ClearLine converts numbers privately on your device before checking for friends already using ClearLine. Nothing is shared publicly, and you always control who can see your profile and online status.',
   },
   {
-    q: 'Can I install ClearLine like a native mobile or desktop app?',
-    a: 'Yes. ClearLine is a full Progressive Web App (PWA). Tap Install App in the top header on Android, Chrome, or Edge — or use Share > Add to Home Screen in iOS Safari — for standalone launch, offline queuing, and badges.',
+    q: 'Can I install ClearLine like a normal app on iPhone, Android, or Desktop?',
+    a: 'Yes! Tap Install App at the top on Android, Chrome, or Edge — or tap Share > Add to Home Screen in iPhone Safari — to get full-screen launch, app icon, and offline message queuing.',
   },
 ];
 
@@ -344,21 +344,21 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             onClick={() => scrollToSection('capabilities')}
             className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Capabilities
+            Features
           </button>
           <button
             type="button"
             onClick={() => scrollToSection('translate-preview')}
             className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Live Translate
+            Translate
           </button>
           <button
             type="button"
             onClick={() => scrollToSection('security')}
             className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Security
+            Privacy
           </button>
           <button
             type="button"
@@ -398,23 +398,51 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
       <main className="flex-1">
         {/* Hero & Effortless Account Entry */}
-        <section className="mx-auto w-full max-w-6xl px-4 sm:px-8 lg:px-12 py-7 sm:py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+        <section className="mx-auto w-full max-w-6xl px-4 sm:px-8 lg:px-12 py-6 sm:py-9 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
           {/* Left Column: Clear Headline + 1-Tap Sign In / Register Card */}
-          <div className="lg:col-span-6 space-y-6">
-            <div className="space-y-3">
+          <div className="lg:col-span-6 space-y-5">
+            <div className="space-y-2.5">
               <p className="text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-                {t('appTagline')} · Encrypted Chat, Calls &amp; Social Feed
+                {t('appTagline')} · Simple Chat, Calls &amp; Global Feed
               </p>
               <h1
-                className="text-3xl sm:text-4xl lg:text-[2.65rem] font-bold tracking-tight text-slate-900 dark:text-white leading-[1.12]"
+                className="text-3xl sm:text-4xl lg:text-[2.6rem] font-bold tracking-tight text-slate-900 dark:text-white leading-[1.12]"
                 style={{ textWrap: 'balance' }}
               >
-                Private conversations, clear calls, and effortless setup.
+                Easy, private messaging &amp; calls for everyone.
               </h1>
               <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-                Connect across any phone, tablet, or desktop browser in one tap. Customize your
-                profile photo and cover right after joining—or skip and fill them in later.
+                Join in one tap on any phone, tablet, or computer. Pick a profile photo and cover
+                right away—or skip and add them later.
               </p>
+            </div>
+
+            {/* Easy 1-2-3 Starter Bar */}
+            <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white/90 dark:bg-[#111720]/90 p-3 shadow-xs">
+              <div className="space-y-0.5">
+                <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                  1 · Sign In
+                </span>
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-snug">
+                  1 tap with Google
+                </p>
+              </div>
+              <div className="space-y-0.5 border-l border-slate-200 dark:border-slate-800 pl-2.5">
+                <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                  2 · Personalize
+                </span>
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-snug">
+                  Photo &amp; cover or skip
+                </p>
+              </div>
+              <div className="space-y-0.5 border-l border-slate-200 dark:border-slate-800 pl-2.5">
+                <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                  3 · Connect
+                </span>
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-snug">
+                  Chat, call &amp; translate
+                </p>
+              </div>
             </div>
 
             {/* Auth Card */}
@@ -465,8 +493,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       className="space-y-4"
                     >
                       <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                        Sign in with one tap using your Google account to unlock your encrypted
-                        identity key and restore your conversations across devices.
+                        Sign in with one tap using Google to open your chats, contacts, and saved
+                        feed right away.
                       </p>
 
                       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F14] p-3.5 flex items-start gap-3">
@@ -474,12 +502,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         <div className="space-y-0.5 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
                           <p className="font-semibold text-slate-900 dark:text-white">
                             {passkeySupported
-                              ? 'Biometric Passkey Ready (Touch ID / Face ID / Fingerprint)'
-                              : 'Local Web Crypto Key Custody Active'}
+                              ? 'Ready for Touch ID, Face ID & Screen Lock'
+                              : 'Protected Automatically on Your Device'}
                           </p>
                           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            New to ClearLine? Switching to Create Account or signing in directly
-                            sets up your workspace automatically.
+                            First time here? Both Sign In and Create Account set up your ClearLine
+                            profile automatically.
                           </p>
                         </div>
                       </div>
@@ -636,7 +664,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300">
               <div className="flex items-center gap-2">
                 <Lock className="h-4 w-4 text-emerald-500 shrink-0" />
-                <span>ECDH + AES-GCM</span>
+                <span>Private Chats</span>
               </div>
               <div className="flex items-center gap-2">
                 <PhoneCall className="h-4 w-4 text-emerald-500 shrink-0" />
@@ -644,11 +672,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </div>
               <div className="flex items-center gap-2">
                 <WifiOff className="h-4 w-4 text-emerald-500 shrink-0" />
-                <span>Offline Sync</span>
+                <span>Works Offline</span>
               </div>
               <div className="flex items-center gap-2">
                 <Smartphone className="h-4 w-4 text-emerald-500 shrink-0" />
-                <span>All Browsers</span>
+                <span>Any Device</span>
               </div>
             </div>
           </div>
@@ -659,7 +687,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               {heroLoaded ? (
                 <img
                   src="/src/assets/images/clearline_welcome_visual_1795954727656.jpg"
-                  alt="Geometric encrypted communication prism lines"
+                  alt="ClearLine private communication illustration"
                   referrerPolicy="no-referrer"
                   onError={() => setHeroLoaded(false)}
                   className="h-full w-full object-cover"
@@ -667,15 +695,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               ) : (
                 <div className="h-full w-full flex flex-col items-center justify-center p-8 bg-gradient-to-br from-[#0F172A] to-[#0B0F14] text-slate-200">
                   <Lock className="h-10 w-10 text-emerald-400 mb-3" />
-                  <p className="text-sm font-semibold">ClearLine End-to-End Encrypted Workspace</p>
+                  <p className="text-sm font-semibold">ClearLine Private Messenger</p>
                 </div>
               )}
               <div className="absolute inset-x-0 bottom-0 p-5 bg-gradient-to-t from-black/90 via-black/55 to-transparent">
-                <p className="text-xs font-mono font-medium text-emerald-300">
-                  ECDH P-256 · AES-256-GCM · WebRTC · PWA
+                <p className="text-xs font-semibold text-emerald-300">
+                  Private Chats · HD Calls · 125+ Languages · Install as App
                 </p>
                 <p className="mt-1 text-sm sm:text-base font-semibold text-white">
-                  Chrome, Safari, Firefox, Edge, Android, and iOS Home Screen ready.
+                  Works smoothly on Chrome, Safari, Firefox, Edge, Android, and iPhone.
                 </p>
               </div>
             </div>
@@ -684,17 +712,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#0B0F14]">
                 {(
                   [
-                    ['encryption', 'Encryption', ShieldCheck],
+                    ['encryption', 'Privacy', ShieldCheck],
                     ['lists', 'Lists', Users],
-                    ['phone', 'Phone Sync', BookUser],
-                    ['privacy', 'Privacy', EyeOff],
+                    ['phone', 'Contacts', BookUser],
+                    ['privacy', 'Profile', EyeOff],
                   ] as [ShowcaseTab, string, React.ComponentType<{ className?: string }>][]
                 ).map(([key, label, Icon]) => (
                   <button
                     key={key}
                     type="button"
                     onClick={() => setShowcaseTab(key)}
-                    className={`min-h-[40px] px-2 inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`min-h-[42px] px-2 inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       showcaseTab === key
                         ? 'bg-white dark:bg-[#1B2432] text-slate-900 dark:text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -715,7 +743,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   transition={{ duration: 0.16 }}
                   className="space-y-2.5"
                 >
-                  <p className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                     {activeShowcase.eyebrow}
                   </p>
                   <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
@@ -727,7 +755,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <ul className="pt-1 space-y-2 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
                     {activeShowcase.bullets.map((b) => (
                       <li key={b} className="flex items-start gap-2.5">
-                        <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-500 shrink-0" />
                         <span>{b}</span>
                       </li>
                     ))}
@@ -745,15 +773,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         >
           <div className="mx-auto w-full max-w-6xl px-4 sm:px-8 lg:px-12 py-12 lg:py-16 space-y-8">
             <div className="max-w-2xl space-y-2">
-              <p className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>Built From Cryptography Up</span>
+                <span>Made Simple From Start to Finish</span>
               </p>
               <h2
                 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white"
                 style={{ textWrap: 'balance' }}
               >
-                Everything required for private daily communication, on any screen.
+                Everything you need for daily chats, calls, and updates — kept effortless.
               </h2>
             </div>
 
@@ -865,8 +893,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     <p className="text-sm font-semibold text-slate-900 dark:text-white">
                       {activeSample.sender}
                     </p>
-                    <p className="text-xs font-mono text-emerald-700 dark:text-emerald-400">
-                      AES-256-GCM Room · {activeSample.sourceLabel} ↔ {activeSample.targetLabel}
+                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      Private Chat · {activeSample.sourceLabel} ↔ {activeSample.targetLabel}
                     </p>
                   </div>
                   <Languages className="h-4 w-4 text-emerald-500 shrink-0" />
@@ -902,7 +930,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         </p>
                       )}
                       <p className="text-[11px] font-mono text-emerald-100 text-right tabular-nums">
-                        {activeSample.timestamp} · Encrypted
+                        {activeSample.timestamp} · Private
                       </p>
                     </div>
                   </div>
@@ -919,14 +947,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         >
           <div className="mx-auto w-full max-w-6xl px-4 sm:px-8 lg:px-12 py-12 lg:py-16 space-y-8">
             <div className="max-w-2xl space-y-2">
-              <p className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400">
-                Security Architecture
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                Privacy &amp; Safety
               </p>
               <h2
                 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white"
                 style={{ textWrap: 'balance' }}
               >
-                Transparent privacy commitments you can verify.
+                Simple, clear privacy you can rely on every day.
               </h2>
             </div>
 
@@ -947,7 +975,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <ul className="space-y-2 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
                     {col.points.map((pt) => (
                       <li key={pt} className="flex items-start gap-2.5">
-                        <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-500 shrink-0" />
                         <span>{pt}</span>
                       </li>
                     ))}
@@ -1010,7 +1038,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               ClearLine Messenger
             </p>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
-              End-to-end encrypted conversations, live translation, and WebRTC calls across web &amp; mobile.
+              Private chats, live translation in 125+ languages, and HD calls across web &amp; mobile.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">

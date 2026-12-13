@@ -287,13 +287,13 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
               <Sparkles className="h-3.5 w-3.5 shrink-0" />
-              <span>Optional Profile Setup</span>
+              <span>Optional · Takes 30 seconds</span>
             </div>
             <h2
               id="profile-setup-title"
               className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate mt-0.5"
             >
-              Make ClearLine yours
+              Set Up Your Profile
             </h2>
           </div>
 
@@ -321,8 +321,8 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-            Pick a free icon, emoji, illustration, or animated cover — or upload your own photo,
-            animated GIF, or short video loop. Tap <strong>Skip for now</strong> to edit anytime later.
+            Pick a free icon, emoji, picture, or animated cover — or upload your own photo,
+            animated GIF, or short video loop. Tap <strong>Skip for now</strong> to jump right in and finish later.
           </p>
 
           <input
@@ -635,7 +635,7 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
             onClick={onSkip}
             className="min-h-[46px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
-            Skip for now — Complete later
+            Skip for Now — Edit Later
           </button>
           <button
             type="submit"

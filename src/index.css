@@ -34,6 +34,7 @@
   a,
   [role="button"] {
     -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
 
   :where(button, a, input, select, textarea, [tabindex]):focus-visible {

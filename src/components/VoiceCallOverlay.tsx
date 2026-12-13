@@ -206,7 +206,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
               {incomingCall.callerName}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              {incomingCall.chatTitle} · End-to-end encrypted
+              {incomingCall.chatTitle} · Private call
             </p>
           </div>
         </div>
@@ -360,7 +360,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
 
             <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
               <span className="rounded-lg bg-black/60 backdrop-blur-sm px-2.5 py-1 text-[11px] font-medium text-white">
-                {activeCall.direction === 'loopback' ? 'Camera Check' : 'Encrypted Video'}
+                {activeCall.direction === 'loopback' ? 'Camera Check' : 'Video Call'}
                 {videoEffects.backgroundId !== 'none' ? ' · BG' : ''}
                 {videoEffects.filterId !== 'none' ? ' · FX' : ''}
               </span>
@@ -419,8 +419,8 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                   : activeCall.status === 'ringing'
                   ? 'Ringing...'
                   : isVideoCall || hasRemoteVideo
-                  ? 'Encrypted Video Call'
-                  : 'Encrypted Voice Call'}
+                  ? 'Video Call · Private'
+                  : 'Voice Call · Private'}
               </p>
               <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
                 {activeCall.chatTitle}
@@ -435,7 +435,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                   <button
                     type="button"
                     onClick={onReconnect}
-                    title="Restart WebRTC ICE connection"
+                    title="Reconnect this call"
                     className="min-h-[34px] px-2.5 rounded-lg border border-amber-500/40 bg-amber-500/15 text-[11px] font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1 cursor-pointer"
                   >
                     <RefreshCw className="h-3 w-3 animate-spin" />
@@ -471,12 +471,24 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                   <span>Video</span>
                 </button>
               )}
-              <div className="text-right font-mono text-xs text-slate-600 dark:text-slate-300 tabular-nums pl-1">
+              <div
+                title={
+                  callQualityStats?.rttMs !== null && callQualityStats?.rttMs !== undefined
+                    ? `Signal delay: ${callQualityStats.rttMs} ms`
+                    : undefined
+                }
+                className="text-right font-mono text-xs text-slate-600 dark:text-slate-300 tabular-nums pl-1"
+              >
                 <span>{activeCall.status === 'active' ? formatDuration(elapsed) : '00:00'}</span>
-                <span className="block text-[10px] text-slate-400">
-                  {callQualityStats?.rttMs !== null && callQualityStats?.rttMs !== undefined
-                    ? `${callQualityStats.rttMs} ms`
-                    : callQualityStats?.connectionState || 'WebRTC'}
+                <span className="block text-[10px] font-sans text-slate-400">
+                  {activeCall.status === 'ringing'
+                    ? 'Ringing'
+                    : callQualityStats?.connectionState === 'reconnecting'
+                    ? 'Reconnecting'
+                    : callQualityStats?.connectionState === 'disconnected' ||
+                      callQualityStats?.connectionState === 'failed'
+                    ? 'Tap Reconnect'
+                    : 'Connected'}
                 </span>
               </div>
             </div>

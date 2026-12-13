@@ -1083,8 +1083,8 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                 {viewerGps
-                  ? `GPS: ${viewerGps.label} · ${filteredPosts.length} updates`
-                  : `Worldwide Locations, Followers, Friends & Lists · ${filteredPosts.length}`}
+                  ? `Near ${viewerGps.label} · ${filteredPosts.length} updates`
+                  : `Updates, photos & local news · ${filteredPosts.length} posts`}
               </p>
             </div>
           </div>
@@ -1118,7 +1118,7 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
             >
               <LocateFixed className={`h-4 w-4 ${detectingViewerGps ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">
-                {detectingViewerGps ? 'Locating...' : viewerGps ? 'GPS On' : 'My GPS'}
+                {detectingViewerGps ? 'Locating...' : viewerGps ? 'Location On' : 'Near Me'}
               </span>
             </button>
 
@@ -1851,7 +1851,7 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                             : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#171F2B] text-slate-600 dark:text-slate-300'
                         }`}
                       >
-                        {prefs.coarsenGpsPrivacy ? 'GPS: City (~10km)' : 'GPS: Exact'}
+                        {prefs.coarsenGpsPrivacy ? 'City Area (~10km)' : 'Exact Pin'}
                       </button>
 
                       <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
@@ -2051,7 +2051,7 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                     className="min-h-[38px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0 ml-auto"
                   >
                     <Send className="h-3.5 w-3.5" />
-                    <span>{posting ? 'Posting...' : 'Post'}</span>
+                    <span>{posting ? 'Posting...' : 'Post Update'}</span>
                   </button>
                 </div>
               </div>

@@ -1,8 +1,8 @@
 const SAFE_RASTER_DATA_URL_RE =
-  /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=_-]+$/i;
+  /^data:image\/(jpeg|jpg|png|webp|gif)(?:;[a-zA-Z0-9=._-]+)*;base64,[A-Za-z0-9+/=_-]+$/i;
 
 const SAFE_VIDEO_DATA_URL_RE =
-  /^data:video\/(mp4|webm|quicktime|ogg);base64,[A-Za-z0-9+/=_-]+$/i;
+  /^data:video\/(mp4|webm|quicktime|ogg)(?:;[a-zA-Z0-9=._-]+)*;base64,[A-Za-z0-9+/=_-]+$/i;
 
 const SAFE_LOCAL_ASSET_PATH_RE =
   /^\/(?:src\/)?assets\/[A-Za-z0-9_./-]+$/;

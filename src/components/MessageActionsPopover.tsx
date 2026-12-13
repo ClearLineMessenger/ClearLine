@@ -352,6 +352,11 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
       ]
     : [];
 
+  const quickActionIds = new Set(['reply', 'copy', canTranslate ? 'translate' : 'edit', 'forward']);
+  const quickActionItems = actionItems.filter((item) => quickActionIds.has(item.id)).slice(0, 4);
+  const usedQuickIds = new Set(quickActionItems.map((item) => item.id));
+  const secondaryActionItems = actionItems.filter((item) => !usedQuickIds.has(item.id));
+
   return createPortal(
     <AnimatePresence>
       {message && (
@@ -406,7 +411,7 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
             className={
               isMobileSheet
                 ? 'fixed inset-x-3 bottom-3 z-10 max-h-[82dvh] overflow-y-auto space-y-2 pb-[env(safe-area-inset-bottom)]'
-                : 'z-10 w-[284px] max-w-[calc(100vw-24px)] overflow-y-auto space-y-2'
+                : 'z-10 w-[296px] max-w-[calc(100vw-24px)] overflow-y-auto space-y-2'
             }
           >
             {/* Floating Quick Emoji Reaction Bar (WhatsApp style) */}
@@ -429,7 +434,7 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
                           void onToggleReaction(message.id, emoji);
                         }}
                         aria-label={`React with ${emoji}`}
-                        className={`h-9 w-9 flex items-center justify-center rounded-xl text-xl transition-colors cursor-pointer ${
+                        className={`h-10 w-10 flex items-center justify-center rounded-xl text-xl transition-colors cursor-pointer ${
                           already
                             ? 'bg-emerald-500/20 ring-1 ring-emerald-500/60'
                             : 'hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -444,7 +449,7 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
                     onClick={() => setShowMoreEmojis((prev) => !prev)}
                     aria-label={showMoreEmojis ? 'Show fewer reactions' : 'More emoji reactions'}
                     aria-expanded={showMoreEmojis}
-                    className={`h-9 w-9 flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                    className={`h-10 w-10 flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
                       showMoreEmojis
                         ? 'border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                         : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -477,7 +482,7 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
                                   void onToggleReaction(message.id, emoji);
                                 }}
                                 aria-label={`React with ${emoji}`}
-                                className={`h-8 w-8 flex items-center justify-center rounded-lg text-lg cursor-pointer ${
+                                className={`h-9 w-9 flex items-center justify-center rounded-lg text-lg cursor-pointer ${
                                   already
                                     ? 'bg-emerald-500/20 ring-1 ring-emerald-500/60'
                                     : 'hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -517,31 +522,62 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
                     type="button"
                     onClick={onClose}
                     aria-label="Close message options"
-                    className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                    className="h-9 w-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
               )}
 
-              <div className="py-1 divide-y divide-slate-100 dark:divide-slate-800/70">
-                {actionItems.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    disabled={item.disabled}
-                    onClick={item.onClick}
-                    className={`w-full min-h-[44px] px-4 py-2 flex items-center justify-between gap-3 text-left text-sm font-medium transition-colors cursor-pointer disabled:opacity-50 ${
-                      item.danger
-                        ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-500/10'
-                        : 'text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80'
-                    }`}
-                  >
-                    <span className="truncate">{item.label}</span>
-                    <span className="shrink-0 opacity-90">{item.icon}</span>
-                  </button>
-                ))}
-              </div>
+              {/* 1-Tap Quick Actions Row */}
+              {quickActionItems.length > 0 && (
+                <div
+                  style={{
+                    gridTemplateColumns: `repeat(${quickActionItems.length}, minmax(0, 1fr))`,
+                  }}
+                  className="grid gap-1.5 p-2 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-[#141B26]"
+                >
+                  {quickActionItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={item.disabled}
+                      onClick={item.onClick}
+                      className="min-h-[54px] px-1.5 py-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#192230] hover:border-emerald-500/50 flex flex-col items-center justify-center gap-1 text-center cursor-pointer disabled:opacity-50 transition-colors"
+                    >
+                      <span className="shrink-0">{item.icon}</span>
+                      <span className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate max-w-full">
+                        {item.id === 'translate'
+                          ? isTranslatedShowing
+                            ? 'Original'
+                            : 'Translate'
+                          : item.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {secondaryActionItems.length > 0 && (
+                <div className="py-1 divide-y divide-slate-100 dark:divide-slate-800/70">
+                  {secondaryActionItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={item.disabled}
+                      onClick={item.onClick}
+                      className={`w-full min-h-[44px] px-4 py-2 flex items-center justify-between gap-3 text-left text-sm font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+                        item.danger
+                          ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-500/10'
+                          : 'text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                      }`}
+                    >
+                      <span className="truncate">{item.label}</span>
+                      <span className="shrink-0 opacity-90">{item.icon}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </motion.div>
         </div>

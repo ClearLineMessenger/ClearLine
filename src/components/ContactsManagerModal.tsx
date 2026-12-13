@@ -359,8 +359,13 @@ export const ContactsManagerModal: React.FC<ContactsManagerModalProps> = ({
       }
       await updateUserProfileAndDirectory(profile.uid, profile.email, myFingerprint, {
         displayName: profile.displayName,
-        username: profile.username || '',
-        previousUsername: profile.username || '',
+        ...(profile.username
+          ? {
+              username: profile.username,
+              previousUsername: profile.username,
+            }
+          : {}),
+        previousUsernameChangeCount: profile.usernameChangeCount ?? 0,
         statusMessage: profile.statusMessage || 'Available on ClearLine',
         locale: profile.locale || 'en-US',
         presence: currentPresence,

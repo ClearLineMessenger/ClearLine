@@ -1121,8 +1121,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 </div>
               )}
               <div className="absolute inset-x-0 bottom-0 px-4 py-3 bg-gradient-to-t from-black/80 via-black/35 to-transparent">
-                <p className="text-[11px] font-mono text-emerald-300">
-                  AES-256-GCM · ECDH P-256 · WebRTC E2EE
+                <p className="text-xs font-medium text-emerald-300">
+                  Private Chats · HD Calls · 125+ Languages
                 </p>
               </div>
             </div>
@@ -1133,11 +1133,11 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight"
                   style={{ textWrap: 'balance' }}
                 >
-                  {firstName ? `Welcome back, ${firstName}` : 'ClearLine Encrypted Workspace'}
+                  {firstName ? `Welcome back, ${firstName}` : 'Welcome to ClearLine'}
                 </h2>
                 <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Call anyone instantly, open an end-to-end encrypted chat, or catch live updates
-                  from the worldwide Global Feed.
+                  Call a friend in one tap, open a private chat, or see what people are sharing
+                  in the Global Feed.
                 </p>
               </div>
 
@@ -1167,7 +1167,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Sparkles className="h-4 w-4 shrink-0" />
-                    <span>Studio</span>
+                    <span>Photo Studio</span>
                     {draftsCount > 0 && (
                       <span className="ml-0.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-mono font-bold text-white tabular-nums">
                         {draftsCount}
@@ -1189,7 +1189,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     Instant Voice &amp; Video Call
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Start a 1-tap encrypted call or search anyone worldwide
+                    Tap once to call a contact or search anyone by name
                   </p>
                 </div>
                 {onOpenQuickCall && (
@@ -2542,7 +2542,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               ) : (
                 <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 truncate">
                   <Lock className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>End-to-end encrypted</span>
+                  <span>Private chat</span>
                   <span aria-hidden="true">·</span>
                   <span>
                     {peerOnlineStatusLabel ? (
@@ -2550,7 +2550,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         {peerOnlineStatusLabel}
                       </span>
                     ) : chat.type === 'self' ? (
-                      'Synced to your devices'
+                      'Synced across your devices'
                     ) : (
                       `${chat.memberUids.length} participant${chat.memberUids.length === 1 ? '' : 's'}`
                     )}
@@ -2706,8 +2706,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 ? [
                     {
                       id: 'universal-search',
-                      label: 'Universal Search & Explore (⌘K)',
-                      sublabel: 'Find chats, people, pages, groups, posts & places',
+                      label: 'Explore Everything (⌘K)',
+                      sublabel: 'Find chats, people, pages, posts & places',
                       icon: <Sparkles className="h-4 w-4 text-emerald-500" />,
                       onSelect: onOpenUniversalSearch,
                     } as ActionMenuItem,
@@ -2715,8 +2715,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 : []),
               {
                 id: 'search-messages',
-                label: searchOpen ? 'Close Message Search' : 'Search Messages',
-                sublabel: 'Find text or filenames in chat',
+                label: searchOpen ? 'Close Message Search' : 'Find in This Chat',
+                sublabel: 'Search messages or filenames',
                 icon: <Search className="h-4 w-4 text-emerald-500" />,
                 onSelect: () => setSearchOpen((prev) => !prev),
               },
@@ -2724,11 +2724,11 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 ? [
                     {
                       id: 'live-location-tracker',
-                      label: 'Live Mutual Location (1m – 24h)',
+                      label: 'Live Location Sharing',
                       sublabel:
                         activeLiveShares.length > 0
-                          ? `${activeLiveShares.length} active tracker(s) · Open Radar & Map`
-                          : 'Track distance, updates & duration',
+                          ? `${activeLiveShares.length} active · Open live map`
+                          : 'Share real-time location for 1m – 24h',
                       icon: <Navigation className="h-4 w-4 text-emerald-500" />,
                       onSelect: () => setShowLiveLocationModal(true),
                     } as ActionMenuItem,
@@ -2736,24 +2736,24 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 : []),
               {
                 id: 'share-gps-exact',
-                label: 'Send Live GPS Location',
-                sublabel: 'End-to-end encrypted pin',
+                label: 'Send Exact Location Pin',
+                sublabel: 'One-time private map pin',
                 icon: <LocateFixed className="h-4 w-4 text-emerald-500" />,
                 disabled: !roomKeyReady || sending || maintenanceBlocked,
                 onSelect: () => void handleSendGpsLocation(false),
               },
               {
                 id: 'share-gps-city',
-                label: 'Send City-Level Area (~10km)',
-                sublabel: 'Approximate privacy-safe GPS',
+                label: 'Send General Area (~10 km)',
+                sublabel: 'Share nearby city without exact address',
                 icon: <MapPin className="h-4 w-4 text-sky-500" />,
                 disabled: !roomKeyReady || sending || maintenanceBlocked,
                 onSelect: () => void handleSendGpsLocation(true),
               },
               {
                 id: 'search-worldwide-place',
-                label: placeSearchOpen ? 'Close Worldwide Place Search' : 'Search & Send Global Place',
-                sublabel: 'Any country, island, state, village or city',
+                label: placeSearchOpen ? 'Close Place Search' : 'Search & Send Any Place',
+                sublabel: 'Pick any city, town, or country worldwide',
                 icon: <Globe className="h-4 w-4 text-emerald-500" />,
                 disabled: !roomKeyReady || sending || maintenanceBlocked,
                 onSelect: () => setPlaceSearchOpen((prev) => !prev),
@@ -2762,8 +2762,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 ? [
                     {
                       id: 'toggle-smart-replies',
-                      label: 'Smart Reply Suggestions',
-                      sublabel: showSmartReplies ? 'Shown above composer' : 'Hidden',
+                      label: 'Quick Reply Suggestions',
+                      sublabel: showSmartReplies ? 'Shown above text box' : 'Hidden',
                       icon: <Sparkles className="h-4 w-4 text-emerald-500" />,
                       toggleValue: showSmartReplies,
                       onSelect: onToggleSmartReplies,
@@ -2774,8 +2774,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 ? [
                     {
                       id: 'view-profile',
-                      label: 'View Profile Card',
-                      sublabel: 'Wall cover, bio & follow options',
+                      label: 'View Profile',
+                      sublabel: 'Wall cover, bio, links & follow',
                       icon: <UserIcon className="h-4 w-4 text-sky-500" />,
                       onSelect: () => onOpenUserProfile(headerTargetUid),
                     } as ActionMenuItem,
@@ -2785,7 +2785,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 ? [
                     {
                       id: 'archive-chat',
-                      label: isChatArchived ? 'Unarchive Conversation' : 'Archive Conversation',
+                      label: isChatArchived ? 'Unarchive Chat' : 'Archive Chat',
                       sublabel: isChatArchived ? 'Return to main inbox' : 'Move to archived tab',
                       icon: isChatArchived ? (
                         <ArchiveRestore className="h-4 w-4 text-emerald-500" />
@@ -2798,8 +2798,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 : []),
               {
                 id: 'verify-safety',
-                label: 'Verify Safety Numbers',
-                sublabel: 'Compare E2EE key fingerprints',
+                label: 'Verify Safety Code',
+                sublabel: 'Confirm your chat is private',
                 icon: <ShieldCheck className="h-4 w-4 text-emerald-500" />,
                 onSelect: onOpenSafetyModal,
               },
@@ -2807,7 +2807,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 ? [
                     {
                       id: 'disappearing-messages',
-                      label: 'Disappearing Messages',
+                      label: 'Disappearing Timer',
                       sublabel:
                         (chat.disappearingTimerSec || 0) > 0
                           ? `Auto-delete after ${
@@ -2815,7 +2815,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                                 (o) => o.sec === chat.disappearingTimerSec
                               )?.label || formatDisappearingTimerShort(chat.disappearingTimerSec)
                             }`
-                          : 'Off · Messages persist until deleted',
+                          : 'Off · Messages stay until deleted',
                       icon: <Clock className="h-4 w-4 text-amber-500" />,
                       badgeText:
                         (chat.disappearingTimerSec || 0) > 0
@@ -2825,30 +2825,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     } as ActionMenuItem,
                   ]
                 : []),
-              ...(onOpenDemoAiCall
-                ? [
-                    {
-                      id: 'demo-ai-voice-test',
-                      label: 'Demo AI Voice Call Test',
-                      sublabel: 'Test mic, echo, voice note & AI reply',
-                      icon: <Bot className="h-4 w-4 text-emerald-500" />,
-                      onSelect: () => onOpenDemoAiCall('voice'),
-                    } as ActionMenuItem,
-                    {
-                      id: 'demo-ai-video-test',
-                      label: 'Demo AI Video Call Test',
-                      sublabel: 'Test camera frame & WebRTC call',
-                      icon: <Video className="h-4 w-4 text-sky-500" />,
-                      onSelect: () => onOpenDemoAiCall('video'),
-                    } as ActionMenuItem,
-                  ]
-                : []),
               ...(onOpenScheduledMessages
                 ? [
                     {
                       id: 'scheduled-messages',
                       label: 'Scheduled Messages',
-                      sublabel: 'Manage timed E2EE deliveries',
+                      sublabel: 'Manage messages set for later',
                       icon: <CalendarClock className="h-4 w-4 text-emerald-500" />,
                       badgeText:
                         pendingScheduledCount > 0 ? String(pendingScheduledCount) : undefined,
@@ -3271,14 +3253,16 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             bubbleStyle === 'compact' ? 'space-y-2' : 'space-y-3'
           }`}
         >
-          <div className="mx-auto max-w-md rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-[#131922]/85 backdrop-blur-md px-4 py-2.5 text-center text-xs text-slate-700 dark:text-slate-300 shadow-xs">
-            Messages, voice notes, reactions, and shared files in this chat are encrypted with
-            AES-256-GCM before leaving your device.
+          <div className="mx-auto max-w-md rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-[#131922]/85 backdrop-blur-md px-4 py-2.5 text-center text-xs text-slate-700 dark:text-slate-300 shadow-xs space-y-0.5">
+            <p>Messages, voice notes, and files in this chat stay private on your devices.</p>
+            <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+              Tap any message or voice note for reactions, reply, translate &amp; more.
+            </p>
           </div>
 
           {!roomKeyReady && (
             <div className="mx-auto max-w-md rounded-xl border border-amber-500/30 bg-amber-500/15 backdrop-blur-md px-4 py-3 text-center text-xs text-amber-800 dark:text-amber-200">
-              Unwrapping chat encryption key on this device...
+              Unlocking private chat on this device...
             </div>
           )}
 
@@ -4412,9 +4396,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               items={[
                 {
                   id: 'attach-media',
-                  label: 'Attach Photos, Videos or Files',
+                  label: 'Photos, Videos or Files',
                   sublabel: workspaceSettings.allowMediaSharing
-                    ? 'Multi-file albums up to 3.5 MB encrypted'
+                    ? 'Send multiple items (up to 3.5 MB each)'
                     : 'Disabled by workspace policy',
                   icon: <Paperclip className="h-4 w-4 text-emerald-500" />,
                   disabled: !roomKeyReady || sending || !mediaAllowed,
@@ -4424,8 +4408,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   ? [
                       {
                         id: 'media-studio-edit',
-                        label: 'Photo & Video Studio (Auto-Drafts)',
-                        sublabel: 'Filters, crop, trim video & send encrypted',
+                        label: 'Photo & Video Studio',
+                        sublabel: 'Edit, crop, trim & save drafts',
                         icon: <Sparkles className="h-4 w-4 text-sky-500" />,
                         disabled: !roomKeyReady || sending || !mediaAllowed,
                         onSelect: () => onOpenMediaEditor(null),
@@ -4444,16 +4428,16 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 },
                 {
                   id: 'emoji-picker',
-                  label: emojiOpen ? 'Hide Emoji Drawer' : 'Emoji & Reactions Drawer',
-                  sublabel: 'Quickly insert expressive emojis',
+                  label: emojiOpen ? 'Hide Emoji Picker' : 'Emojis & Symbols',
+                  sublabel: 'Insert reactions & icons',
                   icon: <Smile className="h-4 w-4 text-amber-500" />,
                   toggleValue: emojiOpen,
                   onSelect: () => setEmojiOpen((prev) => !prev),
                 },
                 {
                   id: 'format-tools',
-                  label: formatBarOpen ? 'Hide Text Tools & Dictation' : 'Text Formatting & Dictation',
-                  sublabel: 'Bold, italic, code, quote & voice-to-text',
+                  label: formatBarOpen ? 'Hide Text Tools & Voice Typing' : 'Text Style & Voice Typing',
+                  sublabel: 'Bold, italic, quote & speech-to-text',
                   icon: <Type className="h-4 w-4 text-emerald-500" />,
                   toggleValue: formatBarOpen,
                   onSelect: () => setFormatBarOpen((prev) => !prev),
@@ -4462,8 +4446,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   ? [
                       {
                         id: 'live-location-share',
-                        label: 'Share Live Mutual Location (1m–24h)',
-                        sublabel: 'Real-time countdown, distance & updates',
+                        label: 'Share Live Location (1m–24h)',
+                        sublabel: 'Live map & automatic timer',
                         icon: <Navigation className="h-4 w-4 text-emerald-500" />,
                         disabled: !roomKeyReady || sending || maintenanceBlocked,
                         onSelect: () => setShowLiveLocationModal(true),
@@ -4472,16 +4456,16 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   : []),
                 {
                   id: 'gps-exact',
-                  label: 'Share Single GPS Pin',
-                  sublabel: 'One-time encrypted pin + map link',
+                  label: 'Send Exact Location Pin',
+                  sublabel: 'One-time private map pin',
                   icon: <LocateFixed className="h-4 w-4 text-emerald-500" />,
                   disabled: !roomKeyReady || sending || maintenanceBlocked,
                   onSelect: () => void handleSendGpsLocation(false),
                 },
                 {
                   id: 'gps-city',
-                  label: 'Share City-Level Location',
-                  sublabel: 'Approximate (~10 km privacy)',
+                  label: 'Send City Area (~10 km)',
+                  sublabel: 'General neighborhood only',
                   icon: <MapPin className="h-4 w-4 text-sky-500" />,
                   disabled: !roomKeyReady || sending || maintenanceBlocked,
                   onSelect: () => void handleSendGpsLocation(true),
@@ -4490,8 +4474,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   ? [
                       {
                         id: 'schedule-picker',
-                        label: scheduleOpen ? 'Hide Schedule Picker' : 'Schedule Message',
-                        sublabel: 'Deliver later automatically',
+                        label: scheduleOpen ? 'Hide Schedule Picker' : 'Schedule for Later',
+                        sublabel: 'Pick date & time to send automatically',
                         icon: <CalendarClock className="h-4 w-4 text-amber-500" />,
                         disabled: !roomKeyReady || sending || maintenanceBlocked,
                         onSelect: openSchedulePicker,

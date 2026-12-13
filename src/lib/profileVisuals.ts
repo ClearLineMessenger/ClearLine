@@ -649,7 +649,8 @@ export async function processProfileMediaFile(
   file: File,
   target: 'avatar' | 'cover',
 ): Promise<string> {
-  const mime = (file.type || '').toLowerCase();
+  const rawMime = (file.type || '').toLowerCase();
+  const mime = rawMime.split(';')[0].trim();
   const maxDataLen =
     target === 'avatar' ? MAX_PROFILE_AVATAR_DATA_LENGTH : MAX_PROFILE_COVER_DATA_LENGTH;
 
@@ -660,7 +661,7 @@ export async function processProfileMediaFile(
         'Animated GIF is too large (max ~320 KB). Please pick a shorter or smaller GIF.',
       );
     }
-    return dataUrl;
+    return dataUrl.replace(/^data:[^,]+,/i, (prefix) => prefix.toLowerCase());
   }
 
   if (mime.startsWith('video/')) {
@@ -673,7 +674,7 @@ export async function processProfileMediaFile(
         'Animated video clip is too large (max ~320 KB). Please use a short 2–4 second MP4/WebM loop or GIF.',
       );
     }
-    return dataUrl;
+    return dataUrl.replace(/^data:[^,]+,/i, (prefix) => prefix.toLowerCase());
   }
 
   if (mime === 'image/svg+xml') {

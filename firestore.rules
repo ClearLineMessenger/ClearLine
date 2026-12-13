@@ -79,8 +79,9 @@ service cloud.firestore {
       return url is string && (
         url == '' ||
         isSafePresetOrAssetToken(url) ||
-        url.matches('^data:image/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=_-]+$') ||
-        url.matches('^data:video/(mp4|webm|quicktime|ogg);base64,[A-Za-z0-9+/=_-]+$')
+        isSafeHttpUrl(url) ||
+        url.matches('^data:image/(jpeg|jpg|png|webp|gif)(;[a-zA-Z0-9=._-]+)*;base64,[A-Za-z0-9+/=_-]+$') ||
+        url.matches('^data:video/(mp4|webm|quicktime|ogg)(;[a-zA-Z0-9=._-]+)*;base64,[A-Za-z0-9+/=_-]+$')
       );
     }
 
@@ -88,8 +89,9 @@ service cloud.firestore {
       return url is string && (
         url == '' ||
         isSafePresetOrAssetToken(url) ||
-        url.matches('^data:image/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=_-]+$') ||
-        url.matches('^data:video/(mp4|webm|quicktime|ogg);base64,[A-Za-z0-9+/=_-]+$')
+        isSafeHttpUrl(url) ||
+        url.matches('^data:image/(jpeg|jpg|png|webp|gif)(;[a-zA-Z0-9=._-]+)*;base64,[A-Za-z0-9+/=_-]+$') ||
+        url.matches('^data:video/(mp4|webm|quicktime|ogg)(;[a-zA-Z0-9=._-]+)*;base64,[A-Za-z0-9+/=_-]+$')
       );
     }
 
@@ -129,7 +131,7 @@ service cloud.firestore {
         data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         (!('username' in data) || isValidUsername(data.username)) &&
-        (!('usernameChangeCount' in data) || (data.usernameChangeCount is int && data.usernameChangeCount >= 0 && data.usernameChangeCount <= 10000)) &&
+        (!('usernameChangeCount' in data) || (data.usernameChangeCount is number && data.usernameChangeCount >= 0 && data.usernameChangeCount <= 10000)) &&
         (!('profileCreatedAtMs' in data) || (data.profileCreatedAtMs is number && data.profileCreatedAtMs > 0)) &&
         (!('bio' in data) || (data.bio is string && data.bio.size() <= 50000)) &&
         (!('socialLinks' in data) || isValidSocialLinks(data.socialLinks)) &&
@@ -226,7 +228,7 @@ service cloud.firestore {
         data.uid is string && data.uid == userId && isValidId(data.uid) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         (!('username' in data) || isValidUsername(data.username)) &&
-        (!('usernameChangeCount' in data) || (data.usernameChangeCount is int && data.usernameChangeCount >= 0 && data.usernameChangeCount <= 10000)) &&
+        (!('usernameChangeCount' in data) || (data.usernameChangeCount is number && data.usernameChangeCount >= 0 && data.usernameChangeCount <= 10000)) &&
         (!('profileCreatedAtMs' in data) || (data.profileCreatedAtMs is number && data.profileCreatedAtMs > 0)) &&
         (!('bio' in data) || (data.bio is string && data.bio.size() <= 50000)) &&
         (!('socialLinks' in data) || isValidSocialLinks(data.socialLinks)) &&

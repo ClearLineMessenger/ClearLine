@@ -291,7 +291,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
               <ArrowLeft className="h-5 w-5" />
             </button>
             <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
-              New Encrypted Conversation
+              Start a Chat or Group
             </h2>
           </div>
         </header>
@@ -325,7 +325,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
                 : 'text-slate-600 dark:text-slate-400'
             }`}
           >
-            Encrypted Group
+            New Group
           </button>
         </div>
 
@@ -353,7 +353,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
                   Saved Notes (Message Yourself)
                 </span>
                 <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  Sync private reminders, links &amp; files across your devices
+                  Save notes, links &amp; files privately for yourself
                 </span>
               </span>
             </span>
@@ -426,7 +426,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
         {queryInput.trim().length >= 2 && (liveMatches.length > 0 || liveSearchHint) && (
           <div className="mt-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F14] p-2.5 space-y-1.5">
             <p className="px-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              ClearLine Directory Matches
+              Matching People
             </p>
             {liveMatches.length === 0 ? (
               <p className="px-1 py-1 text-xs text-slate-500 dark:text-slate-400">
@@ -517,7 +517,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
               className="mt-2 min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors cursor-pointer"
             >
               <Users className="h-4 w-4" />
-              {submitting ? 'Creating encrypted group...' : 'Create Encrypted Group'}
+              {submitting ? 'Creating group...' : 'Create Group'}
             </button>
           </div>
         )}
@@ -619,11 +619,10 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
         {/* Shareable Invite Link */}
         <div className="mt-5 pt-4 border-t border-slate-200 dark:border-slate-800">
           <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
-            Share your ClearLine connect link
+            Share your personal chat link
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Send this link to a colleague or open it on another device to start a direct encrypted
-            chat immediately.
+            Share this link with friends so they can message you in one tap.
           </p>
           <div className="mt-2.5 flex items-center gap-2">
             <input

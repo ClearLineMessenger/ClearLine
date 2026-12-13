@@ -9,7 +9,6 @@ import {
   BellOff,
   Bookmark,
   BookUser,
-  Bot,
   CalendarClock,
   ChevronDown,
   ChevronUp,
@@ -336,87 +335,87 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : []),
     {
       id: 'new-chat',
-      label: 'New Encrypted Chat',
-      sublabel: 'Direct E2EE or private room',
+      label: 'New Chat',
+      sublabel: 'Direct message or private room',
       icon: <MessageSquarePlus className="h-4 w-4 text-emerald-500" />,
       onSelect: onOpenNewChat,
     },
     {
       id: 'new-group',
-      label: 'Create Public / Private Group',
-      sublabel: 'Approvals, slow-mode & sliders',
+      label: 'Create Group',
+      sublabel: 'Public or private group chat',
       icon: <Users className="h-4 w-4 text-sky-500" />,
       onSelect: () => onOpenPagesGroups('create', 'group'),
     },
     {
       id: 'new-page',
-      label: 'Create Public / Private Page',
-      sublabel: 'Broadcast feed & subscribers',
+      label: 'Create Page',
+      sublabel: 'Updates channel & followers',
       icon: <FilePlus2 className="h-4 w-4 text-emerald-500" />,
       onSelect: () => onOpenPagesGroups('create', 'page'),
     },
     {
       id: 'new-status',
-      label: 'Post Status Update',
-      sublabel: 'Text, photo, or 30s/60s video',
+      label: 'Post Status',
+      sublabel: 'Share text, photo, or short video',
       icon: <Plus className="h-4 w-4 text-amber-500" />,
       onSelect: onOpenStatusComposer,
     },
     {
       id: 'global-feed',
-      label: 'Global Feed & Location Posts',
-      sublabel: 'Followers, lists, family & nearby',
+      label: 'Global Feed',
+      sublabel: 'Nearby news, friends & public updates',
       icon: <Globe className="h-4 w-4 text-emerald-500" />,
       onSelect: onOpenGlobalFeed,
     },
     {
-      id: 'scheduled-messages',
-      label: 'Scheduled Messages Queue',
-      sublabel: 'Manage & edit future E2EE sends',
-      icon: <CalendarClock className="h-4 w-4 text-sky-500" />,
-      badgeText: pendingScheduledCount > 0 ? String(pendingScheduledCount) : undefined,
-      onSelect: onOpenScheduledMessages,
-    },
-    {
       id: 'pages-groups',
-      label: 'Pages & Community Groups',
+      label: 'Pages & Groups',
       sublabel: 'Browse public & private spaces',
       icon: <Layers className="h-4 w-4 text-emerald-500" />,
       onSelect: () => onOpenPagesGroups('pages'),
     },
     {
       id: 'discover',
-      label: 'Discover People & Suggestions',
-      sublabel: 'Follow profiles & creators',
+      label: 'Discover People',
+      sublabel: 'Find friends, creators & neighbors',
       icon: <Compass className="h-4 w-4 text-sky-500" />,
       onSelect: onOpenDiscover,
     },
     {
       id: 'contacts',
-      label: 'Contacts & Mobile Sync',
-      sublabel: 'Lists, phone match & groups',
+      label: 'Contacts & Phone Sync',
+      sublabel: 'Lists, phone match & invites',
       icon: <BookUser className="h-4 w-4 text-emerald-500" />,
       onSelect: onOpenContacts,
     },
     {
+      id: 'scheduled-messages',
+      label: 'Scheduled Messages',
+      sublabel: 'Manage messages set to send later',
+      icon: <CalendarClock className="h-4 w-4 text-sky-500" />,
+      badgeText: pendingScheduledCount > 0 ? String(pendingScheduledCount) : undefined,
+      onSelect: onOpenScheduledMessages,
+    },
+    {
       id: 'archived-vault',
-      label: 'Archived Vault',
-      sublabel: 'Saved chats & messages',
+      label: 'Saved & Archived Vault',
+      sublabel: 'Archived chats & saved notes',
       icon: <Archive className="h-4 w-4 text-slate-500" />,
       badgeText: totalArchiveCount > 0 ? String(totalArchiveCount) : undefined,
       onSelect: onOpenArchivedVault,
     },
     {
       id: 'safety-keys',
-      label: 'Encryption Keys & Safety',
-      sublabel: 'ECDH P-256 verification',
+      label: 'Privacy & Safety Keys',
+      sublabel: 'Safety code check & backup',
       icon: <ShieldCheck className="h-4 w-4 text-emerald-500" />,
       onSelect: onOpenSafety,
     },
     {
       id: 'toggle-status-strip',
-      label: 'Status Updates Strip',
-      sublabel: showStatusStrip ? 'Visible above chats' : 'Hidden to reduce clutter',
+      label: 'Status Bar',
+      sublabel: showStatusStrip ? 'Shown above your chats' : 'Hidden from chat list',
       icon: showStatusStrip ? (
         <ChevronUp className="h-4 w-4 text-slate-500" />
       ) : (
@@ -430,41 +429,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {
             id: 'admin-panel',
             label: 'Admin Control Center',
-            sublabel: 'Workspace & policy controls',
+            sublabel: 'Workspace & safety controls',
             icon: <Shield className="h-4 w-4 text-emerald-500" />,
             onSelect: onOpenAdmin,
           },
         ]
       : []),
-    ...(onOpenDemoAiCall
-      ? [
-          {
-            id: 'demo-ai-voice-call',
-            label: 'Demo AI Voice Call Test',
-            sublabel: 'Skype-style mic, echo & text check',
-            icon: <Phone className="h-4 w-4 text-emerald-500" />,
-            onSelect: () => onOpenDemoAiCall('voice'),
-          } as ActionMenuItem,
-          {
-            id: 'demo-ai-video-call',
-            label: 'Demo AI Video Call Test',
-            sublabel: 'Test camera, voice note & AI reply',
-            icon: <Video className="h-4 w-4 text-sky-500" />,
-            onSelect: () => onOpenDemoAiCall('video'),
-          } as ActionMenuItem,
-        ]
-      : []),
-    ...(onOpenDiagnostics
+    ...(onOpenDiagnostics && unresolvedIssuesCount > 0
       ? [
           {
             id: 'auto-diagnostics-health',
-            label: 'Auto Error & Health Monitor',
-            sublabel:
-              unresolvedIssuesCount > 0
-                ? `${unresolvedIssuesCount} issue(s) need attention`
-                : 'Automatic error detector & quick fixes',
-            icon: <Activity className="h-4 w-4 text-emerald-500" />,
-            badgeText: unresolvedIssuesCount > 0 ? String(unresolvedIssuesCount) : undefined,
+            label: 'Health & Fix Monitor',
+            sublabel: `${unresolvedIssuesCount} item(s) need attention`,
+            icon: <Activity className="h-4 w-4 text-amber-500" />,
+            badgeText: String(unresolvedIssuesCount),
             onSelect: onOpenDiagnostics,
           } as ActionMenuItem,
         ]
@@ -473,8 +451,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ? [
           {
             id: 'support-safety',
-            label: 'Support, Help & Safety',
-            sublabel: 'Ask questions, feedback, blocks & hidden',
+            label: 'Help & Support',
+            sublabel: 'Questions, call test, blocks & tools',
             icon: <HelpCircle className="h-4 w-4 text-blue-500" />,
             onSelect: onOpenSupport,
           },
@@ -494,7 +472,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'settings',
       label: t('settingsAndTools'),
-      sublabel: 'Text scale, lock timer, backup',
+      sublabel: 'Theme, text size, lock & backup',
       icon: <Settings className="h-4 w-4 text-slate-500" />,
       onSelect: onOpenSettings,
     },
@@ -874,10 +852,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               {filter === 'archived'
-                ? 'Archive any chat from its header or row action to organize your inbox.'
+                ? 'Archive any chat from its options menu to keep your main list tidy.'
                 : filter === 'unread'
-                ? 'New encrypted messages in muted or other threads will appear here.'
-                : 'Try a different title/participant search or start a new encrypted chat.'}
+                ? 'New messages in muted or other chats will show up here.'
+                : 'Try another search word or start a brand new chat.'}
             </p>
             {filter === 'unread' ? (
               <button
@@ -895,7 +873,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className="mt-4 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 transition-colors cursor-pointer"
                 >
                   <MessageSquarePlus className="h-4 w-4" />
-                  Start Encrypted Chat
+                  Start a Chat
                 </button>
               )
             )}
@@ -912,7 +890,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             const isClearedPreview = clearedAtMs > 0 && lastMsgMs <= clearedAtMs;
             const preview = isClearedPreview
               ? 'Chat history cleared'
-              : decryptedPreviews[chat.id] || 'End-to-end encrypted channel';
+              : decryptedPreviews[chat.id] || 'Private chat ready';
             const timeMs = chat.lastMessageAt?.toMillis?.() ?? chat.updatedAt?.toMillis?.();
             const peerUid =
               chat.type === 'direct'
