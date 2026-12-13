@@ -24,12 +24,14 @@ import {
   Lock,
   LogOut,
   Megaphone,
+  Mic,
   Moon,
   Navigation,
   Palette,
   Phone,
   RefreshCw,
   RotateCcw,
+  Search,
   Shield,
   Sliders,
   Sparkles,
@@ -151,6 +153,27 @@ interface SettingsDrawerProps {
   onToggleLockOnTabSwitch?: (enabled: boolean) => void;
   onClearDeviceCache?: () => Promise<void>;
   onSignOutAndWipeDevice?: () => Promise<void>;
+  voicePlaybackSpeed?: 1 | 1.5 | 2;
+  onChangeVoicePlaybackSpeed?: (speed: 1 | 1.5 | 2) => void;
+  voiceAutoPlayNext?: boolean;
+  onToggleVoiceAutoPlayNext?: (enabled: boolean) => void;
+  autoAdvanceStories?: boolean;
+  onToggleAutoAdvanceStories?: (enabled: boolean) => void;
+  defaultCallDataSaver?: boolean;
+  onToggleDefaultCallDataSaver?: (enabled: boolean) => void;
+  onUpdatePrivacyPrefs?: (
+    patch: Partial<
+      Pick<
+        UserPrivateProfile,
+        | 'onlineVisibility'
+        | 'onlineVisibleUids'
+        | 'readReceiptsEnabled'
+        | 'typingIndicatorsEnabled'
+        | 'statusVisibility'
+        | 'callPermission'
+      >
+    >
+  ) => Promise<void>;
 }
 
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
@@ -222,16 +245,28 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onToggleLockOnTabSwitch,
   onClearDeviceCache,
   onSignOutAndWipeDevice,
+  voicePlaybackSpeed = 1,
+  onChangeVoicePlaybackSpeed,
+  voiceAutoPlayNext = true,
+  onToggleVoiceAutoPlayNext,
+  autoAdvanceStories = true,
+  onToggleAutoAdvanceStories,
+  defaultCallDataSaver = false,
+  onToggleDefaultCallDataSaver,
+  onUpdatePrivacyPrefs,
 }) => {
   const { t } = useTranslation(locale);
+  const [settingsQuery, setSettingsQuery] = useState('');
   const [showLanguagePicker, setShowLanguagePicker] = useState(false);
   const [platformBioAvailable, setPlatformBioAvailable] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [confirmWipeArmed, setConfirmWipeArmed] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
+  const [showPrivacySection, setShowPrivacySection] = useState(true);
   const [showCustomizationSection, setShowCustomizationSection] = useState(
     initialSection === 'customization'
   );
@@ -250,6 +285,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
   const wallpaperInputRef = useRef<HTMLInputElement | null>(null);
   const customizationSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const normalizedSettingsQuery = settingsQuery.trim().toLowerCase();
+  const matchesSection = (keywords: string) =>
+    !normalizedSettingsQuery || keywords.toLowerCase().includes(normalizedSettingsQuery);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -575,7 +614,31 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
           <div className="max-w-4xl w-full mx-auto space-y-6">
+          {/* Instant Settings Search */}
+          <div className="relative">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={settingsQuery}
+              onChange={(e) => setSettingsQuery(e.target.value)}
+              placeholder="Search settings (privacy, voice speed, stories, calls, wallpapers, app lock)..."
+              aria-label="Search settings"
+              className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F14] pl-10 pr-9 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+            />
+            {settingsQuery && (
+              <button
+                type="button"
+                onClick={() => setSettingsQuery('')}
+                aria-label="Clear settings search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 min-h-[30px] min-w-[30px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
           {/* Account Banner Card */}
+          {matchesSection('account profile card edit pages groups discover admin') && (
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50 dark:bg-[#0B0F14]">
             <div className="h-20 w-full relative overflow-hidden">
               <ProfileCoverBanner coverDataUrl={profile.coverDataUrl} alt="Profile wall cover" />
@@ -677,8 +740,287 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
             </div>
           </div>
+          )}
+
+          {/* Privacy & Visibility Controls */}
+          {onUpdatePrivacyPrefs &&
+            matchesSection(
+              'privacy last seen online read receipts blue ticks typing recording status visibility call permission nobody contacts'
+            ) && (
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setShowPrivacySection((prev) => !prev)}
+                  aria-expanded={showPrivacySection || Boolean(normalizedSettingsQuery)}
+                  className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Lock className="h-3.5 w-3.5 text-emerald-500" />
+                    <span>Privacy &amp; Visibility</span>
+                  </span>
+                  {showPrivacySection || Boolean(normalizedSettingsQuery) ? (
+                    <ChevronUp className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" />
+                  )}
+                </button>
+
+                {(showPrivacySection || Boolean(normalizedSettingsQuery)) && (
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F14] divide-y divide-slate-200 dark:divide-slate-800">
+                    <div className="p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-slate-900 dark:text-white">
+                            Last Seen &amp; Online
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {profile.onlineVisibility === 'nobody'
+                              ? 'Hidden from everyone'
+                              : profile.onlineVisibility === 'contacts'
+                              ? 'Visible only to your saved contacts'
+                              : profile.onlineVisibility === 'specific'
+                              ? `Visible only to ${(profile.onlineVisibleUids || []).length} selected contact${(profile.onlineVisibleUids || []).length === 1 ? '' : 's'}`
+                              : 'Visible to everyone'}
+                          </p>
+                        </div>
+                        <select
+                          disabled={privacyBusy}
+                          value={profile.onlineVisibility || 'everyone'}
+                          aria-label="Last Seen and Online visibility"
+                          onChange={async (e) => {
+                            setPrivacyBusy(true);
+                            try {
+                              await onUpdatePrivacyPrefs({
+                                onlineVisibility: e.target.value as UserPrivateProfile['onlineVisibility'],
+                              });
+                              setStatusMsg('Updated Last Seen & Online privacy.');
+                            } finally {
+                              setPrivacyBusy(false);
+                            }
+                          }}
+                          className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131922] px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 shrink-0"
+                        >
+                          <option value="everyone">Everyone</option>
+                          <option value="contacts">My Contacts</option>
+                          <option value="specific">Selected Contacts</option>
+                          <option value="nobody">Nobody</option>
+                        </select>
+                      </div>
+
+                      {profile.onlineVisibility === 'specific' && (
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131922] p-2.5 space-y-2">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">
+                              People who can see Online &amp; Last Seen ({(profile.onlineVisibleUids || []).length})
+                            </span>
+                            {savedContacts.length > 0 && (
+                              <button
+                                type="button"
+                                disabled={privacyBusy}
+                                onClick={async () => {
+                                  setPrivacyBusy(true);
+                                  const allIds = savedContacts.map((c) => c.contactUid);
+                                  const currentIds = profile.onlineVisibleUids || [];
+                                  const nextIds = currentIds.length === allIds.length ? [] : allIds;
+                                  try {
+                                    await onUpdatePrivacyPrefs({ onlineVisibleUids: nextIds });
+                                    setStatusMsg('Updated selected online visibility contacts.');
+                                  } finally {
+                                    setPrivacyBusy(false);
+                                  }
+                                }}
+                                className="text-emerald-600 dark:text-emerald-400 font-semibold hover:underline cursor-pointer"
+                              >
+                                {(profile.onlineVisibleUids || []).length === savedContacts.length
+                                  ? 'Clear all'
+                                  : 'Select all'}
+                              </button>
+                            )}
+                          </div>
+                          {savedContacts.length === 0 ? (
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              Save contacts first to choose specific viewers.
+                            </p>
+                          ) : (
+                            <div className="max-h-32 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                              {savedContacts.map((c) => {
+                                const checked = (profile.onlineVisibleUids || []).includes(c.contactUid);
+                                return (
+                                  <label
+                                    key={c.contactUid}
+                                    className="flex items-center justify-between gap-2 py-1.5 text-xs cursor-pointer"
+                                  >
+                                    <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                                      {c.displayName}
+                                    </span>
+                                    <input
+                                      type="checkbox"
+                                      disabled={privacyBusy}
+                                      checked={checked}
+                                      onChange={async () => {
+                                        setPrivacyBusy(true);
+                                        const curr = profile.onlineVisibleUids || [];
+                                        const next = checked
+                                          ? curr.filter((id) => id !== c.contactUid)
+                                          : [...curr, c.contactUid];
+                                        try {
+                                          await onUpdatePrivacyPrefs({ onlineVisibleUids: next });
+                                        } finally {
+                                          setPrivacyBusy(false);
+                                        }
+                                      }}
+                                      className="h-4 w-4 accent-emerald-600 rounded cursor-pointer shrink-0"
+                                    />
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-3.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-slate-900 dark:text-white">
+                          Read Receipts
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Show blue read checkmarks when you open messages
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        disabled={privacyBusy}
+                        aria-checked={profile.readReceiptsEnabled !== false}
+                        onClick={async () => {
+                          setPrivacyBusy(true);
+                          const nextVal = profile.readReceiptsEnabled === false;
+                          try {
+                            await onUpdatePrivacyPrefs({ readReceiptsEnabled: nextVal });
+                            setStatusMsg(`Read receipts ${nextVal ? 'enabled' : 'disabled'}.`);
+                          } finally {
+                            setPrivacyBusy(false);
+                          }
+                        }}
+                        className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                          profile.readReceiptsEnabled !== false
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        {profile.readReceiptsEnabled !== false ? 'On' : 'Off'}
+                      </button>
+                    </div>
+
+                    <div className="p-3.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-slate-900 dark:text-white">
+                          Typing &amp; Recording Indicators
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Share live typing &amp; recording audio status in chats
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        disabled={privacyBusy}
+                        aria-checked={profile.typingIndicatorsEnabled !== false}
+                        onClick={async () => {
+                          setPrivacyBusy(true);
+                          const nextVal = profile.typingIndicatorsEnabled === false;
+                          try {
+                            await onUpdatePrivacyPrefs({ typingIndicatorsEnabled: nextVal });
+                            setStatusMsg(
+                              `Typing & recording indicators ${nextVal ? 'enabled' : 'disabled'}.`
+                            );
+                          } finally {
+                            setPrivacyBusy(false);
+                          }
+                        }}
+                        className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                          profile.typingIndicatorsEnabled !== false
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        {profile.typingIndicatorsEnabled !== false ? 'On' : 'Off'}
+                      </button>
+                    </div>
+
+                    <div className="p-3.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-slate-900 dark:text-white">
+                          Status Privacy
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Default visibility for your status updates
+                        </p>
+                      </div>
+                      <select
+                        disabled={privacyBusy}
+                        value={profile.statusVisibility || 'everyone'}
+                        aria-label="Who can see my status"
+                        onChange={async (e) => {
+                          setPrivacyBusy(true);
+                          try {
+                            await onUpdatePrivacyPrefs({
+                              statusVisibility: e.target.value as UserPrivateProfile['statusVisibility'],
+                            });
+                            setStatusMsg('Updated default status visibility.');
+                          } finally {
+                            setPrivacyBusy(false);
+                          }
+                        }}
+                        className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131922] px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 shrink-0"
+                      >
+                        <option value="everyone">Everyone</option>
+                        <option value="contacts">My Contacts</option>
+                        <option value="specific">Selected Contacts</option>
+                        <option value="nobody">Only Me</option>
+                      </select>
+                    </div>
+
+                    <div className="p-3.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-slate-900 dark:text-white">
+                          Who Can Call Me
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Allow incoming voice &amp; video calls from
+                        </p>
+                      </div>
+                      <select
+                        disabled={privacyBusy}
+                        value={profile.callPermission || 'everyone'}
+                        aria-label="Who can call me"
+                        onChange={async (e) => {
+                          setPrivacyBusy(true);
+                          try {
+                            await onUpdatePrivacyPrefs({
+                              callPermission: e.target.value as UserPrivateProfile['callPermission'],
+                            });
+                            setStatusMsg('Updated call privacy.');
+                          } finally {
+                            setPrivacyBusy(false);
+                          }
+                        }}
+                        className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131922] px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 shrink-0"
+                      >
+                        <option value="everyone">Everyone</option>
+                        <option value="contacts">My Contacts</option>
+                        <option value="nobody">Nobody</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
           {/* Quick Controls Bar */}
+          {matchesSection('theme sounds alerts push photo studio enter key quick controls') && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <button
               type="button"
@@ -778,9 +1120,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </button>
             )}
           </div>
+          )}
 
           {/* App Language & Live Chat Translation */}
-          {onChangeLocale && (
+          {onChangeLocale && matchesSection('language translation locale') && (
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -818,6 +1161,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           )}
 
           {/* Chat Customization (Per-Room Wallpapers, Patterns & Bubble Style) */}
+          {matchesSection('chat wallpapers bubbles pattern custom theme') && (
           <div
             ref={customizationSectionRef}
             className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3"
@@ -825,21 +1169,21 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             <button
               type="button"
               onClick={() => setShowCustomizationSection((prev) => !prev)}
-              aria-expanded={showCustomizationSection}
+              aria-expanded={showCustomizationSection || Boolean(normalizedSettingsQuery)}
               className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
             >
               <span className="inline-flex items-center gap-1.5">
                 <Palette className="h-3.5 w-3.5 text-emerald-500" />
                 <span>Chat Wallpapers &amp; Bubbles</span>
               </span>
-              {showCustomizationSection ? (
+              {showCustomizationSection || Boolean(normalizedSettingsQuery) ? (
                 <ChevronUp className="h-4 w-4" />
               ) : (
                 <ChevronDown className="h-4 w-4" />
               )}
             </button>
 
-            {showCustomizationSection && (
+            {(showCustomizationSection || Boolean(normalizedSettingsQuery)) && (
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F14] p-4 space-y-4">
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                   Choose a wallpaper pattern, scenic backdrop, or upload your own photo for any
@@ -1067,27 +1411,29 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* Display & Security Sliders (Collapsible) */}
+          {matchesSection('readability text size auto lock status expiry timer') && (
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
             <button
               type="button"
               onClick={() => setShowSlidersSection((prev) => !prev)}
-              aria-expanded={showSlidersSection}
+              aria-expanded={showSlidersSection || Boolean(normalizedSettingsQuery)}
               className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
             >
               <span className="inline-flex items-center gap-1.5">
                 <Sliders className="h-3.5 w-3.5 text-emerald-500" />
                 <span>Readability &amp; Timers</span>
               </span>
-              {showSlidersSection ? (
+              {showSlidersSection || Boolean(normalizedSettingsQuery) ? (
                 <ChevronUp className="h-4 w-4" />
               ) : (
                 <ChevronDown className="h-4 w-4" />
               )}
             </button>
 
-            {showSlidersSection && (
+            {(showSlidersSection || Boolean(normalizedSettingsQuery)) && (
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F14] p-4 space-y-4">
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1.5">
@@ -1158,24 +1504,28 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
             )}
           </div>
+          )}
 
-          {/* Messaging & Media Options (Collapsible) */}
+          {/* Messaging, Voice, Stories & Media Options (Collapsible) */}
+          {matchesSection(
+            'chats media sound enter key photo quality voice speed autoplay stories auto-advance call data saver live location distance gps search'
+          ) && (
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3.5">
             <button
               type="button"
               onClick={() => setShowMessagingSection((prev) => !prev)}
-              aria-expanded={showMessagingSection}
+              aria-expanded={showMessagingSection || Boolean(normalizedSettingsQuery)}
               className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
             >
-              <span>Chats &amp; Media</span>
-              {showMessagingSection ? (
+              <span>Chats, Voice, Stories &amp; Media</span>
+              {showMessagingSection || Boolean(normalizedSettingsQuery) ? (
                 <ChevronUp className="h-4 w-4" />
               ) : (
                 <ChevronDown className="h-4 w-4" />
               )}
             </button>
 
-            {showMessagingSection && (
+            {(showMessagingSection || Boolean(normalizedSettingsQuery)) && (
               <div className="space-y-3.5">
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -1260,6 +1610,124 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     ))}
                   </div>
                 </div>
+
+                {/* Voice, Stories & Call Playback Preferences */}
+                {(onChangeVoicePlaybackSpeed ||
+                  onToggleVoiceAutoPlayNext ||
+                  onToggleAutoAdvanceStories ||
+                  onToggleDefaultCallDataSaver) && (
+                  <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800/80 space-y-3">
+                    {onChangeVoicePlaybackSpeed && (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Mic className="h-4 w-4 text-emerald-500 shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-slate-900 dark:text-white">
+                              Voice Message Speed
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              Default playback speed for incoming voice notes
+                            </p>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0B0F14] shrink-0">
+                          {([1, 1.5, 2] as const).map((spd) => (
+                            <button
+                              key={spd}
+                              type="button"
+                              onClick={() => onChangeVoicePlaybackSpeed(spd)}
+                              className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold tabular-nums cursor-pointer ${
+                                voicePlaybackSpeed === spd
+                                  ? 'bg-white dark:bg-[#1A222E] text-slate-900 dark:text-white shadow-xs'
+                                  : 'text-slate-600 dark:text-slate-400'
+                              }`}
+                            >
+                              {spd}×
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {onToggleVoiceAutoPlayNext && (
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-slate-900 dark:text-white">
+                            Auto-Play Consecutive Voice Notes
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            Play the next voice message automatically when one finishes
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={voiceAutoPlayNext}
+                          onClick={() => onToggleVoiceAutoPlayNext(!voiceAutoPlayNext)}
+                          className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                            voiceAutoPlayNext
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          {voiceAutoPlayNext ? 'On' : 'Off'}
+                        </button>
+                      </div>
+                    )}
+
+                    {onToggleAutoAdvanceStories && (
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-slate-900 dark:text-white">
+                            Auto-Advance Stories
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            Move automatically to next status update while viewing
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={autoAdvanceStories}
+                          onClick={() => onToggleAutoAdvanceStories(!autoAdvanceStories)}
+                          className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                            autoAdvanceStories
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          {autoAdvanceStories ? 'On' : 'Manual'}
+                        </button>
+                      </div>
+                    )}
+
+                    {onToggleDefaultCallDataSaver && (
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-slate-900 dark:text-white">
+                            Low Data Mode for Calls
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            Save bandwidth on voice &amp; video calls by default
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={defaultCallDataSaver}
+                          onClick={() => onToggleDefaultCallDataSaver(!defaultCallDataSaver)}
+                          className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                            defaultCallDataSaver
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          {defaultCallDataSaver ? 'Saver' : 'HD'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Live Location & Search Tools */}
                 <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800/80 space-y-3">
@@ -1368,24 +1836,26 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* Tools & Data Backup (Collapsible) */}
+          {matchesSection('contacts backup export vcf json share link invite') && (
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
             <button
               type="button"
               onClick={() => setShowToolsSection((prev) => !prev)}
-              aria-expanded={showToolsSection}
+              aria-expanded={showToolsSection || Boolean(normalizedSettingsQuery)}
               className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
             >
               <span>Contacts Backup &amp; Share Link</span>
-              {showToolsSection ? (
+              {showToolsSection || Boolean(normalizedSettingsQuery) ? (
                 <ChevronUp className="h-4 w-4" />
               ) : (
                 <ChevronDown className="h-4 w-4" />
               )}
             </button>
 
-            {showToolsSection && (
+            {(showToolsSection || Boolean(normalizedSettingsQuery)) && (
               <div className="grid grid-cols-1 gap-2">
                 <button
                   type="button"
@@ -1425,8 +1895,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* Theme */}
+          {matchesSection('app theme dark light mode appearance') && (
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-medium text-slate-900 dark:text-white">
@@ -1445,18 +1917,22 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               {theme === 'dark' ? 'Switch to Light' : 'Switch to Dark'}
             </button>
           </div>
+          )}
 
           {/* Animated Emoji Reactions & Media Studio */}
-          {(onToggleAnimatedReactions || onOpenMediaEditor || onOpenDiagnostics || onToggleAutoDiagnostics) && (
+          {(onToggleAnimatedReactions || onOpenMediaEditor || onOpenDiagnostics || onToggleAutoDiagnostics) &&
+            matchesSection('animated emoji reactions stickers photo video editor studio health check diagnostics') && (
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
               {onToggleAnimatedReactions && (
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <p className="text-sm font-medium text-slate-900 dark:text-white">
-                      Animated Emoji Reactions
+                      Animated Emoji Reactions &amp; Stickers
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Spring bursts, floating particles &amp; double-tap hearts in chats &amp; posts
+                      {workspaceSettings.allowStickersAndReactions === false
+                        ? 'Stickers & reactions are currently paused by workspace admin'
+                        : 'Spring bursts, floating particles & double-tap hearts in chats & posts'}
                     </p>
                   </div>
                   <button
@@ -1552,6 +2028,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           )}
 
           {/* Biometric Lock */}
+          {matchesSection('app lock passkey pin biometric fingerprint face id privacy shield cache') && (
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
             {workspaceSettings.requireBiometricPolicy && !profile.biometricEnabled && (
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-300">
@@ -1708,9 +2185,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* Chat History Backup & Recovery */}
-          {onOpenKeyBackup && (
+          {onOpenKeyBackup && matchesSection('chat history backup recovery passphrase pin restore') && (
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-sm font-medium text-slate-900 dark:text-white flex items-center gap-2">
@@ -1737,6 +2215,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           )}
 
           {/* Push Notifications */}
+          {matchesSection('real-time push notifications alerts test') && (
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-medium text-slate-900 dark:text-white">
@@ -1756,8 +2235,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               {profile.pushEnabled ? 'Test Alert' : 'Enable Push'}
             </button>
           </div>
+          )}
 
           {/* Offline Sync */}
+          {matchesSection('offline outbox queue sync messages') && (
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-medium text-slate-900 dark:text-white">
@@ -1776,8 +2257,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               Sync
             </button>
           </div>
+          )}
 
           {/* PWA Install */}
+          {matchesSection('install clearline pwa app desktop android ios') && (
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
             <p className="text-sm font-medium text-slate-900 dark:text-white">
               Install ClearLine App
@@ -1787,9 +2270,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </p>
             <PWAInstallButton />
           </div>
+          )}
 
           {/* Demo AI Call & Audio/Video Self-Test */}
-          {onOpenDemoAiCall && (
+          {onOpenDemoAiCall && matchesSection('test mic speaker camera voice video check') && (
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
               <div>
                 <p className="text-sm font-medium text-slate-900 dark:text-white flex items-center gap-2">
@@ -1828,7 +2312,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           )}
 
           {/* Support, Help & Safety Center */}
-          {onOpenSupport && (
+          {onOpenSupport && matchesSection('support feedback safety blocked hidden reports help') && (
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
               <div>
                 <p className="text-sm font-medium text-slate-900 dark:text-white flex items-center gap-2">
@@ -1870,11 +2354,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           )}
 
           {/* Latest Updates & Releases (Collapsible) */}
+          {matchesSection('whats new releases changelog version announcements') && (
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
             <button
               type="button"
               onClick={() => setShowUpdatesSection((prev) => !prev)}
-              aria-expanded={showUpdatesSection}
+              aria-expanded={showUpdatesSection || Boolean(normalizedSettingsQuery)}
               className="w-full flex items-center justify-between gap-2 cursor-pointer"
             >
               <div className="flex items-center gap-2">
@@ -1887,7 +2372,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                   v{workspaceSettings.latestVersion}
                 </span>
-                {showUpdatesSection ? (
+                {showUpdatesSection || Boolean(normalizedSettingsQuery) ? (
                   <ChevronUp className="h-4 w-4 text-slate-400" />
                 ) : (
                   <ChevronDown className="h-4 w-4 text-slate-400" />
@@ -1895,7 +2380,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
             </button>
 
-            {showUpdatesSection && (
+            {(showUpdatesSection || Boolean(normalizedSettingsQuery)) && (
               <>
                 {announcements.length === 0 ? (
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
@@ -1931,6 +2416,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </>
             )}
           </div>
+          )}
 
           {statusMsg && (
             <p className="rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">

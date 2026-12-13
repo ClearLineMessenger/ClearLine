@@ -16,6 +16,13 @@ import {
 } from './crypto';
 import { sanitizeSafeExternalUrl, sanitizeSafeImageSrc } from './urlSafety';
 import { translateUiKey } from './i18n';
+import {
+  PRESENCE_STALE_MS,
+  resolveEffectivePresence,
+  canViewerSeeOnlineStatus,
+  formatPeerLastSeenLabel,
+} from './presence';
+import { buildOsmDirectionsUrl, buildOsmEmbedUrl } from './geolocation';
 
 async function generateTestEcdhPair() {
   const pair = await crypto.subtle.generateKey(
@@ -112,7 +119,21 @@ async function runTests() {
   assert.equal(assembledMedia, syntheticMedia, 'Reassembled chunked media must match byte-for-byte');
   console.log('✓ Multi-chunk encrypted media split/decrypt passed');
 
-  // 6. URL & image XSS sanitization checks
+  // 6. E2EE Sticker payload round-trip
+  const stickerPayload = {
+    text: 'Sticker: Wave Hi',
+    sticker: { id: 'wave_hi', packId: 'greetings', label: 'Wave Hi' },
+  };
+  const encryptedSticker = await encryptPayload(roomKey, stickerPayload);
+  const decryptedSticker = await decryptPayload(
+    unwrappedByBob,
+    encryptedSticker.ciphertext,
+    encryptedSticker.iv
+  );
+  assert.deepEqual(decryptedSticker.sticker, stickerPayload.sticker);
+  console.log('✓ Encrypted sticker payload round-trip passed');
+
+  // 7. URL & image XSS sanitization checks
   assert.equal(sanitizeSafeExternalUrl('https://clearline.app/docs?a=1'), 'https://clearline.app/docs?a=1');
   assert.equal(sanitizeSafeExternalUrl('javascript:alert(1)'), null);
   assert.equal(sanitizeSafeExternalUrl('data:text/html,<script>alert(1)</script>'), null);
@@ -128,6 +149,107 @@ async function runTests() {
   assert.equal(translateUiKey('es-ES', 'unreadFilter'), 'No leídos');
   assert.equal(translateUiKey('xx-ZZ', 'unreadFilter'), 'Unread');
   console.log('✓ External URL, raster image sanitization & UI translation checks passed');
+
+  // 8. Presence staleness, online visibility & last-seen label formatting
+  const baseNow = new Date(2026, 11, 13, 15, 30, 0).getTime();
+  assert.equal(
+    resolveEffectivePresence({ presence: 'online', updatedAt: baseNow - 15_000 }, baseNow),
+    'online'
+  );
+  assert.equal(
+    resolveEffectivePresence(
+      { presence: 'online', updatedAt: baseNow - PRESENCE_STALE_MS - 1_000 },
+      baseNow
+    ),
+    'offline',
+    'Stale online heartbeat must resolve to offline'
+  );
+  assert.equal(
+    resolveEffectivePresence(
+      { presence: 'away', updatedAt: baseNow - PRESENCE_STALE_MS - 5_000 },
+      baseNow
+    ),
+    'offline',
+    'Stale away heartbeat must resolve to offline'
+  );
+  assert.equal(
+    resolveEffectivePresence({ presence: 'offline', updatedAt: baseNow }, baseNow),
+    'offline'
+  );
+
+  assert.equal(
+    canViewerSeeOnlineStatus(
+      { uid: 'peer1', presence: 'online', onlineVisibility: 'contacts' },
+      'viewer1',
+      { isSavedContact: true }
+    ),
+    true
+  );
+  assert.equal(
+    canViewerSeeOnlineStatus(
+      { uid: 'peer1', presence: 'online', onlineVisibility: 'contacts' },
+      'viewer1',
+      { isSavedContact: false }
+    ),
+    false
+  );
+  assert.equal(
+    canViewerSeeOnlineStatus(
+      {
+        uid: 'peer1',
+        presence: 'online',
+        onlineVisibility: 'specific',
+        onlineVisibleUids: ['viewer2'],
+      },
+      'viewer1'
+    ),
+    false
+  );
+  assert.equal(
+    canViewerSeeOnlineStatus(
+      { uid: 'peer1', presence: 'online', onlineVisibility: 'nobody' },
+      'viewer1',
+      { isSavedContact: true }
+    ),
+    false
+  );
+
+  const staleLabel = formatPeerLastSeenLabel(
+    {
+      uid: 'peer1',
+      presence: 'online',
+      onlineVisibility: 'contacts',
+      updatedAt: baseNow - PRESENCE_STALE_MS - 60_000,
+    },
+    'viewer1',
+    'en-US',
+    baseNow,
+    { isSavedContact: true }
+  );
+  assert.ok(staleLabel.startsWith('last seen today at '), `Unexpected label: ${staleLabel}`);
+
+  const hiddenLabel = formatPeerLastSeenLabel(
+    {
+      uid: 'peer1',
+      presence: 'online',
+      onlineVisibility: 'contacts',
+      updatedAt: baseNow,
+    },
+    'viewer1',
+    'en-US',
+    baseNow,
+    { isSavedContact: false }
+  );
+  assert.equal(hiddenLabel, '');
+  console.log('✓ Presence staleness, contact visibility & last-seen formatting checks passed');
+
+  // 9. Location map embed & directions URL generation
+  const embedUrl = buildOsmEmbedUrl(37.7749, -122.4194, 0.01);
+  assert.ok(embedUrl.includes('openstreetmap.org/export/embed.html'));
+  assert.ok(embedUrl.includes('marker=37.77490%2C-122.41940'));
+  const dirsUrl = buildOsmDirectionsUrl(37.7749, -122.4194);
+  assert.equal(dirsUrl, 'https://www.openstreetmap.org/directions?to=37.7749%2C-122.4194');
+  console.log('✓ Location embed & directions URL checks passed');
 
   console.log('All ClearLine smoke tests passed cleanly.');
 }

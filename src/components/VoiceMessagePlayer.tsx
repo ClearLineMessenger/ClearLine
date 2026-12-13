@@ -1,21 +1,54 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Download, FileText, Loader2, Pause, Play, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Download, FileText, Loader2, Mic, Pause, Play, X } from 'lucide-react';
 import { requestAudioTranscription } from '../lib/demoAiCall';
 
 interface VoiceMessagePlayerProps {
   src: string;
   isMine: boolean;
+  messageId?: string;
   mediaName?: string;
   languageName?: string;
+  senderName?: string;
+  senderPhotoUrl?: string;
+  defaultPlaybackSpeed?: 1 | 1.5 | 2;
+  autoPlayTrigger?: number;
+  onPlaybackEnded?: () => void;
 }
 
 const VOICE_SPEED_STORAGE_KEY = 'clearline_voice_speed';
+const VOICE_LISTENED_STORAGE_KEY = 'clearline_voice_listened_v1';
 const VOICE_PLAY_EVENT = 'clearline:voice-play';
 
-function readInitialVoiceSpeed(): number {
-  if (typeof localStorage === 'undefined') return 1;
-  const raw = Number(localStorage.getItem(VOICE_SPEED_STORAGE_KEY) || 1);
+function readInitialVoiceSpeed(fallback?: number): number {
+  if (typeof localStorage === 'undefined') return fallback || 1;
+  const raw = Number(localStorage.getItem(VOICE_SPEED_STORAGE_KEY) || fallback || 1);
   return raw === 1.5 || raw === 2 ? raw : 1;
+}
+
+function isVoiceMessageListened(messageId?: string): boolean {
+  if (!messageId || typeof localStorage === 'undefined') return false;
+  try {
+    const raw = localStorage.getItem(VOICE_LISTENED_STORAGE_KEY);
+    if (!raw) return false;
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) && arr.includes(messageId);
+  } catch {
+    return false;
+  }
+}
+
+function markVoiceMessageListened(messageId?: string): void {
+  if (!messageId || typeof localStorage === 'undefined') return;
+  try {
+    const raw = localStorage.getItem(VOICE_LISTENED_STORAGE_KEY);
+    const prev: string[] = raw ? JSON.parse(raw) : [];
+    const safePrev = Array.isArray(prev) ? prev.filter((x) => typeof x === 'string') : [];
+    if (safePrev.includes(messageId)) return;
+    const next = [messageId, ...safePrev].slice(0, 200);
+    localStorage.setItem(VOICE_LISTENED_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 function formatAudioSeconds(sec: number): string {
@@ -25,23 +58,41 @@ function formatAudioSeconds(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-const WAVEFORM_BARS = [35, 65, 90, 50, 75, 100, 60, 85, 45, 70, 95, 55, 80, 40, 68, 50];
+const WAVEFORM_BARS = [32, 62, 88, 48, 76, 100, 58, 86, 44, 72, 94, 54, 82, 42, 68, 52, 74, 46];
 
 export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
   src,
   isMine,
+  messageId,
   mediaName,
   languageName,
+  senderName,
+  senderPhotoUrl,
+  defaultPlaybackSpeed,
+  autoPlayTrigger = 0,
+  onPlaybackEnded,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const waveformRef = useRef<HTMLDivElement | null>(null);
+  const scrubbingRef = useRef(false);
   const playerIdRef = useRef(`vmp_${Math.random().toString(36).slice(2, 10)}`);
+
   const [isPlaying, setIsPlaying] = useState(false);
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
-  const [speed, setSpeed] = useState<number>(() => readInitialVoiceSpeed());
+  const [speed, setSpeed] = useState<number>(() => readInitialVoiceSpeed(defaultPlaybackSpeed));
+  const [listened, setListened] = useState<boolean>(() =>
+    isMine ? true : isVoiceMessageListened(messageId)
+  );
   const [transcribing, setTranscribing] = useState(false);
   const [transcript, setTranscript] = useState<string | null>(null);
   const [transcribeError, setTranscribeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (defaultPlaybackSpeed && (defaultPlaybackSpeed === 1 || defaultPlaybackSpeed === 1.5 || defaultPlaybackSpeed === 2)) {
+      setSpeed(defaultPlaybackSpeed);
+    }
+  }, [defaultPlaybackSpeed]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -67,6 +118,40 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
     setDuration(0);
   }, [src]);
 
+  const markPlayed = useCallback(() => {
+    if (!listened) {
+      setListened(true);
+      markVoiceMessageListened(messageId);
+    }
+  }, [listened, messageId]);
+
+  const startPlayback = useCallback(async () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    try {
+      window.dispatchEvent(
+        new CustomEvent<string>(VOICE_PLAY_EVENT, { detail: playerIdRef.current })
+      );
+      const latestSavedSpeed = readInitialVoiceSpeed(defaultPlaybackSpeed);
+      if (latestSavedSpeed !== speed) {
+        setSpeed(latestSavedSpeed);
+      }
+      audio.playbackRate = latestSavedSpeed;
+      await audio.play();
+      setIsPlaying(true);
+      markPlayed();
+    } catch {
+      setIsPlaying(false);
+    }
+  }, [defaultPlaybackSpeed, markPlayed, speed]);
+
+  // Triggered automatically when previous queued voice message finishes (autoPlayTrigger increments)
+  useEffect(() => {
+    if (autoPlayTrigger > 0) {
+      void startPlayback();
+    }
+  }, [autoPlayTrigger, startPlayback]);
+
   const togglePlay = async () => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -75,18 +160,7 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
       setIsPlaying(false);
       return;
     }
-    try {
-      window.dispatchEvent(new CustomEvent<string>(VOICE_PLAY_EVENT, { detail: playerIdRef.current }));
-      const latestSavedSpeed = readInitialVoiceSpeed();
-      if (latestSavedSpeed !== speed) {
-        setSpeed(latestSavedSpeed);
-      }
-      audio.playbackRate = latestSavedSpeed;
-      await audio.play();
-      setIsPlaying(true);
-    } catch {
-      setIsPlaying(false);
-    }
+    await startPlayback();
   };
 
   const handleCycleSpeed = () => {
@@ -102,13 +176,42 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
     }
   };
 
-  const handleSeekBarClick = (e: React.MouseEvent<HTMLDivElement>) => {
+  const seekToClientX = (clientX: number) => {
     const audio = audioRef.current;
-    if (!audio || !duration || !Number.isFinite(duration)) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const bar = waveformRef.current;
+    if (!audio || !bar || !duration || !Number.isFinite(duration)) return;
+    const rect = bar.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
     audio.currentTime = ratio * duration;
     setCurrentTime(audio.currentTime);
+  };
+
+  const handlePointerDownBar = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    scrubbingRef.current = true;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unsupported
+    }
+    seekToClientX(e.clientX);
+  };
+
+  const handlePointerMoveBar = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!scrubbingRef.current) return;
+    e.stopPropagation();
+    seekToClientX(e.clientX);
+  };
+
+  const handlePointerUpBar = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!scrubbingRef.current) return;
+    e.stopPropagation();
+    scrubbingRef.current = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
   };
 
   const handleSeekBarKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -181,9 +284,10 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
   };
 
   const progressRatio = duration > 0 ? Math.min(1, currentTime / duration) : 0;
+  const senderInitial = (senderName || 'U').trim().charAt(0).toUpperCase();
 
   return (
-    <div className="mb-1.5 min-w-[232px] max-w-full space-y-2">
+    <div className="mb-1.5 min-w-[248px] max-w-full space-y-2">
       <audio
         ref={audioRef}
         src={src}
@@ -193,17 +297,43 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
         onEnded={() => {
           setIsPlaying(false);
           setCurrentTime(0);
+          onPlaybackEnded?.();
         }}
         className="hidden"
       />
 
       <div
-        className={`flex items-center gap-2.5 rounded-2xl px-2 py-1.5 ${
+        className={`flex items-center gap-2.5 rounded-2xl px-2.5 py-2 ${
           isMine
             ? 'bg-black/[0.06] dark:bg-black/25 text-[#111B21] dark:text-[#E9EDEF]'
             : 'bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-[#E9EDEF]'
         }`}
       >
+        {/* Sender avatar + mic badge */}
+        <div className="relative h-10 w-10 shrink-0">
+          {senderPhotoUrl ? (
+            <img
+              src={senderPhotoUrl}
+              alt={senderName || 'Voice sender'}
+              className="h-10 w-10 rounded-full object-cover border border-white/40 dark:border-slate-700"
+            />
+          ) : (
+            <div className="h-10 w-10 rounded-full bg-[#008069]/18 dark:bg-[#00A884]/25 text-[#008069] dark:text-[#00A884] font-bold text-sm flex items-center justify-center">
+              {senderInitial}
+            </div>
+          )}
+          <span
+            aria-hidden="true"
+            className={`absolute -bottom-0.5 -right-0.5 h-4 w-4 rounded-full flex items-center justify-center border border-white dark:border-[#111B21] ${
+              !isMine && !listened
+                ? 'bg-[#00A884] text-white'
+                : 'bg-[#53BDEB] text-slate-950'
+            }`}
+          >
+            <Mic className="h-2.5 w-2.5" />
+          </span>
+        </div>
+
         <button
           type="button"
           onClick={(e) => {
@@ -211,40 +341,43 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
             void togglePlay();
           }}
           aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
-          className={`h-10 w-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95 ${
-            isMine
-              ? 'bg-[#008069] dark:bg-[#00A884] text-white hover:opacity-90'
-              : 'bg-[#008069] dark:bg-[#00A884] text-white hover:opacity-90'
-          }`}
+          className="h-9 w-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95 bg-[#008069] dark:bg-[#00A884] text-white hover:opacity-90"
         >
           {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 ml-0.5" />}
         </button>
 
         <div className="flex-1 min-w-0 space-y-1">
-          {/* Interactive Waveform Scrub Bar */}
+          {/* Interactive Pointer-Scrubbable Waveform */}
           <div
-            onClick={(e) => {
-              e.stopPropagation();
-              handleSeekBarClick(e);
-            }}
+            ref={waveformRef}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={handlePointerDownBar}
+            onPointerMove={handlePointerMoveBar}
+            onPointerUp={handlePointerUpBar}
+            onPointerCancel={handlePointerUpBar}
             onKeyDown={handleSeekBarKeyDown}
             role="slider"
-            aria-label="Seek voice note (use Left and Right arrow keys to seek 5 seconds)"
+            aria-label="Seek voice note (drag waveform or use Left and Right arrow keys to seek 5 seconds)"
             aria-valuemin={0}
             aria-valuemax={Math.round(duration)}
             aria-valuenow={Math.round(currentTime)}
             tabIndex={0}
-            className="flex items-center gap-[3px] h-6 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#00A884] rounded"
+            className="flex items-center gap-[3px] h-7 cursor-pointer touch-none select-none focus:outline-none focus:ring-2 focus:ring-[#00A884] rounded"
           >
             {WAVEFORM_BARS.map((pct, idx) => {
               const barRatio = (idx + 1) / WAVEFORM_BARS.length;
               const active = barRatio <= progressRatio;
+              const isHead =
+                progressRatio > 0 &&
+                Math.abs(barRatio - progressRatio) < 1 / WAVEFORM_BARS.length;
               return (
                 <span
                   key={idx}
                   style={{ height: `${pct}%` }}
-                  className={`flex-1 rounded-full transition-colors ${
-                    active
+                  className={`flex-1 rounded-full transition-all ${
+                    isHead
+                      ? 'bg-[#00A884] dark:bg-[#7CE7D3] scale-y-110'
+                      : active
                       ? isMine
                         ? 'bg-[#008069] dark:bg-[#53BDEB]'
                         : 'bg-[#008069] dark:bg-[#00A884]'
@@ -258,11 +391,19 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
           </div>
 
           <div className="flex items-center justify-between text-[11px] font-mono tabular-nums opacity-90">
-            <span>
-              {isPlaying || currentTime > 0
-                ? formatAudioSeconds(currentTime)
-                : formatAudioSeconds(duration)}
-            </span>
+            <div className="flex items-center gap-1.5">
+              {!isMine && !listened && (
+                <span
+                  title="Unplayed voice message"
+                  className="h-2 w-2 rounded-full bg-[#00A884] shrink-0"
+                />
+              )}
+              <span>
+                {isPlaying || currentTime > 0
+                  ? formatAudioSeconds(currentTime)
+                  : formatAudioSeconds(duration)}
+              </span>
+            </div>
             <div className="flex items-center gap-1">
               <button
                 type="button"

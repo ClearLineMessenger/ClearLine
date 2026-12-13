@@ -225,7 +225,7 @@ export function resolveChatWallpaperStyle(
         },
         dimLayerStyle: {},
         hasCustomWallpaper: false,
-        presetLabel: 'WhatsApp Default',
+        presetLabel: 'Classic Messenger',
       };
   }
 }

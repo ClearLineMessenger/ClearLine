@@ -14,6 +14,8 @@ import {
 import {
   canViewerCallUser,
   canViewerSeeOnlineStatus,
+  formatPeerLastSeenLabel,
+  resolveEffectivePresence,
   searchClearLinePeople,
   type PeopleSearchResult,
 } from '../lib/chatService';
@@ -33,6 +35,7 @@ interface QuickCallModalProps {
   chats: ChatRoom[];
   savedContacts: UserContact[];
   peerDirectories: Record<string, UserDirectoryEntry>;
+  nowMs?: number;
   blockedUidSet: Set<string>;
   allowVoiceCalls: boolean;
   allowVideoCalls: boolean;
@@ -55,6 +58,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
   chats,
   savedContacts,
   peerDirectories,
+  nowMs,
   blockedUidSet,
   allowVoiceCalls,
   allowVideoCalls,
@@ -154,10 +158,14 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
       }
     });
 
+    const effectiveNowMs = nowMs ?? Date.now();
     const addPeer = (entry: UserDirectoryEntry) => {
       if (!entry?.uid || entry.uid === profile.uid || blockedUidSet.has(entry.uid)) return;
-      const showOnline = canViewerSeeOnlineStatus(entry, profile.uid);
-      const isOnline = showOnline && entry.presence === 'online';
+      const isSaved = savedContactUidSet.has(entry.uid);
+      const showOnline = canViewerSeeOnlineStatus(entry, profile.uid, {
+        isSavedContact: isSaved,
+      });
+      const isOnline = showOnline && resolveEffectivePresence(entry, effectiveNowMs) === 'online';
       const existing = map.get(entry.uid);
       if (!existing) {
         map.set(entry.uid, {
@@ -263,7 +271,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                WhatsApp-Style Calls
+                Voice &amp; Video Calls
               </h2>
               <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
                 Tap once for HD voice, video &amp; live screen sharing
@@ -426,7 +434,13 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                 </div>
               ) : (
                 callablePeople.map(({ entry, isContact, directChat, online }) => {
-                  const showStatus = canViewerSeeOnlineStatus(entry, profile.uid);
+                  const statusLabel = formatPeerLastSeenLabel(
+                    entry,
+                    profile.uid,
+                    profile.locale || 'en',
+                    nowMs ?? Date.now(),
+                    { isSavedContact: isContact }
+                  );
                   const callCheck = canViewerCallUser(entry, profile.uid, {
                     isSavedContact: isContact,
                   });
@@ -475,7 +489,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                           </p>
                           <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                             {entry.username ? `@${entry.username}` : 'ClearLine member'}
-                            {showStatus && entry.presence ? ` · ${entry.presence}` : ''}
+                            {statusLabel ? ` · ${statusLabel}` : ''}
                             {directChat ? ' · Recent chat' : ''}
                           </p>
                           {!callCheck.allowed && callCheck.reason && (

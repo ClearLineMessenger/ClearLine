@@ -1,6 +1,15 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronUp, Search, Smile, Sparkles, Sticker, X } from 'lucide-react';
+import {
+  STICKER_CATALOG,
+  STICKER_PACKS,
+  getRecentStickerIds,
+  recordRecentStickerId,
+  type StickerDefinition,
+  type StickerPack,
+} from '../lib/stickers';
+import { StickerGraphic } from './StickerGraphic';
 
 export const QUICK_REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉'];
 
@@ -18,6 +27,131 @@ export const REACTION_CATEGORIES: { label: string; emojis: string[] }[] = [
     emojis: ['🤣', '🤩', '🥳', '🤯', '💯', '🚀', '⚡', '🏆'],
   },
 ];
+
+export interface EmojiCatalogItem {
+  char: string;
+  name: string;
+}
+
+export const EMOJI_PICKER_CATEGORIES: Array<{
+  id: string;
+  label: string;
+  icon: string;
+  items: EmojiCatalogItem[];
+}> = [
+  {
+    id: 'smileys',
+    label: 'Smileys',
+    icon: '😊',
+    items: [
+      { char: '😀', name: 'grin smile happy' },
+      { char: '😂', name: 'laugh joy lol' },
+      { char: '🤣', name: 'rofl haha funny' },
+      { char: '😊', name: 'blush warm smile' },
+      { char: '😍', name: 'heart eyes love' },
+      { char: '🥰', name: 'adore love hearts' },
+      { char: '😎', name: 'cool sunglasses' },
+      { char: '🤩', name: 'star struck wow' },
+      { char: '🥳', name: 'party celebrate' },
+      { char: '😇', name: 'angel innocent' },
+      { char: '🤔', name: 'think hmm' },
+      { char: '😮', name: 'surprised wow' },
+      { char: '😢', name: 'cry sad tear' },
+      { char: '😭', name: 'sob crying' },
+      { char: '😴', name: 'sleep tired night' },
+      { char: '🤯', name: 'mind blown shock' },
+      { char: '🤗', name: 'hug warm' },
+      { char: '😉', name: 'wink flirt' },
+      { char: '😌', name: 'relieved calm' },
+      { char: '😅', name: 'sweat oops' },
+    ],
+  },
+  {
+    id: 'gestures',
+    label: 'Gestures',
+    icon: '👍',
+    items: [
+      { char: '👍', name: 'thumbs up ok yes' },
+      { char: '👎', name: 'thumbs down no' },
+      { char: '🙏', name: 'pray please thanks' },
+      { char: '👏', name: 'clap applause' },
+      { char: '🙌', name: 'hands celebrate hooray' },
+      { char: '🤝', name: 'handshake deal agree' },
+      { char: '👋', name: 'wave hi hello bye' },
+      { char: '✌️', name: 'peace victory' },
+      { char: '🤞', name: 'crossed fingers luck' },
+      { char: '👌', name: 'ok perfect' },
+      { char: '💪', name: 'strong muscle gym' },
+      { char: '🫡', name: 'salute respect' },
+    ],
+  },
+  {
+    id: 'hearts',
+    label: 'Hearts & Vibes',
+    icon: '💚',
+    items: [
+      { char: '❤️', name: 'red heart love' },
+      { char: '💚', name: 'green heart clearline messenger' },
+      { char: '🩵', name: 'blue heart' },
+      { char: '💜', name: 'purple heart' },
+      { char: '💖', name: 'sparkling heart' },
+      { char: '🔥', name: 'fire hot lit' },
+      { char: '✨', name: 'sparkles shine magic' },
+      { char: '💯', name: 'hundred perfect win' },
+      { char: '🎉', name: 'party popper confetti' },
+      { char: '🎊', name: 'confetti celebration' },
+      { char: '🏆', name: 'trophy winner champion' },
+      { char: '🚀', name: 'rocket launch go' },
+    ],
+  },
+  {
+    id: 'life',
+    label: 'Food & World',
+    icon: '☕',
+    items: [
+      { char: '☕', name: 'coffee morning cafe' },
+      { char: '🍕', name: 'pizza food dinner' },
+      { char: '🍔', name: 'burger lunch' },
+      { char: '🎂', name: 'cake birthday' },
+      { char: '💐', name: 'flowers bouquet gift' },
+      { char: '🌟', name: 'star bright' },
+      { char: '☀️', name: 'sun morning weather' },
+      { char: '🌙', name: 'moon night' },
+      { char: '🌧️', name: 'rain weather' },
+      { char: '📍', name: 'pin location map' },
+      { char: '📞', name: 'phone call' },
+      { char: '🔒', name: 'lock security privacy' },
+    ],
+  },
+];
+
+const RECENT_EMOJIS_KEY = 'clearline_recent_emojis_v1';
+
+export function getRecentEmojis(): string[] {
+  if (typeof window === 'undefined') return ['👍', '❤️', '😂', '🙏', '🔥', '🎉'];
+  try {
+    const raw = window.localStorage.getItem(RECENT_EMOJIS_KEY);
+    if (!raw) return ['👍', '❤️', '😂', '🙏', '🔥', '🎉'];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.filter((e): e is string => typeof e === 'string').slice(0, 12);
+    }
+  } catch {
+    // Fallback
+  }
+  return ['👍', '❤️', '😂', '🙏', '🔥', '🎉'];
+}
+
+export function recordRecentEmoji(emoji: string): string[] {
+  if (typeof window === 'undefined' || !emoji) return [];
+  const next = [emoji, ...getRecentEmojis().filter((e) => e !== emoji)].slice(0, 12);
+  try {
+    window.localStorage.setItem(RECENT_EMOJIS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore
+  }
+  return next;
+}
 
 interface ParticleItem {
   id: string;
@@ -66,9 +200,10 @@ export const AnimatedEmojiReactionsBar: React.FC<AnimatedEmojiReactionsBarProps>
       const batch = ++seqRef.current;
       const now = Date.now();
       const offsets = [
-        { dx: -18, dy: -36, rotate: -20, scale: 0.9 },
-        { dx: 0, dy: -46, rotate: 6, scale: 1.15 },
-        { dx: 18, dy: -34, rotate: 22, scale: 0.9 },
+        { dx: -22, dy: -38, rotate: -22, scale: 0.95 },
+        { dx: 0, dy: -50, rotate: 6, scale: 1.2 },
+        { dx: 22, dy: -36, rotate: 24, scale: 0.95 },
+        { dx: -10, dy: -26, rotate: -10, scale: 0.8 },
       ];
       const nextParticles: ParticleItem[] = offsets.map((cfg, idx) => ({
         id: `rxp_${batch}_${idx}_${now}`,
@@ -319,5 +454,314 @@ export const DoubleTapHeartBurst: React.FC<DoubleTapHeartBurstProps> = ({
         </motion.div>
       )}
     </AnimatePresence>
+  );
+};
+
+interface EmojiAndStickerPickerProps {
+  allowStickers?: boolean;
+  animationsEnabled?: boolean;
+  onSelectEmoji: (emoji: string) => void;
+  onSelectSticker?: (sticker: StickerDefinition) => void;
+  onClose?: () => void;
+}
+
+export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
+  allowStickers = true,
+  animationsEnabled = true,
+  onSelectEmoji,
+  onSelectSticker,
+  onClose,
+}) => {
+  const prefersReduced = useReducedMotion();
+  const animateRich = animationsEnabled && !prefersReduced;
+  const [activeTab, setActiveTab] = useState<'emoji' | 'stickers'>('emoji');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [activePack, setActivePack] = useState<'all' | StickerPack['id']>('all');
+  const [recentEmojis, setRecentEmojis] = useState<string[]>(() => getRecentEmojis());
+  const [recentStickerIds, setRecentStickerIds] = useState<string[]>(() => getRecentStickerIds());
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredEmojiCategories = useMemo(() => {
+    const base =
+      activeCategory === 'all'
+        ? EMOJI_PICKER_CATEGORIES
+        : EMOJI_PICKER_CATEGORIES.filter((cat) => cat.id === activeCategory);
+    if (!normalizedQuery) return base;
+    return base
+      .map((cat) => ({
+        ...cat,
+        items: cat.items.filter(
+          (item) =>
+            item.name.toLowerCase().includes(normalizedQuery) || item.char.includes(normalizedQuery)
+        ),
+      }))
+      .filter((cat) => cat.items.length > 0);
+  }, [activeCategory, normalizedQuery]);
+
+  const filteredStickers = useMemo(() => {
+    const base =
+      activePack === 'all'
+        ? STICKER_CATALOG
+        : STICKER_CATALOG.filter((st) => st.packId === activePack);
+    if (!normalizedQuery) return base;
+    return base.filter(
+      (st) =>
+        st.label.toLowerCase().includes(normalizedQuery) ||
+        st.caption.toLowerCase().includes(normalizedQuery) ||
+        st.keywords.some((kw) => kw.includes(normalizedQuery))
+    );
+  }, [activePack, normalizedQuery]);
+
+  const recentStickerDefs = useMemo(
+    () =>
+      recentStickerIds
+        .map((id) => STICKER_CATALOG.find((s) => s.id === id))
+        .filter((s): s is StickerDefinition => Boolean(s)),
+    [recentStickerIds]
+  );
+
+  const effectiveTab = allowStickers ? activeTab : 'emoji';
+
+  return (
+    <div className="mb-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#171F2C] p-3 shadow-lg">
+      {/* Header tabs + Search */}
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+        <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#111722] p-0.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('emoji')}
+            className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              effectiveTab === 'emoji'
+                ? 'bg-emerald-500 text-slate-950 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Smile className="h-3.5 w-3.5" />
+            Emoji
+          </button>
+          {allowStickers && onSelectSticker && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('stickers')}
+              className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                effectiveTab === 'stickers'
+                  ? 'bg-emerald-500 text-slate-950 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Sticker className="h-3.5 w-3.5" />
+              Stickers
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-1 min-w-[160px] max-w-[260px]">
+          <div className="relative flex-1">
+            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={effectiveTab === 'stickers' ? 'Search stickers...' : 'Search emoji...'}
+              className="w-full h-9 pl-8 pr-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101621] text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close picker"
+              className="h-9 w-9 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {effectiveTab === 'emoji' ? (
+        <div className="space-y-2.5">
+          {/* Category switcher */}
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveCategory('all')}
+              className={`h-8 px-2.5 rounded-lg text-xs font-medium shrink-0 cursor-pointer transition-colors ${
+                activeCategory === 'all'
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
+                  : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              All
+            </button>
+            {EMOJI_PICKER_CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setActiveCategory(cat.id)}
+                className={`h-8 px-2.5 rounded-lg text-xs font-medium shrink-0 inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  activeCategory === cat.id
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
+                    : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span>{cat.icon}</span>
+                <span className="hidden sm:inline">{cat.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="max-h-52 overflow-y-auto space-y-2.5 pr-1">
+            {!normalizedQuery && activeCategory === 'all' && recentEmojis.length > 0 && (
+              <div>
+                <p className="text-[11px] font-semibold text-slate-400 mb-1">Recent</p>
+                <div className="flex flex-wrap gap-1">
+                  {recentEmojis.map((emoji) => (
+                    <motion.button
+                      key={`rec-${emoji}`}
+                      type="button"
+                      whileHover={animateRich ? { scale: 1.18, y: -1 } : undefined}
+                      whileTap={animateRich ? { scale: 0.88 } : undefined}
+                      onClick={() => {
+                        setRecentEmojis(recordRecentEmoji(emoji));
+                        onSelectEmoji(emoji);
+                      }}
+                      className="h-9 w-9 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-lg cursor-pointer"
+                    >
+                      {emoji}
+                    </motion.button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {filteredEmojiCategories.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
+                No matching emoji found.
+              </p>
+            ) : (
+              filteredEmojiCategories.map((cat) => (
+                <div key={cat.id}>
+                  <p className="text-[11px] font-semibold text-slate-400 mb-1">{cat.label}</p>
+                  <div className="flex flex-wrap gap-1">
+                    {cat.items.map((item) => (
+                      <motion.button
+                        key={`${cat.id}-${item.char}`}
+                        type="button"
+                        title={item.name}
+                        whileHover={animateRich ? { scale: 1.18, y: -1 } : undefined}
+                        whileTap={animateRich ? { scale: 0.88 } : undefined}
+                        onClick={() => {
+                          setRecentEmojis(recordRecentEmoji(item.char));
+                          onSelectEmoji(item.char);
+                        }}
+                        className="h-9 w-9 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-lg cursor-pointer"
+                      >
+                        {item.char}
+                      </motion.button>
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {/* Pack tabs */}
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => setActivePack('all')}
+              className={`h-8 px-2.5 rounded-lg text-xs font-medium shrink-0 cursor-pointer transition-colors ${
+                activePack === 'all'
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
+                  : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              All Packs
+            </button>
+            {STICKER_PACKS.map((pack) => (
+              <button
+                key={pack.id}
+                type="button"
+                onClick={() => setActivePack(pack.id)}
+                className={`h-8 px-2.5 rounded-lg text-xs font-medium shrink-0 inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  activePack === pack.id
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
+                    : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span>{pack.badgeEmoji}</span>
+                <span>{pack.title}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="max-h-56 overflow-y-auto space-y-3 pr-1">
+            {!normalizedQuery && activePack === 'all' && recentStickerDefs.length > 0 && (
+              <div>
+                <p className="text-[11px] font-semibold text-slate-400 mb-1.5">Recently Sent</p>
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                  {recentStickerDefs.map((st) => (
+                    <motion.button
+                      key={`recent-stk-${st.id}`}
+                      type="button"
+                      whileHover={animateRich ? { scale: 1.07, y: -2 } : undefined}
+                      whileTap={animateRich ? { scale: 0.92 } : undefined}
+                      onClick={() => {
+                        setRecentStickerIds(recordRecentStickerId(st.id));
+                        onSelectSticker?.(st);
+                      }}
+                      title={st.label}
+                      className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex flex-col items-center justify-center cursor-pointer"
+                    >
+                      <StickerGraphic stickerId={st.id} size="md" labelFallback={st.caption} />
+                    </motion.button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {filteredStickers.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 py-5 text-center">
+                No matching stickers found.
+              </p>
+            ) : (
+              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                {filteredStickers.map((st) => (
+                  <motion.button
+                    key={st.id}
+                    type="button"
+                    whileHover={animateRich ? { scale: 1.07, y: -2 } : undefined}
+                    whileTap={animateRich ? { scale: 0.92 } : undefined}
+                    onClick={() => {
+                      setRecentStickerIds(recordRecentStickerId(st.id));
+                      onSelectSticker?.(st);
+                    }}
+                    title={st.label}
+                    className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex flex-col items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <StickerGraphic stickerId={st.id} size="md" labelFallback={st.caption} />
+                  </motion.button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   );
 };

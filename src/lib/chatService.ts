@@ -113,6 +113,10 @@ export const DEFAULT_WORKSPACE_SETTINGS: Omit<WorkspaceSettings, 'updatedBy' | '
   allowVoiceCalls: true,
   allowVideoCalls: true,
   allowMediaSharing: true,
+  allowStatuses: true,
+  allowVoiceNotes: true,
+  allowStickersAndReactions: true,
+  allowLocationSharing: true,
   allowTypingIndicators: true,
   requireBiometricPolicy: false,
   maintenanceMode: false,
@@ -704,6 +708,19 @@ export async function updateUserPreferences(
   }
 }
 
+export async function updateUserPresence(uid: string, presence: UserPresence): Promise<void> {
+  if (!uid) return;
+  const dirRef = doc(db, 'userDirectory', uid);
+  try {
+    await updateDoc(dirRef, {
+      presence,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal background presence sync (e.g. offline, tab closing, or doc bootstrapping)
+  }
+}
+
 export async function updateUserProfileAndDirectory(
   uid: string,
   email: string,
@@ -1156,7 +1173,8 @@ export async function setChatTypingState(
   uid: string,
   displayName: string,
   memberUids: string[],
-  isTyping: boolean
+  isTyping: boolean,
+  activity: 'typing' | 'recording' = 'typing'
 ): Promise<void> {
   const typingRef = doc(db, 'chats', chatId, 'typing', uid);
   try {
@@ -1165,6 +1183,7 @@ export async function setChatTypingState(
       displayName: displayName.slice(0, 80) || 'User',
       memberUids,
       isTyping,
+      activity,
       updatedAt: serverTimestamp(),
     });
   } catch {
@@ -1220,6 +1239,10 @@ export async function saveWorkspaceSettings(
     allowVoiceCalls: settings.allowVoiceCalls,
     allowVideoCalls: settings.allowVideoCalls !== false,
     allowMediaSharing: settings.allowMediaSharing,
+    allowStatuses: settings.allowStatuses !== false,
+    allowVoiceNotes: settings.allowVoiceNotes !== false,
+    allowStickersAndReactions: settings.allowStickersAndReactions !== false,
+    allowLocationSharing: settings.allowLocationSharing !== false,
     allowTypingIndicators: settings.allowTypingIndicators,
     requireBiometricPolicy: settings.requireBiometricPolicy,
     maintenanceMode: settings.maintenanceMode,
@@ -1236,7 +1259,7 @@ export async function saveWorkspaceSettings(
       actorUid,
       actorName,
       'UPDATE_POLICY',
-      `Updated workspace policy (v${payload.latestVersion}, Voice=${payload.allowVoiceCalls}, Video=${payload.allowVideoCalls}, Media=${payload.allowMediaSharing}, Typing=${payload.allowTypingIndicators})`
+      `Updated workspace policy (v${payload.latestVersion}, Voice=${payload.allowVoiceCalls}, Video=${payload.allowVideoCalls}, Media=${payload.allowMediaSharing}, Status=${payload.allowStatuses}, Audio=${payload.allowVoiceNotes})`
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'appSettings/global');
@@ -2108,21 +2131,13 @@ export async function markStatusViewed(statusId: string, uid: string): Promise<v
   }
 }
 
-export function canViewerSeeOnlineStatus(
-  entry:
-    | Pick<UserDirectoryEntry, 'uid' | 'presence' | 'onlineVisibility' | 'onlineVisibleUids'>
-    | undefined,
-  viewerUid: string
-): boolean {
-  if (!entry) return false;
-  if (entry.uid === viewerUid) return true;
-  const vis = entry.onlineVisibility || 'everyone';
-  if (vis === 'nobody') return false;
-  if (vis === 'specific') {
-    return Array.isArray(entry.onlineVisibleUids) && entry.onlineVisibleUids.includes(viewerUid);
-  }
-  return true;
-}
+export {
+  PRESENCE_STALE_MS,
+  extractTimestampMillis,
+  resolveEffectivePresence,
+  canViewerSeeOnlineStatus,
+  formatPeerLastSeenLabel,
+} from './presence';
 
 export function canViewerSeeProfile(
   entry:
@@ -5410,25 +5425,39 @@ export async function startOrPingLiveLocationShare(input: {
 }): Promise<LiveLocationShare> {
   const safeDurationMins = Math.max(1, Math.min(1440, Math.round(input.durationMinutes)));
   const coords = formatLiveCoords(input.lat, input.lng, input.precisionMode);
+  const chatRef = doc(db, 'chats', input.chat.id);
   const locRef = doc(db, 'chats', input.chat.id, 'liveLocations', input.uid);
   const now = Date.now();
 
   try {
     const result = await runTransaction(db, async (tx) => {
-      const snap = await tx.get(locRef);
+      const [chatSnap, snap] = await Promise.all([tx.get(chatRef), tx.get(locRef)]);
       const existing = snap.exists() ? (snap.data() as Partial<LiveLocationShare>) : null;
+      const authoritativeMemberUids =
+        chatSnap.exists() && Array.isArray((chatSnap.data() as Partial<ChatRoom>).memberUids)
+          ? (chatSnap.data() as ChatRoom).memberUids
+          : input.chat.memberUids;
+      const existingStartedAtMs =
+        typeof existing?.startedAtMs === 'number' && Number.isFinite(existing.startedAtMs)
+          ? existing.startedAtMs
+          : 0;
+      const monotonicNow = Math.max(now, existingStartedAtMs);
+
       const shouldResetTimer =
         Boolean(input.isInitialStart) ||
         !existing ||
         existing.status === 'stopped' ||
-        (existing.expiresAtMs || 0) <= now;
+        (existing.expiresAtMs || 0) <= monotonicNow;
 
-      const startedAtMs = shouldResetTimer ? now : existing!.startedAtMs || now;
+      const startedAtMs = shouldResetTimer
+        ? monotonicNow
+        : existingStartedAtMs || monotonicNow;
+      const lastPingAtMs = Math.max(monotonicNow, startedAtMs);
       const expiresAtMs = shouldResetTimer
-        ? now + safeDurationMins * 60_000
+        ? lastPingAtMs + safeDurationMins * 60_000
         : Math.min(
-            now + 1440 * 60_000,
-            Math.max(existing!.expiresAtMs || now + safeDurationMins * 60_000, now + 60_000)
+            lastPingAtMs + 1440 * 60_000,
+            Math.max(existing!.expiresAtMs || lastPingAtMs + safeDurationMins * 60_000, lastPingAtMs + 60_000)
           );
       const updatesCount =
         shouldResetTimer || !existing
@@ -5439,17 +5468,17 @@ export async function startOrPingLiveLocationShare(input: {
         chatId: input.chat.id,
         uid: input.uid,
         displayName: (input.displayName || 'ClearLine User').trim().slice(0, 80) || 'ClearLine User',
-        memberUids: input.chat.memberUids,
+        memberUids: authoritativeMemberUids,
         lat: coords.lat,
         lng: coords.lng,
         precisionMode: input.precisionMode,
         transportMode: input.transportMode,
         durationMinutes: safeDurationMins,
-        updatesCount,
+        updatesCount: Math.min(100000, updatesCount),
         status: 'active',
         startedAtMs,
         expiresAtMs,
-        lastPingAtMs: now,
+        lastPingAtMs,
         updatedAt: serverTimestamp(),
       };
 
@@ -5500,8 +5529,9 @@ export async function extendLiveLocationShare(
       const snap = await tx.get(locRef);
       if (!snap.exists()) return;
       const existing = snap.data() as LiveLocationShare;
-      const baseMs = Math.max(now, existing.expiresAtMs || now);
-      const maxCapMs = now + 1440 * 60_000;
+      const safeNow = Math.max(now, existing.startedAtMs || 0);
+      const baseMs = Math.max(safeNow, existing.expiresAtMs || safeNow);
+      const maxCapMs = safeNow + 1440 * 60_000;
       const nextExpiresAtMs = Math.min(maxCapMs, baseMs + Math.round(addMinutes) * 60_000);
       const nextDurationMins = Math.max(
         1,
@@ -5510,7 +5540,7 @@ export async function extendLiveLocationShare(
       tx.update(locRef, {
         expiresAtMs: nextExpiresAtMs,
         durationMinutes: nextDurationMins,
-        lastPingAtMs: now,
+        lastPingAtMs: safeNow,
         status: 'active',
         updatedAt: serverTimestamp(),
       });
@@ -5529,9 +5559,11 @@ export async function setLiveLocationStatus(
   try {
     const snap = await getDoc(locRef);
     if (!snap.exists()) return;
+    const existing = snap.data() as Partial<LiveLocationShare>;
+    const safePingMs = Math.max(Date.now(), existing.startedAtMs || 0);
     await updateDoc(locRef, {
       status,
-      lastPingAtMs: Date.now(),
+      lastPingAtMs: safePingMs,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

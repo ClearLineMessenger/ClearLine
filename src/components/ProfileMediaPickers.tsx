@@ -204,7 +204,7 @@ export const SocialLinksEditor: React.FC<{
   links: SocialProfileLink[];
   onChange: (links: SocialProfileLink[]) => void;
 }> = ({ links, onChange }) => {
-  const [platform, setPlatform] = useState<SocialLinkPlatform>('whatsapp');
+  const [platform, setPlatform] = useState<SocialLinkPlatform>('signal');
   const [value, setValue] = useState('');
   const [label, setLabel] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
@@ -251,7 +251,7 @@ export const SocialLinksEditor: React.FC<{
         </span>
       </div>
       <p className="text-xs text-slate-500 dark:text-slate-400">
-        Add WhatsApp, Signal, Telegram, Instagram, X, YouTube, Discord, or website links and
+        Add Signal, Telegram, Instagram, X, YouTube, Discord, or website links and
         usernames so contacts can reach you anywhere.
       </p>
 

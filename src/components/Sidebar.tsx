@@ -44,7 +44,12 @@ import {
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
 import { LanguagePicker } from './LanguagePicker';
 import { OnboardingChecklistCard } from './OnboardingChecklistCard';
-import { canViewerSeeOnlineStatus, lookupUserByEmailOrUid } from '../lib/chatService';
+import {
+  canViewerSeeOnlineStatus,
+  formatPeerLastSeenLabel,
+  lookupUserByEmailOrUid,
+  resolveEffectivePresence,
+} from '../lib/chatService';
 import { getLocaleOption } from '../lib/locales';
 import { useTranslation } from '../lib/i18n';
 import { resolveAvatarAppearance } from '../lib/profileVisuals';
@@ -75,6 +80,8 @@ interface SidebarProps {
   archivedChatIds: string[];
   archivedMessagesCount: number;
   peerDirectories: Record<string, UserDirectoryEntry>;
+  savedContactUidSet?: Set<string>;
+  nowMs?: number;
   activeChatId: string | null;
   statusPosts: StatusPost[];
   onSelectChat: (chatId: string) => void;
@@ -122,6 +129,8 @@ interface SidebarProps {
   hasKeyBackup?: boolean;
   onOpenKeyBackup?: () => void;
   onOpenProfileSetup?: () => void;
+  onEnableBrowserNotifications?: () => Promise<void>;
+  allowStatuses?: boolean;
 }
 
 function formatShortTime(tsMs: number | undefined, locale: string): string {
@@ -158,6 +167,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   archivedChatIds,
   archivedMessagesCount,
   peerDirectories,
+  savedContactUidSet,
+  nowMs,
   activeChatId,
   onOpenProfileSetup,
   statusPosts,
@@ -202,6 +213,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   unreadCounts,
   hasKeyBackup = false,
   onOpenKeyBackup,
+  onEnableBrowserNotifications,
+  allowStatuses = true,
 }) => {
   const { t } = useTranslation(locale);
   const [searchQuery, setSearchQuery] = useState('');
@@ -210,6 +223,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [showLanguagePicker, setShowLanguagePicker] = useState(false);
   const [inlinePeopleMatch, setInlinePeopleMatch] = useState<UserDirectoryEntry | null>(null);
   const [searchingPeople, setSearchingPeople] = useState(false);
+  const [notifPromptDismissed, setNotifPromptDismissed] = useState(() => {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem('clearline_notif_prompt_dismissed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [enablingNotifs, setEnablingNotifs] = useState(false);
   const hasCustomOrPresetAvatar = resolveAvatarAppearance(profile).type !== 'initials';
 
   useEffect(() => {
@@ -241,31 +262,48 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [searchQuery, profile.uid]);
 
-  const groupedStatuses = useMemo(() => {
+  const { myStatusGroup, otherStatusGroups, totalUnseenAuthors } = useMemo(() => {
     const map = new Map<
       string,
-      { authorId: string; authorName: string; count: number; latestMs: number }
+      {
+        authorId: string;
+        authorName: string;
+        count: number;
+        latestMs: number;
+        hasUnseen: boolean;
+        totalViews: number;
+      }
     >();
     statusPosts.forEach((post) => {
       const ms = post.createdAt?.toMillis?.() ?? 0;
+      const isMine = post.authorId === profile.uid;
+      const isUnseen = !isMine && !(post.viewedBy || []).includes(profile.uid);
+      const viewsCount = (post.viewedBy || []).filter((uid) => uid !== post.authorId).length;
       const existing = map.get(post.authorId);
       if (existing) {
         existing.count += 1;
         existing.latestMs = Math.max(existing.latestMs, ms);
+        existing.hasUnseen = existing.hasUnseen || isUnseen;
+        existing.totalViews += viewsCount;
       } else {
         map.set(post.authorId, {
           authorId: post.authorId,
           authorName: post.authorName,
           count: 1,
           latestMs: ms,
+          hasUnseen: isUnseen,
+          totalViews: viewsCount,
         });
       }
     });
-    return Array.from(map.values()).sort((a, b) => {
-      if (a.authorId === profile.uid) return -1;
-      if (b.authorId === profile.uid) return 1;
+    const own = map.get(profile.uid) || null;
+    if (own) map.delete(profile.uid);
+    const others = Array.from(map.values()).sort((a, b) => {
+      if (a.hasUnseen !== b.hasUnseen) return a.hasUnseen ? -1 : 1;
       return b.latestMs - a.latestMs;
     });
+    const unseenCount = others.filter((g) => g.hasUnseen).length;
+    return { myStatusGroup: own, otherStatusGroups: others, totalUnseenAuthors: unseenCount };
   }, [statusPosts, profile.uid]);
 
   const filteredChats = useMemo(() => {
@@ -480,7 +518,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside className="flex h-full w-full flex-col border-r border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#111B21]">
-      {/* WhatsApp-Style Top Header */}
+      {/* Top Header */}
       <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-[#E9EDEF] dark:border-[#222E35]">
         <div className="flex items-center gap-2 min-w-0">
           <button
@@ -732,6 +770,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Collapsible Status Updates Strip */}
+      {allowStatuses && (
       <div className="px-3 py-2 border-b border-[#E9EDEF] dark:border-[#222E35]">
         <div className="flex items-center justify-between gap-2">
           <button
@@ -741,17 +780,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#667781] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-[#E9EDEF] cursor-pointer"
           >
             <span>{t('statusUpdates')}</span>
+            {totalUnseenAuthors > 0 && (
+              <span className="h-2 w-2 rounded-full bg-[#25D366] shrink-0" aria-hidden="true" />
+            )}
             {showStatusStrip ? (
               <ChevronUp className="h-3.5 w-3.5" />
             ) : (
               <ChevronDown className="h-3.5 w-3.5" />
             )}
           </button>
-          <div className="flex items-center gap-2">
-            {!showStatusStrip && groupedStatuses.length > 0 && (
-              <span className="font-mono text-[11px] tabular-nums text-[#008069] dark:text-[#00A884]">
-                {groupedStatuses.length} active
-              </span>
+          <div className="flex items-center gap-2.5">
+            {(myStatusGroup || otherStatusGroups.length > 0) && (
+              <button
+                type="button"
+                onClick={() => onOpenStatusViewer('')}
+                className="text-[11px] font-semibold text-[#008069] dark:text-[#00A884] hover:underline cursor-pointer"
+              >
+                {!showStatusStrip && otherStatusGroups.length > 0
+                  ? `Updates (${otherStatusGroups.length + (myStatusGroup ? 1 : 0)})`
+                  : 'All Updates'}
+              </button>
             )}
             <button
               type="button"
@@ -765,25 +813,64 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {showStatusStrip && (
           <div className="mt-2 flex items-center gap-3 overflow-x-auto pb-0.5">
-            <motion.button
-              whileHover={{ scale: 1.04 }}
-              whileTap={{ scale: 0.94 }}
-              type="button"
-              onClick={onOpenStatusComposer}
-              aria-label="Add text, photo, or video status"
-              className="flex flex-col items-center gap-1 shrink-0 min-w-[56px] min-h-[44px] cursor-pointer group"
-            >
-              <div className="h-11 w-11 rounded-full border-2 border-dashed border-[#00A884]/70 bg-[#00A884]/10 flex items-center justify-center text-[#008069] dark:text-[#00A884] group-hover:bg-[#00A884]/20 transition-colors">
-                <Plus className="h-5 w-5" />
+            {/* My Status Tile (View own stories if present, quick + badge to add) */}
+            <div className="flex flex-col items-center gap-1 shrink-0 min-w-[56px]">
+              <div className="relative">
+                <motion.button
+                  whileHover={{ scale: 1.04 }}
+                  whileTap={{ scale: 0.94 }}
+                  type="button"
+                  onClick={() =>
+                    myStatusGroup ? onOpenStatusViewer(profile.uid) : onOpenStatusComposer()
+                  }
+                  aria-label={
+                    myStatusGroup
+                      ? `View my ${myStatusGroup.count} active status updates`
+                      : 'Add text, photo, or video status'
+                  }
+                  className="cursor-pointer block rounded-full focus:outline-none"
+                >
+                  <div
+                    className={`p-[2px] rounded-full ${
+                      myStatusGroup
+                        ? 'bg-gradient-to-tr from-[#25D366] to-[#00A884]'
+                        : 'border-2 border-dashed border-[#00A884]/60 bg-[#00A884]/5'
+                    }`}
+                  >
+                    <div className="h-10 w-10 rounded-full bg-white dark:bg-[#111B21] p-[2px]">
+                      <ProfileAvatar
+                        avatarDataUrl={profile.avatarDataUrl}
+                        photoURL={profile.photoURL}
+                        displayName={profile.displayName}
+                        className="h-full w-full rounded-full"
+                        textClassName="text-xs font-semibold"
+                        iconClassName="h-4 w-4"
+                        emojiClassName="text-base leading-none"
+                        fallbackBgClassName="bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                      />
+                    </div>
+                  </div>
+                </motion.button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenStatusComposer();
+                  }}
+                  aria-label="Add new status update"
+                  title="Add new status"
+                  className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-full bg-[#25D366] text-[#111B21] border-2 border-white dark:border-[#111B21] flex items-center justify-center shadow-xs hover:scale-105 transition-transform cursor-pointer"
+                >
+                  <Plus className="h-3 w-3 stroke-[2.75]" />
+                </button>
               </div>
               <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF] truncate max-w-[60px]">
-                {t('addStatus')}
+                {myStatusGroup ? 'My status' : t('addStatus')}
               </span>
-            </motion.button>
+            </div>
 
-            {groupedStatuses.map((group) => {
-              const isMine = group.authorId === profile.uid;
-              const statusPeer = isMine ? null : peerDirectories[group.authorId];
+            {otherStatusGroups.map((group) => {
+              const statusPeer = peerDirectories[group.authorId];
               return (
                 <motion.button
                   key={group.authorId}
@@ -791,14 +878,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   whileTap={{ scale: 0.94 }}
                   type="button"
                   onClick={() => onOpenStatusViewer(group.authorId)}
-                  aria-label={`View status updates by ${isMine ? 'you' : group.authorName}`}
+                  aria-label={`View ${group.hasUnseen ? 'unseen ' : ''}status updates by ${group.authorName}`}
                   className="flex flex-col items-center gap-1 shrink-0 min-w-[56px] min-h-[44px] cursor-pointer"
                 >
-                  <div className="relative p-[2px] rounded-full bg-gradient-to-tr from-[#25D366] to-[#00A884]">
+                  <div
+                    className={`relative p-[2px] rounded-full ${
+                      group.hasUnseen
+                        ? 'bg-gradient-to-tr from-[#25D366] to-[#00A884]'
+                        : 'bg-[#8696A0]/55 dark:bg-[#8696A0]/40'
+                    }`}
+                  >
                     <div className="h-10 w-10 rounded-full bg-white dark:bg-[#111B21] p-[2px]">
                       <ProfileAvatar
-                        avatarDataUrl={isMine ? profile.avatarDataUrl : statusPeer?.avatarDataUrl}
-                        photoURL={isMine ? profile.photoURL : statusPeer?.photoURL}
+                        avatarDataUrl={statusPeer?.avatarDataUrl}
+                        photoURL={statusPeer?.photoURL}
                         displayName={group.authorName}
                         className="h-full w-full rounded-full"
                         textClassName="text-xs font-semibold"
@@ -808,13 +901,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       />
                     </div>
                     {group.count > 1 && (
-                      <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-[#25D366] text-[10px] font-mono font-bold text-[#111B21] flex items-center justify-center tabular-nums">
+                      <span
+                        className={`absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full text-[10px] font-mono font-bold flex items-center justify-center tabular-nums ${
+                          group.hasUnseen
+                            ? 'bg-[#25D366] text-[#111B21]'
+                            : 'bg-slate-500 text-white'
+                        }`}
+                      >
                         {group.count}
                       </span>
                     )}
                   </div>
-                  <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF] truncate max-w-[60px]">
-                    {isMine ? 'My Status' : group.authorName.split(' ')[0]}
+                  <span
+                    className={`text-[11px] truncate max-w-[60px] ${
+                      group.hasUnseen
+                        ? 'font-semibold text-[#111B21] dark:text-[#E9EDEF]'
+                        : 'font-normal text-[#667781] dark:text-[#8696A0]'
+                    }`}
+                  >
+                    {group.authorName.split(' ')[0]}
                   </span>
                 </motion.button>
               );
@@ -822,9 +927,60 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Conversation List */}
       <div className="flex-1 overflow-y-auto divide-y divide-[#E9EDEF] dark:divide-[#222E35]">
+        {onEnableBrowserNotifications &&
+          !notifPromptDismissed &&
+          typeof Notification !== 'undefined' &&
+          Notification.permission === 'default' && (
+            <div className="px-3.5 py-2.5 bg-[#E7FCE3]/70 dark:bg-[#0A332C]/80 border-b border-[#E9EDEF] dark:border-[#222E35] flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="h-8 w-8 rounded-full bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] flex items-center justify-center shrink-0">
+                  <Bell className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                    Turn on message &amp; call alerts
+                  </p>
+                  <p className="text-[11px] text-[#54656F] dark:text-[#AEBAC1] truncate">
+                    Get instant alerts even when minimized
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={enablingNotifs}
+                  onClick={() => {
+                    setEnablingNotifs(true);
+                    void onEnableBrowserNotifications().finally(() => {
+                      setEnablingNotifs(false);
+                    });
+                  }}
+                  className="min-h-[32px] px-3 rounded-full bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] text-[11px] font-semibold hover:opacity-90 cursor-pointer disabled:opacity-60"
+                >
+                  {enablingNotifs ? '...' : 'Turn On'}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Dismiss notification prompt"
+                  onClick={() => {
+                    setNotifPromptDismissed(true);
+                    try {
+                      localStorage.setItem('clearline_notif_prompt_dismissed', 'true');
+                    } catch {
+                      // Ignore storage errors
+                    }
+                  }}
+                  className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         {!searchQuery.trim() && filter !== 'archived' && (
           <OnboardingChecklistCard
             uid={profile.uid}
@@ -897,8 +1053,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 ? chat.memberUids.find((uid) => uid !== profile.uid)
                 : undefined;
             const peerEntry = peerUid ? peerDirectories[peerUid] : undefined;
-            const showPeerPresence = canViewerSeeOnlineStatus(peerEntry, profile.uid);
-            const peerPresence = showPeerPresence ? peerEntry?.presence : undefined;
+            const isSavedPeer = Boolean(peerUid && savedContactUidSet?.has(peerUid));
+            const effectiveNowMs = nowMs ?? Date.now();
+            const showPeerPresence = canViewerSeeOnlineStatus(peerEntry, profile.uid, {
+              isSavedContact: isSavedPeer,
+            });
+            const peerPresence = showPeerPresence
+              ? resolveEffectivePresence(peerEntry, effectiveNowMs)
+              : undefined;
+            const peerStatusTooltip = showPeerPresence
+              ? formatPeerLastSeenLabel(peerEntry, profile.uid, locale, effectiveNowMs, {
+                  isSavedContact: isSavedPeer,
+                })
+              : undefined;
             const participantSubtitle =
               chat.type === 'group' && (participantNamesMap[chat.id] || []).length > 0
                 ? participantNamesMap[chat.id].join(', ')
@@ -931,7 +1098,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     aria-label={
                       avatarTargetUid ? `View ${chat.title} profile` : `Open ${chat.title}`
                     }
-                    title={avatarTargetUid ? `View ${chat.title}'s profile` : chat.title}
+                    title={
+                      avatarTargetUid
+                        ? `${chat.title}${peerStatusTooltip ? ` · ${peerStatusTooltip}` : ''}`
+                        : chat.title
+                    }
                     className={`relative h-12 w-12 rounded-full flex items-center justify-center shrink-0 text-sm font-semibold cursor-pointer ${
                       chat.type === 'self'
                         ? 'bg-[#008069]/15 dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'

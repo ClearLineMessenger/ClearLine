@@ -2,7 +2,7 @@ import type { Timestamp } from 'firebase/firestore';
 
 export type ThemePreference = 'dark' | 'light';
 export type UserPresence = 'online' | 'away' | 'offline';
-export type OnlineVisibility = 'everyone' | 'nobody' | 'specific';
+export type OnlineVisibility = 'everyone' | 'contacts' | 'nobody' | 'specific';
 export type ProfileVisibility = 'public' | 'private' | 'specific';
 export type MessagePermission = 'everyone' | 'contacts' | 'followers';
 export type CallPermission = 'everyone' | 'contacts' | 'nobody';
@@ -191,12 +191,15 @@ export interface ChatMember {
   joinedAt: Timestamp;
 }
 
+export type TypingActivity = 'typing' | 'recording';
+
 export interface TypingIndicatorDoc {
   id: string;
   uid: string;
   displayName: string;
   memberUids: string[];
   isTyping: boolean;
+  activity?: TypingActivity;
   updatedAt: Timestamp | null;
 }
 
@@ -229,10 +232,17 @@ export interface EncryptedMediaChunk {
   iv: string;
 }
 
+export interface StickerMessageMeta {
+  id: string;
+  packId: string;
+  label: string;
+}
+
 export interface DecryptedPayload {
   text: string;
   mediaDataUrl?: string;
   forwarded?: boolean;
+  sticker?: StickerMessageMeta;
 }
 
 export interface DecryptedMessage {
@@ -249,6 +259,7 @@ export interface DecryptedMessage {
   chunkCount?: number;
   replyToId?: string;
   forwarded?: boolean;
+  sticker?: StickerMessageMeta;
   reactions?: Record<string, string[]>;
   editCount?: number;
   lastEditedAtMs?: number;
@@ -368,6 +379,7 @@ export interface OfflineOutboxItem {
   encryptedChunks?: EncryptedMediaChunk[];
   replyToId?: string;
   forwarded?: boolean;
+  sticker?: StickerMessageMeta;
   localTextPreview: string;
   localMediaDataUrl?: string;
   expiresAtMs?: number;
@@ -378,6 +390,10 @@ export interface WorkspaceSettings {
   allowVoiceCalls: boolean;
   allowVideoCalls?: boolean;
   allowMediaSharing: boolean;
+  allowStatuses?: boolean;
+  allowVoiceNotes?: boolean;
+  allowStickersAndReactions?: boolean;
+  allowLocationSharing?: boolean;
   allowTypingIndicators: boolean;
   requireBiometricPolicy: boolean;
   maintenanceMode: boolean;

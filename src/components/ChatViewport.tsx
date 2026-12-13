@@ -29,6 +29,7 @@ import {
   Italic,
   Languages,
   Layers,
+  Loader2,
   LocateFixed,
   Lock,
   MapPin,
@@ -46,6 +47,7 @@ import {
   Plus,
   Quote,
   Radio,
+  RefreshCw,
   Reply,
   Search,
   Send,
@@ -57,13 +59,16 @@ import {
   Upload,
   User as UserIcon,
   Video,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
 import {
   AnimatedEmojiReactionsBar,
   DoubleTapHeartBurst,
+  EmojiAndStickerPicker,
 } from './AnimatedEmojiReactions';
+import { StickerGraphic } from './StickerGraphic';
 import {
   MessageActionsPopover,
   type AnchorRectSnapshot,
@@ -77,11 +82,14 @@ import { translateBatchTexts, translateSingleText } from '../lib/translator';
 import { resolveChatWallpaperStyle } from '../lib/chatWallpapers';
 import {
   buildEncryptedLocationMessageText,
+  buildOsmDirectionsUrl,
+  buildOsmEmbedUrl,
   buildOsmMapUrl,
   computeHaversineKm,
   detectDeviceGpsLocation,
   parseSharedLocationText,
   searchWorldwidePlaces,
+  type GeoLocationResult,
   type WorldwidePlaceSuggestion,
 } from '../lib/geolocation';
 import type {
@@ -95,13 +103,16 @@ import type {
   LiveLocationTransportMode,
   MessageKind,
   ReportTargetInput,
+  StickerMessageMeta,
   ThemePreference,
+  TypingActivity,
   UserDirectoryEntry,
   WorkspaceSettings,
 } from '../types/chat';
 import { compressImageToFit, readBlobAsDataUrl } from '../lib/crypto';
 import { ProfileAvatar } from './ProfileMediaVisuals';
 import { sanitizeSafeExternalUrl, sanitizeSafeImageSrc } from '../lib/urlSafety';
+import type { StickerDefinition } from '../lib/stickers';
 
 const DISAPPEARING_TIMER_OPTIONS: Array<{ sec: number; shortLabel: string; label: string }> = [
   { sec: 0, shortLabel: 'Off', label: 'Off' },
@@ -127,10 +138,17 @@ function formatMessageExpiresIn(expiresAtMs: number, nowMs: number): string {
   return `${Math.ceil(diffHrs / 24)}d`;
 }
 
-const COMPOSER_EMOJI_SET = [
-  '😀', '😂', '😍', '🥳', '🙏', '👍', '🔥', '❤️',
-  '🎉', '🤔', '😎', '😭', '🙌', '✅', '🚀', '✨',
-];
+interface StagedAttachment {
+  id: string;
+  kind: 'image' | 'file';
+  dataUrl: string;
+  mimeType: string;
+  name: string;
+  size: number;
+  isVideo?: boolean;
+}
+
+const DEFAULT_LIVE_LEVELS = [18, 22, 16, 26, 20, 18, 24, 16, 20, 25, 18, 22, 16, 20];
 
 interface ChatViewportProps {
   chat: ChatRoom | null;
@@ -140,6 +158,10 @@ interface ChatViewportProps {
   theme: ThemePreference;
   customization?: ChatCustomization;
   typingPeers: string[];
+  recordingPeers?: string[];
+  isOnline?: boolean;
+  voicePlaybackSpeed?: 1 | 1.5 | 2;
+  voiceAutoPlayNext?: boolean;
   peerEntry?: UserDirectoryEntry;
   peerOnlineStatusLabel?: string;
   isChatArchived?: boolean;
@@ -150,8 +172,9 @@ interface ChatViewportProps {
   enterToSend?: boolean;
   imageQualityPreset?: 'standard' | 'saver';
   onOpenUserProfile?: (uid: string) => void;
-  onTypingActivity: (isTyping: boolean) => void;
+  onTypingActivity: (isTyping: boolean, activity?: TypingActivity) => void;
   onBackMobile: () => void;
+  onCloseChat?: () => void;
   onSendMessage: (input: {
     kind: MessageKind;
     text: string;
@@ -160,6 +183,7 @@ interface ChatViewportProps {
     mediaName?: string;
     mediaSize?: number;
     replyToId?: string;
+    sticker?: StickerMessageMeta;
   }) => Promise<void>;
   onDeleteMessage: (messageId: string) => Promise<void>;
   onToggleReaction: (messageId: string, emoji: string) => Promise<void>;
@@ -287,6 +311,14 @@ function formatTypingLabel(names: string[]): string {
   if (names.length === 2) return `${names[0]} and ${names[1]} are typing...`;
   const extra = names.length - 2;
   return `${names[0]}, ${names[1]} and ${extra} other${extra === 1 ? '' : 's'} are typing...`;
+}
+
+function formatRecordingLabel(names: string[]): string {
+  if (names.length === 0) return '';
+  if (names.length === 1) return `${names[0]} is recording audio...`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} are recording audio...`;
+  const extra = names.length - 2;
+  return `${names[0]}, ${names[1]} and ${extra} other${extra === 1 ? '' : 's'} are recording audio...`;
 }
 
 function getSmartReplySuggestions(target: DecryptedMessage | null): string[] {
@@ -491,6 +523,10 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   theme,
   customization,
   typingPeers,
+  recordingPeers = [],
+  isOnline = true,
+  voicePlaybackSpeed = 1,
+  voiceAutoPlayNext = true,
   peerEntry,
   peerOnlineStatusLabel,
   isChatArchived = false,
@@ -503,6 +539,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onOpenUserProfile,
   onTypingActivity,
   onBackMobile,
+  onCloseChat,
   onSendMessage,
   onDeleteMessage,
   onToggleReaction,
@@ -614,25 +651,33 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const [formatBarOpen, setFormatBarOpen] = useState(false);
   const [dictating, setDictating] = useState(false);
   const [recordingPaused, setRecordingPaused] = useState(false);
+  const [recordingLevels, setRecordingLevels] = useState<number[]>(DEFAULT_LIVE_LEVELS);
   const [pendingVoiceNote, setPendingVoiceNote] = useState<{
     dataUrl: string;
     mimeType: string;
     size: number;
     durationSec: number;
   } | null>(null);
-  const [pendingAttachment, setPendingAttachment] = useState<{
-    kind: 'image' | 'file';
-    dataUrl: string;
-    mimeType: string;
-    name: string;
-    size: number;
-    isVideo?: boolean;
-  } | null>(null);
+  const [pendingAttachments, setPendingAttachments] = useState<StagedAttachment[]>([]);
+  const [sendingProgress, setSendingProgress] = useState<{ current: number; total: number } | null>(
+    null
+  );
+  const [queuedAutoPlay, setQueuedAutoPlay] = useState<{ msgId: string; nonce: number } | null>(
+    null
+  );
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [isNearBottom, setIsNearBottom] = useState(true);
   const [unreadWhileScrolled, setUnreadWhileScrolled] = useState(0);
 
   const [showLiveLocationModal, setShowLiveLocationModal] = useState(false);
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [locationDetecting, setLocationDetecting] = useState(false);
+  const [locationDetectError, setLocationDetectError] = useState<string | null>(null);
+  const [locationCoarsen, setLocationCoarsen] = useState(false);
+  const [locationPreview, setLocationPreview] = useState<GeoLocationResult | null>(null);
+  const [selectedPickerPlace, setSelectedPickerPlace] = useState<WorldwidePlaceSuggestion | null>(
+    null
+  );
   const [disappearingPickerOpen, setDisappearingPickerOpen] = useState(false);
   const [savingDisappearingTimer, setSavingDisappearingTimer] = useState(false);
   const [liveNowMs, setLiveNowMs] = useState(() => Date.now());
@@ -659,10 +704,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const prevChatIdRef = useRef<string | null>(null);
   const prevMsgCountRef = useRef(0);
+  const pendingScrollToBottomChatRef = useRef<string | null>(null);
   const dragDepthRef = useRef(0);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRafRef = useRef<number | null>(null);
+  const recordingPingTimerRef = useRef<number | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const cancelRecordingRef = useRef(false);
   const previewOnStopRef = useRef(false);
@@ -678,6 +727,22 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const lastTypingEmitRef = useRef(0);
   const typingTimeoutRef = useRef<number | null>(null);
 
+  const cleanupAudioAnalyser = () => {
+    if (analyserRafRef.current !== null) {
+      window.cancelAnimationFrame(analyserRafRef.current);
+      analyserRafRef.current = null;
+    }
+    if (recordingPingTimerRef.current !== null) {
+      window.clearInterval(recordingPingTimerRef.current);
+      recordingPingTimerRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => undefined);
+      audioCtxRef.current = null;
+    }
+    setRecordingLevels(DEFAULT_LIVE_LEVELS);
+  };
+
   const clearTypingSignal = () => {
     if (typingTimeoutRef.current !== null) {
       window.clearTimeout(typingTimeoutRef.current);
@@ -685,7 +750,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     }
     if (typingActiveRef.current) {
       typingActiveRef.current = false;
-      onTypingActivity(false);
+      onTypingActivity(false, 'typing');
     }
   };
 
@@ -697,16 +762,36 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   };
 
   useEffect(() => {
-    const chatChanged = prevChatIdRef.current !== (chat?.id || null);
+    const currentChatId = chat?.id || null;
+    const chatChanged = prevChatIdRef.current !== currentChatId;
     const addedCount = messages.length - prevMsgCountRef.current;
-    prevChatIdRef.current = chat?.id || null;
+    prevChatIdRef.current = currentChatId;
     prevMsgCountRef.current = messages.length;
 
     if (searchOpen) return;
     if (chatChanged) {
+      pendingScrollToBottomChatRef.current = currentChatId;
       setIsNearBottom(true);
       setUnreadWhileScrolled(0);
-      bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+      if (messages.length > 0) {
+        pendingScrollToBottomChatRef.current = null;
+        requestAnimationFrame(() => {
+          bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+        });
+      }
+      return;
+    }
+    if (
+      currentChatId &&
+      pendingScrollToBottomChatRef.current === currentChatId &&
+      messages.length > 0
+    ) {
+      pendingScrollToBottomChatRef.current = null;
+      setIsNearBottom(true);
+      setUnreadWhileScrolled(0);
+      requestAnimationFrame(() => {
+        bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+      });
       return;
     }
     if (addedCount > 0) {
@@ -744,7 +829,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     setEmojiOpen(false);
     setFormatBarOpen(false);
     setPendingVoiceNote(null);
-    setPendingAttachment(null);
+    setPendingAttachments([]);
+    setSendingProgress(null);
+    setQueuedAutoPlay(null);
     setIsDraggingFile(false);
     dragDepthRef.current = 0;
     setRecordingPaused(false);
@@ -752,6 +839,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     setEditingMessageText('');
     setClearHistoryModalOpen(false);
     setShowLiveLocationModal(false);
+    setShowLocationPicker(false);
+    setLocationDetectError(null);
+    setSelectedPickerPlace(null);
     setDisappearingPickerOpen(false);
     if (dictationRecRef.current) {
       try {
@@ -766,6 +856,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       window.clearInterval(recordTimerRef.current);
       recordTimerRef.current = null;
     }
+    cleanupAudioAnalyser();
     cancelRecordingRef.current = true;
     setRecording(false);
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -991,8 +1082,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         } else if (editingMessageId) {
           setEditingMessageId(null);
           setEditingMessageText('');
-        } else if (pendingAttachment) {
-          setPendingAttachment(null);
+        } else if (pendingAttachments.length > 0) {
+          setPendingAttachments([]);
         } else if (replyTo) {
           setReplyTo(null);
         }
@@ -1011,7 +1102,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     emojiOpen,
     formatBarOpen,
     editingMessageId,
-    pendingAttachment,
+    pendingAttachments.length,
     replyTo,
   ]);
 
@@ -1021,6 +1112,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       if (burstTimerRef.current !== null) window.clearTimeout(burstTimerRef.current);
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       if (recordTimerRef.current !== null) window.clearInterval(recordTimerRef.current);
+      cleanupAudioAnalyser();
       cancelRecordingRef.current = true;
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         try {
@@ -1039,6 +1131,11 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const typingLabel = useMemo(
     () => (workspaceSettings.allowTypingIndicators ? formatTypingLabel(typingPeers) : ''),
     [typingPeers, workspaceSettings.allowTypingIndicators]
+  );
+
+  const recordingLabel = useMemo(
+    () => (workspaceSettings.allowTypingIndicators ? formatRecordingLabel(recordingPeers) : ''),
+    [recordingPeers, workspaceSettings.allowTypingIndicators]
   );
 
   const searchMatches = useMemo(() => {
@@ -1501,6 +1598,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const directPeerBlocked = chat.type === 'direct' && isPeerBlocked;
   const maintenanceBlocked = (workspaceSettings.maintenanceMode && !isAdmin) || directPeerBlocked;
   const mediaAllowed = workspaceSettings.allowMediaSharing && !maintenanceBlocked;
+  const voiceNotesAllowed =
+    workspaceSettings.allowVoiceNotes !== false && !maintenanceBlocked;
+  const stickersReactionsAllowed =
+    workspaceSettings.allowStickersAndReactions !== false && !maintenanceBlocked;
+  const locationSharingAllowed =
+    workspaceSettings.allowLocationSharing !== false && !maintenanceBlocked;
   const voiceAllowed = workspaceSettings.allowVoiceCalls && !maintenanceBlocked;
   const videoAllowed =
     workspaceSettings.allowVideoCalls !== false && !maintenanceBlocked;
@@ -1687,22 +1790,28 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = text.trim();
-    if ((!trimmed && !pendingAttachment) || !roomKeyReady || sending || maintenanceBlocked) return;
+    if ((!trimmed && pendingAttachments.length === 0) || !roomKeyReady || sending || maintenanceBlocked)
+      return;
     clearTypingSignal();
     setComposerError(null);
     setSending(true);
     try {
-      if (pendingAttachment) {
-        await onSendMessage({
-          kind: pendingAttachment.kind,
-          text: trimmed || pendingAttachment.name,
-          mediaDataUrl: pendingAttachment.dataUrl,
-          mediaMimeType: pendingAttachment.mimeType,
-          mediaName: pendingAttachment.name,
-          mediaSize: pendingAttachment.size,
-          replyToId: replyTo?.id,
-        });
-        setPendingAttachment(null);
+      if (pendingAttachments.length > 0) {
+        const snapshot = [...pendingAttachments];
+        for (let i = 0; i < snapshot.length; i += 1) {
+          const item = snapshot[i];
+          setSendingProgress({ current: i + 1, total: snapshot.length });
+          await onSendMessage({
+            kind: item.kind,
+            text: i === 0 && trimmed ? trimmed : item.name,
+            mediaDataUrl: item.dataUrl,
+            mediaMimeType: item.mimeType,
+            mediaName: item.name,
+            mediaSize: item.size,
+            replyToId: i === 0 ? replyTo?.id : undefined,
+          });
+        }
+        setPendingAttachments([]);
       } else {
         await onSendMessage({
           kind: 'text',
@@ -1717,6 +1826,33 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       setScheduleOpen(false);
     } catch (err) {
       setComposerError(err instanceof Error ? err.message : 'Unable to encrypt and send message.');
+    } finally {
+      setSending(false);
+      setSendingProgress(null);
+    }
+  };
+
+  const handleSendSticker = async (sticker: StickerDefinition) => {
+    if (!roomKeyReady || sending || maintenanceBlocked || !stickersReactionsAllowed) return;
+    clearTypingSignal();
+    setComposerError(null);
+    setSending(true);
+    try {
+      await onSendMessage({
+        kind: 'text',
+        text: `Sticker: ${sticker.label}`,
+        sticker: {
+          id: sticker.id,
+          packId: sticker.packId,
+          label: sticker.label,
+        },
+        replyToId: replyTo?.id,
+      });
+      setEmojiOpen(false);
+      setReplyTo(null);
+      setScheduleOpen(false);
+    } catch (err) {
+      setComposerError(err instanceof Error ? err.message : 'Unable to send encrypted sticker.');
     } finally {
       setSending(false);
     }
@@ -1754,6 +1890,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         scheduledForMs: targetMs,
       });
       setText('');
+      persistDraftForChat('');
       setReplyTo(null);
       setScheduleOpen(false);
       const formatted = new Intl.DateTimeFormat(locale, {
@@ -1790,17 +1927,48 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     }
   };
 
-  const handleSendGpsLocation = async (coarsenForPrivacy: boolean) => {
+  const refreshPickerCurrentLocation = async (coarsen: boolean) => {
+    setLocationDetecting(true);
+    setLocationDetectError(null);
+    try {
+      const geo = await detectDeviceGpsLocation({
+        highAccuracy: !coarsen,
+        coarsenForPrivacy: coarsen,
+        resolveAddress: true,
+      });
+      setLocationPreview(geo);
+    } catch (err) {
+      setLocationDetectError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to detect GPS location. Search any place below instead.'
+      );
+    } finally {
+      setLocationDetecting(false);
+    }
+  };
+
+  const openLocationPickerSheet = () => {
+    setShowLocationPicker(true);
+    setSelectedPickerPlace(null);
+    setPlaceQuery('');
+    setPlaceResults([]);
+    void refreshPickerCurrentLocation(locationCoarsen);
+  };
+
+  const handleSendGpsLocation = async (coarsenForPrivacy: boolean, preloaded?: GeoLocationResult | null) => {
     if (!roomKeyReady || sending || maintenanceBlocked) return;
     clearTypingSignal();
     setComposerError(null);
     setSending(true);
     try {
-      const geo = await detectDeviceGpsLocation({
-        highAccuracy: !coarsenForPrivacy,
-        coarsenForPrivacy,
-        resolveAddress: true,
-      });
+      const geo =
+        preloaded ||
+        (await detectDeviceGpsLocation({
+          highAccuracy: !coarsenForPrivacy,
+          coarsenForPrivacy,
+          resolveAddress: true,
+        }));
       const locText = buildEncryptedLocationMessageText({
         label: geo.label,
         lat: geo.lat,
@@ -1813,6 +1981,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         replyToId: replyTo?.id,
       });
       setReplyTo(null);
+      setShowLocationPicker(false);
     } catch (err) {
       setComposerError(err instanceof Error ? err.message : 'Unable to send GPS location.');
     } finally {
@@ -1970,6 +2139,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       });
       setReplyTo(null);
       setPlaceSearchOpen(false);
+      setShowLocationPicker(false);
+      setSelectedPickerPlace(null);
       setPlaceQuery('');
       setPlaceResults([]);
     } catch (err) {
@@ -2080,6 +2251,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             replyToId: replyTo?.id,
           });
           setText('');
+          persistDraftForChat('');
           setReplyTo(null);
           setScheduleOpen(false);
         } finally {
@@ -2097,18 +2269,22 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
 
   const processSelectedFiles = async (files: File[]) => {
     if (files.length === 0 || !roomKeyReady || !mediaAllowed) return;
+    const remainingSlots = Math.max(0, 8 - pendingAttachments.length);
+    if (remainingSlots === 0) {
+      setComposerError('You can stage up to 8 attachments per batch. Send or remove one first.');
+      return;
+    }
     setComposerError(null);
-
-    if (files.length === 1) {
-      const file = files[0];
-      const safeName = (file.name || 'attachment').slice(0, 128);
-      const isImageFile =
-        file.type.startsWith('image/') ||
-        /\.(jpe?g|png|webp|gif|bmp|avif|svg)$/i.test(file.name);
-      const isVideoFile =
-        file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name);
-      setSending(true);
-      try {
+    setSending(true);
+    try {
+      const nextStaged: StagedAttachment[] = [];
+      for (const file of files.slice(0, remainingSlots)) {
+        const safeName = (file.name || 'attachment').slice(0, 128);
+        const isImageFile =
+          file.type.startsWith('image/') ||
+          /\.(jpe?g|png|webp|gif|bmp|avif|svg)$/i.test(file.name);
+        const isVideoFile =
+          file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name);
         if (isImageFile) {
           const compressed = await compressImageToFit(file, {
             maxDataUrlLength: imageQualityPreset === 'saver' ? 320000 : 1200000,
@@ -2117,7 +2293,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             initialQuality: imageQualityPreset === 'saver' ? 0.72 : 0.88,
             minQuality: 0.45,
           });
-          setPendingAttachment({
+          nextStaged.push({
+            id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
             kind: 'image',
             dataUrl: compressed,
             mimeType: 'image/jpeg',
@@ -2137,7 +2314,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               `"${safeName}" exceeds the 4.75 MB encoded encrypted payload limit.`
             );
           }
-          setPendingAttachment({
+          nextStaged.push({
+            id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
             kind: 'file',
             dataUrl,
             mimeType: (file.type || 'application/octet-stream').slice(0, 100),
@@ -2146,67 +2324,13 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             isVideo: isVideoFile,
           });
         }
-      } catch (err) {
-        setComposerError(
-          err instanceof Error ? err.message : 'Failed to prepare encrypted attachment.'
-        );
-      } finally {
-        setSending(false);
       }
-      return;
-    }
-
-    setSending(true);
-    try {
-      for (const file of files.slice(0, 8)) {
-        const safeName = (file.name || 'attachment').slice(0, 128);
-        const isImageFile =
-          file.type.startsWith('image/') ||
-          /\.(jpe?g|png|webp|gif|bmp|avif|svg)$/i.test(file.name);
-        if (isImageFile) {
-          const compressed = await compressImageToFit(file, {
-            maxDataUrlLength: imageQualityPreset === 'saver' ? 320000 : 1200000,
-            maxDim: imageQualityPreset === 'saver' ? 960 : 1920,
-            minDim: 320,
-            initialQuality: imageQualityPreset === 'saver' ? 0.72 : 0.88,
-            minQuality: 0.45,
-          });
-          await onSendMessage({
-            kind: 'image',
-            text: safeName,
-            mediaDataUrl: compressed,
-            mediaMimeType: 'image/jpeg',
-            mediaName: safeName,
-            mediaSize: compressed.length,
-            replyToId: replyTo?.id,
-          });
-        } else {
-          if (file.size > 3_500_000) {
-            throw new Error(
-              `"${safeName}" exceeds the 3.5 MB encrypted attachment limit.`
-            );
-          }
-          const dataUrl = await readBlobAsDataUrl(file);
-          if (dataUrl.length > 4_750_000) {
-            throw new Error(
-              `"${safeName}" exceeds the 4.75 MB encoded encrypted payload limit.`
-            );
-          }
-          await onSendMessage({
-            kind: 'file',
-            text: safeName,
-            mediaDataUrl: dataUrl,
-            mediaMimeType: (file.type || 'application/octet-stream').slice(0, 100),
-            mediaName: safeName,
-            mediaSize: file.size,
-            replyToId: replyTo?.id,
-          });
-        }
+      if (nextStaged.length > 0) {
+        setPendingAttachments((prev) => [...prev, ...nextStaged].slice(0, 8));
       }
-      setReplyTo(null);
     } catch (err) {
       setComposerError(
-        err instanceof Error ? err.message : 'Failed to attach encrypted media.'
+        err instanceof Error ? err.message : 'Failed to prepare encrypted attachments.'
       );
     } finally {
       setSending(false);
@@ -2254,7 +2378,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   };
 
   const startVoiceRecording = async () => {
-    if (!mediaAllowed || recording) return;
+    if (!voiceNotesAllowed || recording) return;
     setComposerError(null);
     setPendingVoiceNote(null);
     cancelRecordingRef.current = false;
@@ -2268,6 +2392,39 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       recordingStreamRef.current = stream;
+
+      // Live audio frequency visualizer while recording
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const source = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 64;
+          source.connect(analyser);
+          audioCtxRef.current = ctx;
+          const bins = new Uint8Array(analyser.frequencyBinCount);
+          const tickLevels = () => {
+            if (!audioCtxRef.current) return;
+            if (!recordingPausedRef.current) {
+              analyser.getByteFrequencyData(bins);
+              const sampled: number[] = [];
+              for (let i = 0; i < 14; i += 1) {
+                const val = bins[Math.min(bins.length - 1, Math.floor((i * bins.length) / 16))];
+                sampled.push(Math.max(16, Math.min(100, Math.round((val / 255) * 100))));
+              }
+              setRecordingLevels(sampled);
+            }
+            analyserRafRef.current = window.requestAnimationFrame(tickLevels);
+          };
+          analyserRafRef.current = window.requestAnimationFrame(tickLevels);
+        }
+      } catch {
+        // Fallback smoothly if Web Audio analyser is unavailable
+      }
+
       const audioCandidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
       const supportedAudioMime =
         typeof MediaRecorder.isTypeSupported === 'function'
@@ -2290,6 +2447,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       };
 
       recorder.onstop = async () => {
+        cleanupAudioAnalyser();
         stream.getTracks().forEach((t) => t.stop());
         if (recordingStreamRef.current === stream) {
           recordingStreamRef.current = null;
@@ -2345,6 +2503,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       setRecordingSeconds(0);
       recorder.start(250);
       setRecording(true);
+      if (canSendTyping && !maintenanceBlocked && roomKeyReady && chat.type !== 'self') {
+        onTypingActivity(true, 'recording');
+        recordingPingTimerRef.current = window.setInterval(() => {
+          if (!recordingPausedRef.current) {
+            onTypingActivity(true, 'recording');
+          }
+        }, 2500);
+      }
       recordTimerRef.current = window.setInterval(() => {
         if (!recordingPausedRef.current) {
           recordingSecondsRef.current += 1;
@@ -2352,6 +2518,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         }
       }, 1000);
     } catch {
+      cleanupAudioAnalyser();
       setComposerError('Microphone access is required to record encrypted voice notes.');
     }
   };
@@ -2363,10 +2530,16 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       rec.pause();
       recordingPausedRef.current = true;
       setRecordingPaused(true);
+      if (canSendTyping && chat.type !== 'self') {
+        onTypingActivity(false, 'typing');
+      }
     } else if (rec.state === 'paused' && typeof rec.resume === 'function') {
       rec.resume();
       recordingPausedRef.current = false;
       setRecordingPaused(false);
+      if (canSendTyping && !maintenanceBlocked && roomKeyReady && chat.type !== 'self') {
+        onTypingActivity(true, 'recording');
+      }
     }
   };
 
@@ -2376,6 +2549,10 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     if (recordTimerRef.current !== null) {
       window.clearInterval(recordTimerRef.current);
       recordTimerRef.current = null;
+    }
+    cleanupAudioAnalyser();
+    if (canSendTyping && chat.type !== 'self') {
+      onTypingActivity(false, 'typing');
     }
     setRecording(false);
     setRecordingPaused(false);
@@ -2489,12 +2666,15 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           </p>
         </div>
       )}
-      {/* WhatsApp-Style Chat Header */}
+      {/* Chat Header */}
       <header className="relative z-30 flex items-center justify-between gap-2 px-2.5 sm:px-4 py-2 border-b border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5] dark:bg-[#202C33]">
         <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
           <button
             type="button"
-            onClick={onBackMobile}
+            onClick={() => {
+              clearTypingSignal();
+              onBackMobile();
+            }}
             aria-label="Back to chats"
             className="md:hidden min-h-[44px] min-w-[40px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
           >
@@ -2542,7 +2722,15 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   />
                 )}
               </div>
-              {typingLabel ? (
+              {recordingLabel ? (
+                <p
+                  aria-live="polite"
+                  className="text-xs font-medium text-[#008069] dark:text-[#00A884] flex items-center gap-1.5 truncate"
+                >
+                  <Mic className="h-3.5 w-3.5 animate-pulse shrink-0" />
+                  <span className="truncate">{recordingLabel}</span>
+                </p>
+              ) : typingLabel ? (
                 <p
                   aria-live="polite"
                   className="text-xs font-medium text-[#008069] dark:text-[#00A884] flex items-center gap-1.5 truncate"
@@ -2563,11 +2751,11 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
                   {peerOnlineStatusLabel ? (
                     <span
-                      className={`capitalize ${
+                      className={
                         peerOnlineStatusLabel === 'online'
                           ? 'text-[#008069] dark:text-[#00A884] font-medium'
                           : ''
-                      }`}
+                      }
                     >
                       {peerOnlineStatusLabel}
                     </span>
@@ -2717,6 +2905,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 icon: <Search className="h-4 w-4 text-emerald-500" />,
                 onSelect: () => setSearchOpen((prev) => !prev),
               },
+              {
+                id: 'share-location-sheet',
+                label: 'Share Location',
+                sublabel: 'Send current pin, search place, or start live map',
+                icon: <MapPin className="h-4 w-4 text-emerald-500" />,
+                disabled: !roomKeyReady || sending || maintenanceBlocked || !locationSharingAllowed,
+                onSelect: openLocationPickerSheet,
+              },
               ...(onStartLiveLocation
                 ? [
                     {
@@ -2731,30 +2927,6 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     } as ActionMenuItem,
                   ]
                 : []),
-              {
-                id: 'share-gps-exact',
-                label: 'Send Exact Location Pin',
-                sublabel: 'One-time private map pin',
-                icon: <LocateFixed className="h-4 w-4 text-emerald-500" />,
-                disabled: !roomKeyReady || sending || maintenanceBlocked,
-                onSelect: () => void handleSendGpsLocation(false),
-              },
-              {
-                id: 'share-gps-city',
-                label: 'Send General Area (~10 km)',
-                sublabel: 'Share nearby city without exact address',
-                icon: <MapPin className="h-4 w-4 text-sky-500" />,
-                disabled: !roomKeyReady || sending || maintenanceBlocked,
-                onSelect: () => void handleSendGpsLocation(true),
-              },
-              {
-                id: 'search-worldwide-place',
-                label: placeSearchOpen ? 'Close Place Search' : 'Search & Send Any Place',
-                sublabel: 'Pick any city, town, or country worldwide',
-                icon: <Globe className="h-4 w-4 text-emerald-500" />,
-                disabled: !roomKeyReady || sending || maintenanceBlocked,
-                onSelect: () => setPlaceSearchOpen((prev) => !prev),
-              },
               ...(onToggleSmartReplies
                 ? [
                     {
@@ -2898,12 +3070,39 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     } as ActionMenuItem,
                   ]
                 : []),
+              ...(onCloseChat
+                ? [
+                    {
+                      id: 'close-chat',
+                      label: 'Close Chat',
+                      sublabel: 'Return to conversation list',
+                      icon: <X className="h-4 w-4 text-slate-500" />,
+                      onSelect: () => {
+                        clearTypingSignal();
+                        onCloseChat();
+                      },
+                    } as ActionMenuItem,
+                  ]
+                : []),
             ]}
             trigger={<MoreVertical className="h-5 w-5" />}
             triggerClassName="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
           />
         </div>
       </header>
+
+      {/* Inline Offline & Queued Auto-Sync Banner */}
+      {!isOnline && (
+        <div
+          role="status"
+          className="px-4 py-2 bg-amber-500/12 border-b border-amber-500/25 flex items-center justify-center gap-2 text-xs font-medium text-amber-800 dark:text-amber-200 shrink-0"
+        >
+          <WifiOff className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">
+            You&apos;re offline · Messages are encrypted &amp; queued to send automatically once reconnected
+          </span>
+        </div>
+      )}
 
       {/* Active Mutual Live Location Tracker Banner */}
       {activeLiveShares.length > 0 && (
@@ -3366,16 +3565,20 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   <div
                     onClick={(e) => handleMessageBubbleClick(e, msg)}
                     onContextMenu={(e) => handleMessageBubbleContextMenu(e, msg)}
-                    className={`relative max-w-[85%] sm:max-w-[70%] ${bubbleRadiusClass} ${bubblePaddingClass} shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] transition-shadow ${
+                    className={`relative max-w-[85%] sm:max-w-[70%] ${
+                      msg.sticker && !msg.decryptionError && !replied
+                        ? 'bg-transparent p-1 shadow-none'
+                        : `${bubbleRadiusClass} ${bubblePaddingClass} shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] ${
+                            isMine
+                              ? `bg-[#D9FDD3] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] ${
+                                  isGroupedWithPrev ? '' : 'rounded-tr-[4px]'
+                                }`
+                              : `bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] ${
+                                  isGroupedWithPrev ? '' : 'rounded-tl-[4px]'
+                                }`
+                          }`
+                    } transition-shadow ${
                       editingMessageId === msg.id ? '' : 'cursor-pointer'
-                    } ${
-                      isMine
-                        ? `bg-[#D9FDD3] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] ${
-                            isGroupedWithPrev ? '' : 'rounded-tr-[4px]'
-                          }`
-                        : `bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] ${
-                            isGroupedWithPrev ? '' : 'rounded-tl-[4px]'
-                          }`
                     } ${
                       isMenuSelected
                         ? 'ring-2 ring-[#00A884] ring-offset-2 dark:ring-offset-[#0B141A]'
@@ -3493,8 +3696,31 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                       <VoiceMessagePlayer
                         src={msg.mediaDataUrl}
                         isMine={isMine}
+                        messageId={msg.id}
                         mediaName={msg.mediaName}
                         languageName={getLocaleOption(readingLocale)?.englishName}
+                        senderName={msg.senderName}
+                        senderPhotoUrl={
+                          !isMine && peerEntry?.uid === msg.senderId
+                            ? peerEntry.avatarDataUrl || peerEntry.photoURL
+                            : undefined
+                        }
+                        defaultPlaybackSpeed={voicePlaybackSpeed}
+                        autoPlayTrigger={
+                          queuedAutoPlay?.msgId === msg.id ? queuedAutoPlay.nonce : 0
+                        }
+                        onPlaybackEnded={() => {
+                          if (!voiceAutoPlayNext) return;
+                          const nextAudio = messages
+                            .slice(index + 1)
+                            .find((cand) => cand.kind === 'audio' && cand.mediaDataUrl);
+                          if (nextAudio) {
+                            setQueuedAutoPlay((prev) => ({
+                              msgId: nextAudio.id,
+                              nonce: (prev?.nonce || 0) + 1,
+                            }));
+                          }
+                        }}
                       />
                     )}
 
@@ -3544,6 +3770,17 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     )}
 
                     {(msg.kind === 'text' || msg.decryptionError) && (() => {
+                      if (msg.sticker && !msg.decryptionError) {
+                        return (
+                          <div className="flex flex-col items-center py-0.5">
+                            <StickerGraphic
+                              stickerId={msg.sticker.id}
+                              size="lg"
+                              labelFallback={msg.sticker.label}
+                            />
+                          </div>
+                        );
+                      }
                       const sharedLoc =
                         msg.kind === 'text' && !msg.decryptionError
                           ? parseSharedLocationText(msg.text)
@@ -3552,52 +3789,87 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         const mapUrl =
                           sanitizeSafeExternalUrl(buildOsmMapUrl(sharedLoc.lat, sharedLoc.lng)) ||
                           '#';
+                        const directionsUrl =
+                          sanitizeSafeExternalUrl(
+                            buildOsmDirectionsUrl(sharedLoc.lat, sharedLoc.lng)
+                          ) || mapUrl;
+                        const embedUrl = sanitizeSafeExternalUrl(
+                          buildOsmEmbedUrl(
+                            sharedLoc.lat,
+                            sharedLoc.lng,
+                            sharedLoc.accuracyMeters ? 0.009 : 0.028
+                          )
+                        );
                         return (
                           <div
-                            className={`rounded-xl border p-2.5 space-y-2 ${
+                            className={`rounded-xl border overflow-hidden w-full min-w-[230px] sm:min-w-[270px] max-w-[320px] ${
                               isMine
                                 ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF]'
                                 : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
                             }`}
                           >
-                            <div className="flex items-start gap-2">
-                              <MapPin
-                                className="h-4 w-4 shrink-0 mt-0.5 text-[#008069] dark:text-[#00A884]"
-                              />
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold leading-snug">
-                                  {renderHighlightedText(sharedLoc.label, searchQuery)}
-                                </p>
-                                <p className="font-mono text-[11px] tabular-nums mt-0.5 text-[#54656F] dark:text-[#8696A0]">
-                                  {sharedLoc.lat.toFixed(4)}, {sharedLoc.lng.toFixed(4)}
-                                  {sharedLoc.accuracyMeters
-                                    ? ` · ±${sharedLoc.accuracyMeters}m`
-                                    : ''}
-                                </p>
+                            {embedUrl && (
+                              <div className="relative h-36 sm:h-40 w-full bg-slate-200 dark:bg-[#0B141A] border-b border-black/10 dark:border-white/10">
+                                <iframe
+                                  title={`Map for ${sharedLoc.label}`}
+                                  src={embedUrl}
+                                  loading="lazy"
+                                  className="h-full w-full border-0"
+                                />
+                                {sharedLoc.accuracyMeters && (
+                                  <span className="pointer-events-none absolute top-2 right-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-mono text-white backdrop-blur-xs">
+                                    ±{sharedLoc.accuracyMeters}m
+                                  </span>
+                                )}
                               </div>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <a
-                                href={mapUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="min-h-[32px] px-2.5 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90"
-                              >
-                                <ExternalLink className="h-3 w-3" />
-                                <span>Open Map</span>
-                              </a>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void navigator.clipboard.writeText(
-                                    `${sharedLoc.lat.toFixed(5)}, ${sharedLoc.lng.toFixed(5)}`
-                                  )
-                                }
-                                className="min-h-[32px] px-2.5 rounded-lg border border-black/15 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF] hover:bg-black/5 dark:hover:bg-white/10 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <Copy className="h-3 w-3" />
-                                <span>Copy GPS</span>
-                              </button>
+                            )}
+                            <div className="p-2.5 space-y-2">
+                              <div className="flex items-start gap-2">
+                                <MapPin className="h-4 w-4 shrink-0 mt-0.5 text-[#008069] dark:text-[#00A884]" />
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold leading-snug">
+                                    {renderHighlightedText(sharedLoc.label, searchQuery)}
+                                  </p>
+                                  <p className="font-mono text-[11px] tabular-nums mt-0.5 text-[#54656F] dark:text-[#8696A0]">
+                                    {sharedLoc.lat.toFixed(4)}, {sharedLoc.lng.toFixed(4)}
+                                    {sharedLoc.accuracyMeters
+                                      ? ` · ±${sharedLoc.accuracyMeters}m`
+                                      : ' · Approximate area'}
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <a
+                                  href={mapUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-[32px] px-2.5 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90"
+                                >
+                                  <ExternalLink className="h-3 w-3" />
+                                  <span>Open Map</span>
+                                </a>
+                                <a
+                                  href={directionsUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-[32px] px-2.5 rounded-lg border border-black/15 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF] hover:bg-black/5 dark:hover:bg-white/10 text-[11px] font-medium inline-flex items-center gap-1"
+                                >
+                                  <Navigation className="h-3 w-3 text-[#008069] dark:text-[#00A884]" />
+                                  <span>Directions</span>
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void navigator.clipboard.writeText(
+                                      `${sharedLoc.lat.toFixed(5)}, ${sharedLoc.lng.toFixed(5)}`
+                                    )
+                                  }
+                                  className="min-h-[32px] px-2.5 rounded-lg border border-black/15 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF] hover:bg-black/5 dark:hover:bg-white/10 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Copy className="h-3 w-3" />
+                                  <span>Copy</span>
+                                </button>
+                              </div>
                             </div>
                           </div>
                         );
@@ -3727,7 +3999,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
 
                     <div
                       className={`mt-1 flex items-center justify-end gap-1 text-[11px] font-mono tabular-nums ${
-                        isMine
+                        msg.sticker && !msg.decryptionError
+                          ? 'px-2 py-0.5 rounded-full bg-white/85 dark:bg-[#182229]/90 text-[#54656F] dark:text-[#AEBAC1] shadow-xs w-fit ml-auto'
+                          : isMine
                           ? 'text-[#667781] dark:text-white/65'
                           : 'text-[#667781] dark:text-[#8696A0]'
                       }`}
@@ -3769,7 +4043,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   </div>
 
                   {/* Animated Emoji Reactions Row beneath bubble (only shown when reactions exist) */}
-                  {reactionEntries.length > 0 && (
+                  {reactionEntries.length > 0 && workspaceSettings.allowStickersAndReactions !== false && (
                     <div className="mt-1.5 max-w-[85%] sm:max-w-[70%]">
                       <AnimatedEmojiReactionsBar
                         reactions={msg.reactions}
@@ -3832,7 +4106,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         </AnimatePresence>
       </div>
 
-      {/* WhatsApp-Style Composer */}
+      {/* Composer */}
       <div className="border-t border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5] dark:bg-[#202C33] px-2.5 sm:px-4 py-2.5">
         {composerError && (
           <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">
@@ -4151,70 +4425,110 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           )}
         </AnimatePresence>
 
-        {pendingAttachment && !recording && (
-          <div className="mb-2.5 rounded-2xl border border-emerald-500/35 bg-slate-50 dark:bg-[#161E29] p-2.5 sm:p-3 flex flex-wrap items-center gap-3">
-            {pendingAttachment.kind === 'image' ? (
-              <img
-                src={pendingAttachment.dataUrl}
-                alt={pendingAttachment.name}
-                referrerPolicy="no-referrer"
-                className="h-16 w-16 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-              />
-            ) : pendingAttachment.isVideo ? (
-              <video
-                src={pendingAttachment.dataUrl}
-                muted
-                playsInline
-                className="h-16 w-24 rounded-xl bg-black object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-              />
-            ) : (
-              <div className="h-14 w-14 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                <FileText className="h-6 w-6" />
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                {pendingAttachment.name}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5">
-                {formatBytes(pendingAttachment.size)} · Ready to encrypt
-              </p>
-              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
-                Add an optional caption below or open Studio before sending
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {onOpenMediaEditor &&
-                (pendingAttachment.kind === 'image' || pendingAttachment.isVideo) && (
+        {pendingAttachments.length > 0 && !recording && (
+          <div className="mb-2.5 rounded-2xl border border-emerald-500/35 bg-slate-50 dark:bg-[#161E29] p-2.5 sm:p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                {sendingProgress
+                  ? `Encrypting & Sending ${sendingProgress.current}/${sendingProgress.total}...`
+                  : `Staged Attachments (${pendingAttachments.length}/8)`}
+              </span>
+              <div className="flex items-center gap-2">
+                {pendingAttachments.length < 8 && mediaAllowed && (
                   <button
                     type="button"
                     disabled={sending}
-                    onClick={() => {
-                      const staged = pendingAttachment;
-                      setPendingAttachment(null);
-                      onOpenMediaEditor({
-                        kind: staged.isVideo ? 'video' : 'image',
-                        dataUrl: staged.dataUrl,
-                        mimeType: staged.mimeType,
-                        name: staged.name,
-                        caption: text.trim() || undefined,
-                      });
-                    }}
-                    className="min-h-[34px] px-2.5 rounded-xl border border-emerald-500/45 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-500/20 inline-flex items-center gap-1 cursor-pointer"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-emerald-600 dark:text-emerald-400 font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>Edit in Studio</span>
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add More</span>
                   </button>
                 )}
-              <button
-                type="button"
-                onClick={() => setPendingAttachment(null)}
-                aria-label="Remove staged attachment"
-                className="min-h-[34px] min-w-[34px] rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-500 flex items-center justify-center cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => setPendingAttachments([])}
+                  className="text-rose-600 dark:text-rose-400 font-semibold hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  Clear All
+                </button>
+              </div>
             </div>
+
+            <div className="flex gap-2.5 overflow-x-auto pb-1">
+              {pendingAttachments.map((att) => (
+                <div
+                  key={att.id}
+                  className="relative w-44 shrink-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111722] p-2 space-y-1.5"
+                >
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() =>
+                      setPendingAttachments((prev) => prev.filter((item) => item.id !== att.id))
+                    }
+                    aria-label={`Remove ${att.name}`}
+                    className="absolute top-1.5 right-1.5 z-10 h-7 w-7 rounded-full bg-black/65 text-white hover:bg-rose-600 flex items-center justify-center cursor-pointer disabled:opacity-40"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+
+                  {att.kind === 'image' ? (
+                    <img
+                      src={att.dataUrl}
+                      alt={att.name}
+                      referrerPolicy="no-referrer"
+                      className="h-24 w-full rounded-lg object-cover border border-slate-200 dark:border-slate-700"
+                    />
+                  ) : att.isVideo ? (
+                    <video
+                      src={att.dataUrl}
+                      muted
+                      playsInline
+                      className="h-24 w-full rounded-lg bg-black object-cover border border-slate-200 dark:border-slate-700"
+                    />
+                  ) : (
+                    <div className="h-24 w-full rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                      <FileText className="h-8 w-8" />
+                    </div>
+                  )}
+
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-slate-900 dark:text-white truncate">
+                      {att.name}
+                    </p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                      {formatBytes(att.size)}
+                    </p>
+                  </div>
+
+                  {onOpenMediaEditor && (att.kind === 'image' || att.isVideo) && (
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={() => {
+                        setPendingAttachments((prev) => prev.filter((item) => item.id !== att.id));
+                        onOpenMediaEditor({
+                          kind: att.isVideo ? 'video' : 'image',
+                          dataUrl: att.dataUrl,
+                          mimeType: att.mimeType,
+                          name: att.name,
+                          caption: text.trim() || undefined,
+                        });
+                      }}
+                      className="w-full min-h-[30px] px-2 rounded-lg border border-emerald-500/45 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-500/20 inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>Edit in Studio</span>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+            <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
+              Add an optional caption below or edit any photo/video in Studio before sending
+            </p>
           </div>
         )}
 
@@ -4246,18 +4560,13 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         )}
 
         {emojiOpen && !recording && (
-          <div className="mb-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] p-2 flex flex-wrap items-center gap-1.5">
-            {COMPOSER_EMOJI_SET.map((em) => (
-              <button
-                key={em}
-                type="button"
-                onClick={() => handleTextChange(`${text}${em}`)}
-                className="h-8 w-8 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-base cursor-pointer"
-              >
-                {em}
-              </button>
-            ))}
-          </div>
+          <EmojiAndStickerPicker
+            allowStickers={stickersReactionsAllowed}
+            animationsEnabled={animatedReactionsEnabled}
+            onSelectEmoji={(em) => handleTextChange(`${text}${em}`)}
+            onSelectSticker={(sticker) => void handleSendSticker(sticker)}
+            onClose={() => setEmojiOpen(false)}
+          />
         )}
 
         {formatBarOpen && !recording && (
@@ -4321,8 +4630,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               <span className="hidden sm:inline">Delete</span>
             </button>
 
-            <div className="flex-1 min-w-[110px] min-h-[46px] flex items-center justify-between rounded-full border border-rose-500/35 bg-rose-500/10 px-3.5 text-xs font-medium text-rose-600 dark:text-rose-300">
-              <span className="inline-flex items-center gap-2 truncate">
+            <div className="flex-1 min-w-[110px] min-h-[46px] flex items-center justify-between gap-2 rounded-full border border-rose-500/35 bg-rose-500/10 px-3.5 text-xs font-medium text-rose-600 dark:text-rose-300">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <span
                   className={`h-2.5 w-2.5 rounded-full bg-rose-500 shrink-0 ${
                     recordingPaused ? '' : 'animate-pulse'
@@ -4331,10 +4640,23 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 <span className="font-mono font-semibold tabular-nums shrink-0">
                   {formatRecordingTimer(recordingSeconds)}
                 </span>
-                <span className="hidden sm:inline truncate">
-                  {recordingPaused ? 'Paused' : 'Recording voice note...'}
+                {/* Live Microphone Waveform Bars */}
+                <div
+                  aria-hidden="true"
+                  className="hidden xs:flex sm:flex items-center gap-[3px] h-5 flex-1 max-w-[130px] overflow-hidden"
+                >
+                  {recordingLevels.map((lvl, idx) => (
+                    <span
+                      key={idx}
+                      style={{ height: `${lvl}%` }}
+                      className="flex-1 min-w-[3px] rounded-full bg-rose-500/80 dark:bg-rose-400 transition-[height] duration-75"
+                    />
+                  ))}
+                </div>
+                <span className="hidden md:inline truncate">
+                  {recordingPaused ? 'Paused' : 'Recording...'}
                 </span>
-              </span>
+              </div>
 
               <div className="flex items-center gap-1 shrink-0">
                 <button
@@ -4414,7 +4736,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     ? 'Messaging paused during maintenance'
                     : !roomKeyReady
                     ? 'Unlocking chat key...'
-                    : pendingAttachment
+                    : pendingAttachments.length > 0
                     ? 'Add a caption...'
                     : 'Message'
                 }
@@ -4450,34 +4772,32 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         } as ActionMenuItem,
                       ]
                     : []),
+                  {
+                    id: 'share-location-picker',
+                    label: 'Location',
+                    sublabel:
+                      workspaceSettings.allowLocationSharing === false
+                        ? 'Disabled by workspace policy'
+                        : 'Current pin, map preview, places & live location',
+                    icon: <MapPin className="h-4 w-4 text-emerald-500" />,
+                    disabled: !roomKeyReady || sending || !locationSharingAllowed,
+                    onSelect: openLocationPickerSheet,
+                  },
                   ...(onStartLiveLocation
                     ? [
                         {
                           id: 'live-location-share',
                           label: 'Share Live Location (1m–24h)',
-                          sublabel: 'Live map & automatic timer',
-                          icon: <Navigation className="h-4 w-4 text-emerald-500" />,
-                          disabled: !roomKeyReady || sending || maintenanceBlocked,
+                          sublabel:
+                            workspaceSettings.allowLocationSharing === false
+                              ? 'Disabled by workspace policy'
+                              : 'Live map & automatic timer',
+                          icon: <Navigation className="h-4 w-4 text-sky-500" />,
+                          disabled: !roomKeyReady || sending || !locationSharingAllowed,
                           onSelect: () => setShowLiveLocationModal(true),
                         } as ActionMenuItem,
                       ]
                     : []),
-                  {
-                    id: 'gps-exact',
-                    label: 'Send Exact Location Pin',
-                    sublabel: 'One-time private map pin',
-                    icon: <LocateFixed className="h-4 w-4 text-emerald-500" />,
-                    disabled: !roomKeyReady || sending || maintenanceBlocked,
-                    onSelect: () => void handleSendGpsLocation(false),
-                  },
-                  {
-                    id: 'gps-city',
-                    label: 'Send City Area (~10 km)',
-                    sublabel: 'General neighborhood only',
-                    icon: <MapPin className="h-4 w-4 text-sky-500" />,
-                    disabled: !roomKeyReady || sending || maintenanceBlocked,
-                    onSelect: () => void handleSendGpsLocation(true),
-                  },
                   {
                     id: 'compose-translate',
                     label: t('writeInLanguageSendTranslated'),
@@ -4513,7 +4833,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 triggerClassName="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#8696A0] hover:text-[#008069] dark:hover:text-[#00A884] disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
               />
 
-              {!(text.trim() || pendingAttachment) && (
+              {!(text.trim() || pendingAttachments.length > 0) && (
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -4527,9 +4847,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               )}
             </div>
 
-            {text.trim() || pendingAttachment ? (
+            {text.trim() || pendingAttachments.length > 0 ? (
               <motion.button
-                key="whatsapp-send-btn"
+                key="composer-send-btn"
                 initial={{ scale: 0.88 }}
                 animate={{ scale: 1 }}
                 whileTap={{ scale: 0.9 }}
@@ -4542,16 +4862,16 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               </motion.button>
             ) : (
               <motion.button
-                key="whatsapp-mic-btn"
+                key="composer-mic-btn"
                 initial={{ scale: 0.88 }}
                 animate={{ scale: 1 }}
                 whileTap={{ scale: 0.9 }}
                 type="button"
                 onClick={() => void startVoiceRecording()}
-                disabled={!roomKeyReady || sending || !mediaAllowed}
+                disabled={!roomKeyReady || sending || !voiceNotesAllowed}
                 aria-label="Record encrypted voice note"
                 title={
-                  !workspaceSettings.allowMediaSharing
+                  workspaceSettings.allowVoiceNotes === false
                     ? 'Voice notes disabled by workspace policy'
                     : 'Tap to record voice message'
                 }
@@ -4618,6 +4938,307 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         }}
         onClose={() => setTranslationPickerMode(null)}
       />
+
+      {showLocationPicker && (() => {
+        const previewTarget = selectedPickerPlace
+          ? {
+              label: selectedPickerPlace.label,
+              detail: selectedPickerPlace.detail,
+              lat: selectedPickerPlace.lat,
+              lng: selectedPickerPlace.lng,
+              accuracyMeters: undefined as number | undefined,
+            }
+          : locationPreview
+          ? {
+              label: locationPreview.label,
+              detail: locationCoarsen
+                ? 'General city/neighborhood (~10 km)'
+                : 'Your current GPS coordinates',
+              lat: locationPreview.lat,
+              lng: locationPreview.lng,
+              accuracyMeters: locationCoarsen ? undefined : locationPreview.accuracyMeters,
+            }
+          : null;
+        const previewEmbed = previewTarget
+          ? sanitizeSafeExternalUrl(
+              buildOsmEmbedUrl(
+                previewTarget.lat,
+                previewTarget.lng,
+                locationCoarsen && !selectedPickerPlace ? 0.04 : 0.012
+              )
+            )
+          : null;
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Share location in chat"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowLocationPicker(false);
+            }}
+            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <div className="w-full sm:max-w-lg max-h-[92dvh] rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#111B21] border border-[#E9EDEF] dark:border-[#222E35] shadow-2xl flex flex-col overflow-hidden">
+              <header className="px-4 py-3.5 border-b border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="h-9 w-9 rounded-full bg-[#008069]/15 dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884] flex items-center justify-center shrink-0">
+                    <MapPin className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                      Send Location to {chat.title}
+                    </h3>
+                    <p className="text-[11px] text-[#667781] dark:text-[#8696A0] truncate">
+                      Encrypted map pin, live sharing, or any worldwide place
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowLocationPicker(false)}
+                  aria-label="Close location picker"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </header>
+
+              <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                {/* Embedded Map Preview */}
+                <div className="rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#0B141A] overflow-hidden">
+                  <div className="relative h-48 sm:h-52 w-full bg-slate-200 dark:bg-[#0E161C] flex items-center justify-center">
+                    {locationDetecting && !previewTarget ? (
+                      <div className="flex flex-col items-center gap-2 text-xs text-[#667781] dark:text-[#8696A0]">
+                        <Loader2 className="h-6 w-6 animate-spin text-[#00A884]" />
+                        <span>Detecting your location...</span>
+                      </div>
+                    ) : previewEmbed && previewTarget ? (
+                      <iframe
+                        title="Selected location preview"
+                        src={previewEmbed}
+                        className="h-full w-full border-0"
+                      />
+                    ) : (
+                      <div className="p-4 text-center space-y-2 max-w-xs">
+                        <MapPin className="h-7 w-7 mx-auto text-[#00A884]/70" />
+                        <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                          {locationDetectError ||
+                            'Tap Refresh GPS or search any city, neighborhood, or landmark below.'}
+                        </p>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedPickerPlace(null);
+                        void refreshPickerCurrentLocation(locationCoarsen);
+                      }}
+                      disabled={locationDetecting}
+                      title="Refresh GPS location"
+                      className="absolute bottom-2.5 right-2.5 min-h-[34px] px-2.5 rounded-full bg-white/95 dark:bg-[#202C33]/95 border border-[#E9EDEF] dark:border-[#2A3942] shadow-md text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {locationDetecting ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00A884]" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5 text-[#00A884]" />
+                      )}
+                      <span>GPS</span>
+                    </button>
+                  </div>
+
+                  {previewTarget && (
+                    <div className="p-3 border-t border-[#E9EDEF] dark:border-[#222E35] flex items-center justify-between gap-2 bg-white dark:bg-[#111B21]">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                          {previewTarget.label}
+                        </p>
+                        <p className="text-[11px] text-[#667781] dark:text-[#8696A0] truncate font-mono">
+                          {previewTarget.lat.toFixed(4)}, {previewTarget.lng.toFixed(4)}
+                          {previewTarget.accuracyMeters
+                            ? ` · ±${previewTarget.accuracyMeters}m`
+                            : ' · Area'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={sending || !roomKeyReady || maintenanceBlocked}
+                        onClick={() =>
+                          selectedPickerPlace
+                            ? void handleSendWorldwidePlace(selectedPickerPlace)
+                            : void handleSendGpsLocation(locationCoarsen, locationPreview)
+                        }
+                        className="min-h-[38px] px-3.5 rounded-xl bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-95 disabled:opacity-45 cursor-pointer shrink-0"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        <span>{sending ? 'Sending...' : 'Send Pin'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Current Location Options */}
+                <div className="rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                      Send Current Location
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !locationCoarsen;
+                        setLocationCoarsen(next);
+                        setSelectedPickerPlace(null);
+                        void refreshPickerCurrentLocation(next);
+                      }}
+                      className={`min-h-[28px] px-2.5 rounded-full text-[11px] font-semibold cursor-pointer ${
+                        locationCoarsen
+                          ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border border-sky-500/30'
+                          : 'bg-emerald-500/15 text-[#008069] dark:text-[#00A884] border border-emerald-500/30'
+                      }`}
+                    >
+                      {locationCoarsen ? 'City Area (~10 km)' : 'Exact GPS Pin'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={sending || !roomKeyReady || maintenanceBlocked}
+                      onClick={() => void handleSendGpsLocation(false)}
+                      className="min-h-[42px] px-3 rounded-xl bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-95 disabled:opacity-45 cursor-pointer"
+                    >
+                      <LocateFixed className="h-4 w-4 shrink-0" />
+                      <span>Send Exact Pin</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sending || !roomKeyReady || maintenanceBlocked}
+                      onClick={() => void handleSendGpsLocation(true)}
+                      className="min-h-[42px] px-3 rounded-xl border border-[#E9EDEF] dark:border-[#2A3942] bg-white dark:bg-[#111B21] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center justify-center gap-1.5 hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-45 cursor-pointer"
+                    >
+                      <MapPin className="h-4 w-4 text-sky-500 shrink-0" />
+                      <span>Send Area Only</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Location Quick Start */}
+                {onStartLiveLocation && (
+                  <div className="rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Navigation className="h-4 w-4 text-[#00A884]" />
+                        <span className="text-xs font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                          Share Live Location
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowLocationPicker(false);
+                          setShowLiveLocationModal(true);
+                        }}
+                        className="text-[11px] font-semibold text-[#008069] dark:text-[#00A884] hover:underline cursor-pointer"
+                      >
+                        Full Live Map →
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { mins: 15, label: '15 mins' },
+                          { mins: 60, label: '1 hour' },
+                          { mins: 480, label: '8 hours' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.mins}
+                          type="button"
+                          disabled={sending || !roomKeyReady || maintenanceBlocked}
+                          onClick={async () => {
+                            await onStartLiveLocation({
+                              durationMinutes: opt.mins,
+                              precisionMode: locationCoarsen ? 'city' : 'exact',
+                              transportMode: 'walking',
+                              pingIntervalSec: 15,
+                              notifyChat: true,
+                            });
+                            setShowLocationPicker(false);
+                            setShowLiveLocationModal(true);
+                          }}
+                          className="min-h-[38px] px-2 rounded-xl border border-[#E9EDEF] dark:border-[#2A3942] bg-white dark:bg-[#111B21] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] hover:border-[#00A884]/60 cursor-pointer disabled:opacity-45"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Search Worldwide Places */}
+                <div className="rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-3 space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <Globe className="h-4 w-4 text-[#00A884]" />
+                    <span className="text-xs font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                      Search Nearby or Worldwide Places
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <Search className="h-4 w-4 text-[#667781] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={placeQuery}
+                      onChange={(e) => void handleSearchWorldwidePlaces(e.target.value)}
+                      placeholder="Search address, cafe, city, village, or country..."
+                      className="w-full min-h-[40px] rounded-xl border border-[#E9EDEF] dark:border-[#2A3942] bg-white dark:bg-[#111B21] pl-9 pr-3 text-xs text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#008069]/50"
+                    />
+                  </div>
+                  {searchingPlaces && (
+                    <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                      Searching places...
+                    </p>
+                  )}
+                  {placeResults.length > 0 && (
+                    <div className="max-h-44 overflow-y-auto divide-y divide-[#E9EDEF] dark:divide-[#222E35] rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#111B21]">
+                      {placeResults.map((place) => {
+                        const isPicked = selectedPickerPlace?.id === place.id;
+                        return (
+                          <div
+                            key={place.id}
+                            className={`px-3 py-2 flex items-center justify-between gap-2 ${
+                              isPicked ? 'bg-[#00A884]/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setSelectedPickerPlace(place)}
+                              className="min-w-0 flex-1 text-left cursor-pointer"
+                            >
+                              <p className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                                {place.label}
+                              </p>
+                              <p className="text-[11px] text-[#667781] dark:text-[#8696A0] truncate">
+                                {place.detail}
+                              </p>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={sending}
+                              onClick={() => void handleSendWorldwidePlace(place)}
+                              className="min-h-[32px] px-2.5 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] text-[11px] font-semibold shrink-0 cursor-pointer disabled:opacity-45"
+                            >
+                              Send
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {onStartLiveLocation &&
         onPingLiveLocationNow &&
@@ -4788,6 +5409,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           selectedMessageMenu && translatingMsgIds[selectedMessageMenu.msg.id]
         )}
         animatedReactionsEnabled={animatedReactionsEnabled}
+        reactionsEnabled={workspaceSettings.allowStickersAndReactions !== false}
         canEdit={Boolean(
           selectedMessageMenu &&
             selectedMessageMenu.msg.senderId === currentUserId &&

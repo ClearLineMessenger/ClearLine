@@ -137,6 +137,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [allowTypingIndicators, setAllowTypingIndicators] = useState(
     workspaceSettings.allowTypingIndicators
   );
+  const [allowStatuses, setAllowStatuses] = useState(workspaceSettings.allowStatuses !== false);
+  const [allowVoiceNotes, setAllowVoiceNotes] = useState(
+    workspaceSettings.allowVoiceNotes !== false
+  );
+  const [allowStickersAndReactions, setAllowStickersAndReactions] = useState(
+    workspaceSettings.allowStickersAndReactions !== false
+  );
+  const [allowLocationSharing, setAllowLocationSharing] = useState(
+    workspaceSettings.allowLocationSharing !== false
+  );
   const [requireBiometricPolicy, setRequireBiometricPolicy] = useState(
     workspaceSettings.requireBiometricPolicy
   );
@@ -206,6 +216,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setAllowVideoCalls(workspaceSettings.allowVideoCalls !== false);
     setAllowMediaSharing(workspaceSettings.allowMediaSharing);
     setAllowTypingIndicators(workspaceSettings.allowTypingIndicators);
+    setAllowStatuses(workspaceSettings.allowStatuses !== false);
+    setAllowVoiceNotes(workspaceSettings.allowVoiceNotes !== false);
+    setAllowStickersAndReactions(workspaceSettings.allowStickersAndReactions !== false);
+    setAllowLocationSharing(workspaceSettings.allowLocationSharing !== false);
     setRequireBiometricPolicy(workspaceSettings.requireBiometricPolicy);
     setMaintenanceMode(workspaceSettings.maintenanceMode);
     setMaintenanceNotice(workspaceSettings.maintenanceNotice || '');
@@ -432,6 +446,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           allowVideoCalls,
           allowMediaSharing,
           allowTypingIndicators,
+          allowStatuses,
+          allowVoiceNotes,
+          allowStickersAndReactions,
+          allowLocationSharing,
           requireBiometricPolicy,
           maintenanceMode,
           maintenanceNotice: maintenanceNotice.trim(),
@@ -767,6 +785,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     allowVideoCalls,
     allowMediaSharing,
     allowTypingIndicators,
+    allowStatuses,
+    allowVoiceNotes,
+    allowStickersAndReactions,
+    allowLocationSharing,
   ].filter(Boolean).length;
 
   return (
@@ -810,7 +832,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131922] px-3 py-2">
               <p className="text-[11px] text-slate-500 dark:text-slate-400">Active Features</p>
               <p className="text-sm font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-                {enabledFeaturesCount}/4 Enabled
+                {enabledFeaturesCount}/8 Enabled
               </p>
             </div>
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131922] px-3 py-2">
@@ -903,71 +925,134 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           {/* TAB 1: Workspace Controls */}
           {activeTab === 'policies' && (
             <form onSubmit={(e) => void handleSavePolicies(e)} className="space-y-4">
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F14]">
-                {[
-                  {
-                    label: 'Encrypted Voice Calls',
-                    desc: 'Let users place peer-to-peer WebRTC voice calls',
-                    checked: allowVoiceCalls,
-                    onChange: setAllowVoiceCalls,
-                  },
-                  {
-                    label: 'Encrypted HD Video Calls',
-                    desc: 'Let users start live peer-to-peer camera video calls',
-                    checked: allowVideoCalls,
-                    onChange: setAllowVideoCalls,
-                  },
-                  {
-                    label: 'Voice Notes, Photos & Files',
-                    desc: 'Allow users to record voice messages and share attachments',
-                    checked: allowMediaSharing,
-                    onChange: setAllowMediaSharing,
-                  },
-                  {
-                    label: 'Live Typing Indicators',
-                    desc: 'Show "typing..." status in chat headers in real time',
-                    checked: allowTypingIndicators,
-                    onChange: setAllowTypingIndicators,
-                  },
-                  {
-                    label: 'Recommend App Lock (Passkey / PIN)',
-                    desc: 'Show a gentle reminder in Settings to enable device lock',
-                    checked: requireBiometricPolicy,
-                    onChange: setRequireBiometricPolicy,
-                  },
-                  {
-                    label: 'Maintenance Pause Mode',
-                    desc: 'Temporarily pause outbound messages for non-admin users',
-                    checked: maintenanceMode,
-                    onChange: setMaintenanceMode,
-                  },
-                ].map((item) => (
-                  <div
-                    key={item.label}
-                    className="flex items-center justify-between gap-4 px-4 py-3.5 min-h-[58px]"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-slate-900 dark:text-white">
-                        {item.label}
-                      </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">{item.desc}</p>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={item.checked}
-                      aria-label={item.label}
-                      onClick={() => item.onChange(!item.checked)}
-                      className={`min-h-[34px] min-w-[60px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
-                        item.checked
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                      }`}
-                    >
-                      {item.checked ? 'On' : 'Off'}
-                    </button>
+              <div className="space-y-4">
+                <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F14]">
+                  <div className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Calls, Stories &amp; Messaging Features
                   </div>
-                ))}
+                  {[
+                    {
+                      label: 'Encrypted Voice Calls',
+                      desc: 'Let users place peer-to-peer WebRTC voice calls',
+                      checked: allowVoiceCalls,
+                      onChange: setAllowVoiceCalls,
+                    },
+                    {
+                      label: 'Encrypted HD Video Calls',
+                      desc: 'Let users start live peer-to-peer camera video calls',
+                      checked: allowVideoCalls,
+                      onChange: setAllowVideoCalls,
+                    },
+                    {
+                      label: 'Photos & File Attachments',
+                      desc: 'Allow users to upload and share encrypted photos, videos & files',
+                      checked: allowMediaSharing,
+                      onChange: setAllowMediaSharing,
+                    },
+                    {
+                      label: 'Voice Notes & Audio Messages',
+                      desc: 'Allow recording and sending encrypted voice messages',
+                      checked: allowVoiceNotes,
+                      onChange: setAllowVoiceNotes,
+                    },
+                    {
+                      label: 'Statuses & Stories',
+                      desc: 'Allow publishing and viewing ephemeral 24-hour status stories',
+                      checked: allowStatuses,
+                      onChange: setAllowStatuses,
+                    },
+                    {
+                      label: 'Stickers & Emoji Reactions',
+                      desc: 'Allow custom SVG sticker packs and message emoji reactions',
+                      checked: allowStickersAndReactions,
+                      onChange: setAllowStickersAndReactions,
+                    },
+                    {
+                      label: 'Location & Live GPS Sharing',
+                      desc: 'Allow sharing pinned places and real-time GPS location in chats',
+                      checked: allowLocationSharing,
+                      onChange: setAllowLocationSharing,
+                    },
+                    {
+                      label: 'Typing & Recording Indicators',
+                      desc: 'Show "typing..." and "recording audio..." in chat headers in real time',
+                      checked: allowTypingIndicators,
+                      onChange: setAllowTypingIndicators,
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="flex items-center justify-between gap-4 px-4 py-3.5 min-h-[58px]"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-slate-900 dark:text-white">
+                          {item.label}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">{item.desc}</p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={item.checked}
+                        aria-label={item.label}
+                        onClick={() => item.onChange(!item.checked)}
+                        className={`min-h-[34px] min-w-[60px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                          item.checked
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        {item.checked ? 'On' : 'Off'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F14]">
+                  <div className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Security &amp; Maintenance
+                  </div>
+                  {[
+                    {
+                      label: 'Recommend App Lock (Passkey / PIN)',
+                      desc: 'Show a gentle reminder in Settings to enable device lock',
+                      checked: requireBiometricPolicy,
+                      onChange: setRequireBiometricPolicy,
+                    },
+                    {
+                      label: 'Maintenance Pause Mode',
+                      desc: 'Temporarily pause outbound messages for non-admin users',
+                      checked: maintenanceMode,
+                      onChange: setMaintenanceMode,
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="flex items-center justify-between gap-4 px-4 py-3.5 min-h-[58px]"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-slate-900 dark:text-white">
+                          {item.label}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">{item.desc}</p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={item.checked}
+                        aria-label={item.label}
+                        onClick={() => item.onChange(!item.checked)}
+                        className={`min-h-[34px] min-w-[60px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                          item.checked
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        {item.checked ? 'On' : 'Off'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
 
               {maintenanceMode && (

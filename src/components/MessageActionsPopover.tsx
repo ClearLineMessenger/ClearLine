@@ -16,13 +16,14 @@ import {
   Plus,
   Reply,
   Share2,
+  Sticker,
   Trash2,
   X,
 } from 'lucide-react';
 import { REACTION_CATEGORIES } from './AnimatedEmojiReactions';
 import type { DecryptedMessage } from '../types/chat';
 
-const WHATSAPP_QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+const QUICK_REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 export interface AnchorRectSnapshot {
   top: number;
@@ -44,6 +45,7 @@ interface MessageActionsPopoverProps {
   isTranslatedShowing: boolean;
   isTranslating: boolean;
   animatedReactionsEnabled?: boolean;
+  reactionsEnabled?: boolean;
   canEdit: boolean;
   canDelete: boolean;
   replyLabel: string;
@@ -67,6 +69,12 @@ function getPreviewMeta(msg: DecryptedMessage): {
   icon: React.ReactNode;
   label: string;
 } {
+  if (msg.sticker) {
+    return {
+      icon: <Sticker className="h-3.5 w-3.5 text-emerald-500 shrink-0" />,
+      label: `Sticker · ${msg.sticker.label}`,
+    };
+  }
   if (msg.kind === 'audio') {
     return {
       icon: <Mic className="h-3.5 w-3.5 text-emerald-500 shrink-0" />,
@@ -102,6 +110,7 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
   isTranslatedShowing,
   isTranslating,
   animatedReactionsEnabled = true,
+  reactionsEnabled = true,
   canEdit,
   canDelete,
   replyLabel,
@@ -200,8 +209,12 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
   if (typeof document === 'undefined') return null;
 
   const previewMeta = message ? getPreviewMeta(message) : null;
-  const canReact = Boolean(message && message.status === 'sent' && !maintenanceBlocked);
-  const canTranslate = Boolean(message && message.kind === 'text' && !message.decryptionError);
+  const canReact = Boolean(
+    message && message.status === 'sent' && !maintenanceBlocked && reactionsEnabled
+  );
+  const canTranslate = Boolean(
+    message && message.kind === 'text' && !message.sticker && !message.decryptionError
+  );
   const canCopy = Boolean(message && !message.decryptionError && (message.text || message.mediaName));
   const canForward = Boolean(message && !message.decryptionError && !maintenanceBlocked);
   const canPinOrVault = Boolean(message && message.status === 'sent' && !message.decryptionError);
@@ -414,11 +427,11 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
                 : 'z-10 w-[296px] max-w-[calc(100vw-24px)] overflow-y-auto space-y-2'
             }
           >
-            {/* Floating Quick Emoji Reaction Bar (WhatsApp style) */}
+            {/* Floating Quick Emoji Reaction Bar */}
             {canReact && (
               <div className="rounded-2xl border border-slate-200 dark:border-slate-700/90 bg-white dark:bg-[#171F2B] p-2 shadow-2xl">
                 <div className="flex items-center justify-between gap-1">
-                  {WHATSAPP_QUICK_EMOJIS.map((emoji, idx) => {
+                  {QUICK_REACTION_EMOJIS.map((emoji, idx) => {
                     const already = message.reactions?.[emoji]?.includes(currentUserId);
                     return (
                       <motion.button

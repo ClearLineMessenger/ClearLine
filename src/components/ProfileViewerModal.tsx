@@ -55,7 +55,9 @@ import {
   deleteGlobalFeedPost,
   fetchTargetProfileMetrics,
   followOrSubscribeUser,
+  formatPeerLastSeenLabel,
   isHiddenItemActive,
+  resolveEffectivePresence,
   saveUserContact,
   toggleGlobalFeedReaction,
   unfollowUser,
@@ -93,6 +95,8 @@ interface ProfileViewerModalProps {
   locale?: string;
   isAdmin?: boolean;
   peerDirectories?: Record<string, UserDirectoryEntry>;
+  savedContactUidSet?: Set<string>;
+  nowMs?: number;
   blockedUidSet?: Set<string>;
   hiddenContentItems?: HiddenContentItem[];
   animatedReactionsEnabled?: boolean;
@@ -129,6 +133,8 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   locale = 'en',
   isAdmin = false,
   peerDirectories = {},
+  savedContactUidSet,
+  nowMs,
   blockedUidSet,
   hiddenContentItems = [],
   animatedReactionsEnabled = true,
@@ -178,6 +184,14 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   >({});
   const [translatingPostIds, setTranslatingPostIds] = useState<Record<string, boolean>>({});
   const [feedToast, setFeedToast] = useState<string | null>(null);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+
+  const showActionToast = (msg: string) => {
+    setActionToast(msg);
+    window.setTimeout(() => {
+      setActionToast((curr) => (curr === msg ? null : curr));
+    }, 3200);
+  };
 
   useEffect(() => {
     if (!targetUid) {
@@ -323,7 +337,21 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   const isOwnProfile = targetUid === viewerProfile.uid;
   const effectiveVisibility = entry?.profileVisibility || 'public';
   const canViewFull = entry ? canViewerSeeProfile(entry, viewerProfile.uid) : false;
-  const showPresence = entry ? canViewerSeeOnlineStatus(entry, viewerProfile.uid) : false;
+  const isSavedContact =
+    savedToContacts || Boolean(targetUid && savedContactUidSet?.has(targetUid));
+  const effectiveNowMs = nowMs ?? Date.now();
+  const showPresence = entry
+    ? canViewerSeeOnlineStatus(entry, viewerProfile.uid, { isSavedContact })
+    : false;
+  const effectivePresence = showPresence
+    ? resolveEffectivePresence(entry, effectiveNowMs)
+    : undefined;
+  const peerStatusLabel =
+    showPresence && entry
+      ? formatPeerLastSeenLabel(entry, viewerProfile.uid, locale, effectiveNowMs, {
+          isSavedContact,
+        })
+      : undefined;
   const isFollowing = Boolean(metrics.myEdge);
   const isSubscribed = Boolean(metrics.myEdge?.subscribed);
 
@@ -398,19 +426,40 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
 
   const handleToggleFollow = async () => {
     if (!entry || isOwnProfile) return;
+    const prevMetrics = metrics;
+    const wasFollowing = isFollowing;
     setBusyAction(true);
     setError(null);
+    if (wasFollowing) {
+      setMetrics((prev) => ({
+        ...prev,
+        followersCount: Math.max(0, prev.followersCount - 1),
+        subscribersCount: prev.myEdge?.subscribed
+          ? Math.max(0, prev.subscribersCount - 1)
+          : prev.subscribersCount,
+        myEdge: null,
+      }));
+    } else {
+      setMetrics((prev) => ({
+        ...prev,
+        followersCount: prev.followersCount + 1,
+        myEdge: {
+          id: `${viewerProfile.uid}_${entry.uid}`,
+          followerUid: viewerProfile.uid,
+          followerName: viewerProfile.displayName,
+          targetUid: entry.uid,
+          targetName: entry.displayName,
+          subscribed: false,
+          isPublic: true,
+          createdAt: null,
+          updatedAt: null,
+        },
+      }));
+    }
     try {
-      if (isFollowing) {
+      if (wasFollowing) {
         await unfollowUser(viewerProfile.uid, entry.uid);
-        setMetrics((prev) => ({
-          ...prev,
-          followersCount: Math.max(0, prev.followersCount - 1),
-          subscribersCount: prev.myEdge?.subscribed
-            ? Math.max(0, prev.subscribersCount - 1)
-            : prev.subscribersCount,
-          myEdge: null,
-        }));
+        showActionToast(`Unfollowed ${entry.displayName}`);
       } else {
         await followOrSubscribeUser({
           followerUid: viewerProfile.uid,
@@ -420,9 +469,11 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
         });
         const refreshed = await fetchTargetProfileMetrics(entry.uid, viewerProfile.uid);
         setMetrics(refreshed);
+        showActionToast(`Following ${entry.displayName}`);
       }
       onFollowChanged?.();
     } catch (err) {
+      setMetrics(prevMetrics);
       setError(err instanceof Error ? err.message : 'Unable to update follow status.');
     } finally {
       setBusyAction(false);
@@ -431,10 +482,28 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
 
   const handleToggleSubscribe = async () => {
     if (!entry || isOwnProfile) return;
+    const prevMetrics = metrics;
+    const nextSub = !isSubscribed;
+    const wasFollowing = isFollowing;
     setBusyAction(true);
     setError(null);
+    setMetrics((prev) => ({
+      ...prev,
+      followersCount: wasFollowing ? prev.followersCount : prev.followersCount + 1,
+      subscribersCount: Math.max(0, prev.subscribersCount + (nextSub ? 1 : -1)),
+      myEdge: {
+        id: `${viewerProfile.uid}_${entry.uid}`,
+        followerUid: viewerProfile.uid,
+        followerName: viewerProfile.displayName,
+        targetUid: entry.uid,
+        targetName: entry.displayName,
+        subscribed: nextSub,
+        isPublic: prev.myEdge?.isPublic ?? true,
+        createdAt: prev.myEdge?.createdAt ?? null,
+        updatedAt: prev.myEdge?.updatedAt ?? null,
+      },
+    }));
     try {
-      const nextSub = !isSubscribed;
       await followOrSubscribeUser({
         followerUid: viewerProfile.uid,
         followerName: viewerProfile.displayName,
@@ -443,9 +512,30 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
       });
       const refreshed = await fetchTargetProfileMetrics(entry.uid, viewerProfile.uid);
       setMetrics(refreshed);
+      showActionToast(
+        nextSub
+          ? `Subscribed to ${entry.displayName}'s updates`
+          : `Notifications muted for ${entry.displayName}`
+      );
       onFollowChanged?.();
     } catch (err) {
+      setMetrics(prevMetrics);
       setError(err instanceof Error ? err.message : 'Unable to update notifications.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleSaveToContacts = async () => {
+    if (!entry || savedToContacts || isOwnProfile) return;
+    setBusyAction(true);
+    setError(null);
+    try {
+      await saveUserContact(viewerProfile.uid, entry, false);
+      setSavedToContacts(true);
+      showActionToast(`${entry.displayName} saved to ClearLine Contacts`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save contact.');
     } finally {
       setBusyAction(false);
     }
@@ -623,7 +713,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-[#F0F2F5] dark:bg-[#0B141A] flex flex-col w-full h-[100dvh] overflow-hidden">
       <div className="w-full h-full flex flex-col overflow-hidden">
-        {/* WhatsApp Top Contact Info Header */}
+        {/* Top Contact Info Header */}
         <header className="sticky top-0 z-30 px-2 sm:px-6 min-h-[58px] py-2 border-b border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5] dark:bg-[#202C33] shrink-0">
           <div className="max-w-3xl w-full mx-auto flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -697,7 +787,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
         ) : (
           <div className="flex-1 overflow-y-auto">
             <div className="max-w-3xl w-full mx-auto space-y-2.5 pb-[max(2rem,env(safe-area-inset-bottom))]">
-              {/* WhatsApp Centered Hero Section with Wall Cover */}
+              {/* Centered Hero Section with Wall Cover */}
               <section className="bg-white dark:bg-[#111B21] border-b border-[#E9EDEF] dark:border-[#222E35] pb-5">
                 <div className="relative h-36 sm:h-48 w-full overflow-hidden bg-slate-900">
                   <ProfileCoverBanner
@@ -751,13 +841,13 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                       iconClassName="h-12 w-12"
                       emojiClassName="text-5xl leading-none"
                     />
-                    {showPresence && entry.presence === 'online' && (
+                    {effectivePresence === 'online' && (
                       <span
                         aria-label="Online"
                         className="absolute bottom-2 right-2 h-4 w-4 rounded-full bg-[#25D366] ring-2 ring-white dark:ring-[#111B21]"
                       />
                     )}
-                    {showPresence && entry.presence === 'away' && (
+                    {effectivePresence === 'away' && (
                       <span
                         aria-label="Away"
                         className="absolute bottom-2 right-2 h-4 w-4 rounded-full bg-amber-400 ring-2 ring-white dark:ring-[#111B21]"
@@ -777,7 +867,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                     </div>
                     <p className="text-xs sm:text-sm text-[#667781] dark:text-[#8696A0] font-mono">
                       {entry.username ? `@${entry.username}` : 'ClearLine member'}
-                      {showPresence && entry.presence ? ` · ${entry.presence}` : ''}
+                      {peerStatusLabel ? ` · ${peerStatusLabel}` : ''}
                     </p>
                   </div>
 
@@ -807,82 +897,122 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                     </div>
                   )}
 
-                  {/* WhatsApp 4-Tile Quick Action Bar */}
+                  {/* 4-Tile Quick Action Bar */}
                   {!isOwnProfile ? (
-                    <div className="mt-5 w-full max-w-lg grid grid-cols-4 gap-2">
-                      <motion.button
-                        whileTap={{ scale: 0.96 }}
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() => void handleMessage()}
-                        className="min-h-[64px] px-1 py-2 rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33] flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        <MessageSquare className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
-                        <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
-                          Message
-                        </span>
-                      </motion.button>
+                    <div className="mt-5 w-full max-w-lg space-y-2">
+                      <div className="grid grid-cols-4 gap-2">
+                        <motion.button
+                          whileTap={{ scale: 0.96 }}
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => void handleMessage()}
+                          className="min-h-[64px] px-1 py-2 rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33] flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <MessageSquare className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                          <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                            Message
+                          </span>
+                        </motion.button>
 
-                      <motion.button
-                        whileTap={{ scale: 0.96 }}
-                        type="button"
-                        disabled={busyAction || !onStartDirectCall || !callCheck.allowed || isBlocked}
-                        title={
-                          isBlocked
-                            ? 'Unblock to place calls'
-                            : callCheck.allowed
-                            ? 'Voice Call'
-                            : callCheck.reason
-                        }
-                        onClick={() => void handleCall('voice')}
-                        className="min-h-[64px] px-1 py-2 rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33] flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                      >
-                        <Phone className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
-                        <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
-                          Audio
-                        </span>
-                      </motion.button>
+                        <motion.button
+                          whileTap={{ scale: 0.96 }}
+                          type="button"
+                          disabled={busyAction || !onStartDirectCall || !callCheck.allowed || isBlocked}
+                          title={
+                            isBlocked
+                              ? 'Unblock to place calls'
+                              : callCheck.allowed
+                              ? 'Voice Call'
+                              : callCheck.reason
+                          }
+                          onClick={() => void handleCall('voice')}
+                          className="min-h-[64px] px-1 py-2 rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33] flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                        >
+                          <Phone className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                          <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                            Audio
+                          </span>
+                        </motion.button>
 
-                      <motion.button
-                        whileTap={{ scale: 0.96 }}
-                        type="button"
-                        disabled={busyAction || !onStartDirectCall || !callCheck.allowed || isBlocked}
-                        title={
-                          isBlocked
-                            ? 'Unblock to place video calls'
-                            : callCheck.allowed
-                            ? 'Video Call'
-                            : callCheck.reason
-                        }
-                        onClick={() => void handleCall('video')}
-                        className="min-h-[64px] px-1 py-2 rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33] flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                      >
-                        <Video className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
-                        <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
-                          Video
-                        </span>
-                      </motion.button>
+                        <motion.button
+                          whileTap={{ scale: 0.96 }}
+                          type="button"
+                          disabled={busyAction || !onStartDirectCall || !callCheck.allowed || isBlocked}
+                          title={
+                            isBlocked
+                              ? 'Unblock to place video calls'
+                              : callCheck.allowed
+                              ? 'Video Call'
+                              : callCheck.reason
+                          }
+                          onClick={() => void handleCall('video')}
+                          className="min-h-[64px] px-1 py-2 rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33] flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                        >
+                          <Video className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                          <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                            Video
+                          </span>
+                        </motion.button>
 
-                      <motion.button
-                        whileTap={{ scale: 0.96 }}
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() => void handleToggleFollow()}
-                        className={`min-h-[64px] px-1 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                          isFollowing
-                            ? 'border-[#008069]/40 bg-[#008069]/10 dark:border-[#00A884]/40 dark:bg-[#00A884]/12'
-                            : 'border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33]'
-                        }`}
-                      >
-                        {isFollowing ? (
-                          <UserCheck className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
-                        ) : (
-                          <UserPlus className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
-                        )}
-                        <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
-                          {isFollowing ? 'Following' : 'Follow'}
-                        </span>
-                      </motion.button>
+                        <motion.button
+                          whileTap={{ scale: 0.96 }}
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => void handleToggleFollow()}
+                          className={`min-h-[64px] px-1 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                            isFollowing
+                              ? 'border-[#008069]/40 bg-[#008069]/10 dark:border-[#00A884]/40 dark:bg-[#00A884]/12'
+                              : 'border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33]'
+                          }`}
+                        >
+                          {isFollowing ? (
+                            <UserCheck className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                          ) : (
+                            <UserPlus className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                          )}
+                          <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                            {isFollowing ? 'Following' : 'Follow'}
+                          </span>
+                        </motion.button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => void handleToggleSubscribe()}
+                          className={`min-h-[42px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                            isSubscribed
+                              ? 'border-[#008069]/45 bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884]'
+                              : 'border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] text-[#111B21] dark:text-[#E9EDEF] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33]'
+                          }`}
+                        >
+                          {isSubscribed ? (
+                            <Bell className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884]" />
+                          ) : (
+                            <BellOff className="h-3.5 w-3.5 text-[#667781] dark:text-[#8696A0]" />
+                          )}
+                          <span>{isSubscribed ? 'Subscribed' : 'Subscribe'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={busyAction || savedToContacts}
+                          onClick={() => void handleSaveToContacts()}
+                          className={`min-h-[42px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-default ${
+                            savedToContacts
+                              ? 'border-[#008069]/45 bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884]'
+                              : 'border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] text-[#111B21] dark:text-[#E9EDEF] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33]'
+                          }`}
+                        >
+                          {savedToContacts ? (
+                            <BookmarkCheck className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884]" />
+                          ) : (
+                            <BookmarkPlus className="h-3.5 w-3.5 text-[#667781] dark:text-[#8696A0]" />
+                          )}
+                          <span>{savedToContacts ? 'Contact Saved' : 'Save Contact'}</span>
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <div className="mt-5 w-full max-w-lg grid grid-cols-3 gap-2">
@@ -935,13 +1065,23 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                 </div>
               </section>
 
+              {actionToast && (
+                <div
+                  role="status"
+                  className="px-4 py-2 bg-[#E7FCE3] dark:bg-[#0A332C] border-y border-[#008069]/25 text-xs font-semibold text-[#008069] dark:text-[#00A884] flex items-center justify-center gap-1.5"
+                >
+                  <Check className="h-3.5 w-3.5 shrink-0" />
+                  <span>{actionToast}</span>
+                </div>
+              )}
+
               {error && (
                 <div className="px-4 py-2.5 bg-rose-500/10 border-y border-rose-500/20 text-xs text-rose-600 dark:text-rose-400">
                   {error}
                 </div>
               )}
 
-              {/* Privacy Gate vs Full WhatsApp Sections */}
+              {/* Privacy Gate vs Full Profile Sections */}
               {!canViewFull ? (
                 <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35] p-6 text-center space-y-2">
                   <Lock className="h-6 w-6 text-[#667781] mx-auto" />
@@ -959,7 +1099,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                 </section>
               ) : (
                 <>
-                  {/* WhatsApp "About" Section */}
+                  {/* About Section */}
                   <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35] divide-y divide-[#E9EDEF] dark:divide-[#222E35]">
                     <div className="px-4 sm:px-5 py-3.5 space-y-2">
                       <div className="flex items-center justify-between gap-2">
@@ -1079,7 +1219,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                     )}
                   </section>
 
-                  {/* WhatsApp "Media, links, and docs" Strip */}
+                  {/* Media, links, and posts Strip */}
                   {mediaGalleryImages.length > 0 && !isBlocked && (
                     <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35] px-4 sm:px-5 py-3.5 space-y-2.5">
                       <button
@@ -1117,7 +1257,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                     </section>
                   )}
 
-                  {/* WhatsApp Feed / Stories / About Tabs */}
+                  {/* Feed / Stories / About Tabs */}
                   {!isBlocked && (
                     <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35]">
                       <div className="flex items-center justify-between border-b border-[#E9EDEF] dark:border-[#222E35] px-2 sm:px-4">
@@ -1641,8 +1781,8 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                                   <Link2 className="h-3.5 w-3.5 text-[#00A884]" />
                                   Online Status
                                 </p>
-                                <p className="font-semibold capitalize text-[#111B21] dark:text-[#E9EDEF] mt-1">
-                                  {showPresence ? entry.presence || 'Visible' : 'Hidden by privacy'}
+                                <p className="font-semibold text-[#111B21] dark:text-[#E9EDEF] mt-1">
+                                  {peerStatusLabel || 'Hidden by privacy'}
                                 </p>
                               </div>
                             </div>
@@ -1654,7 +1794,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                 </>
               )}
 
-              {/* WhatsApp Bottom Settings & Safety Rows */}
+              {/* Bottom Settings & Safety Rows */}
               <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35] divide-y divide-[#E9EDEF] dark:divide-[#222E35]">
                 {/* Encryption Safety Row */}
                 <div className="px-4 sm:px-5 py-3.5 flex items-start justify-between gap-3">
@@ -1717,18 +1857,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                     <button
                       type="button"
                       disabled={busyAction || savedToContacts}
-                      onClick={async () => {
-                        if (!entry || savedToContacts) return;
-                        setBusyAction(true);
-                        try {
-                          await saveUserContact(viewerProfile.uid, entry, false);
-                          setSavedToContacts(true);
-                        } catch (err) {
-                          setError(err instanceof Error ? err.message : 'Unable to save contact.');
-                        } finally {
-                          setBusyAction(false);
-                        }
-                      }}
+                      onClick={() => void handleSaveToContacts()}
                       className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F5F6F6] dark:hover:bg-[#182229] cursor-pointer disabled:cursor-default"
                     >
                       <div className="flex items-center gap-3.5">

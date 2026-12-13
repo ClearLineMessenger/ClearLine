@@ -36,6 +36,22 @@ export function buildOsmMapUrl(lat: number, lng: number): string {
   return `https://www.openstreetmap.org/?mlat=${safeLat}&mlon=${safeLng}#map=15/${safeLat}/${safeLng}`;
 }
 
+export function buildOsmEmbedUrl(lat: number, lng: number, delta = 0.012): string {
+  const safeLat = Math.max(-85, Math.min(85, lat));
+  const safeLng = Math.max(-180, Math.min(180, lng));
+  const left = Math.max(-180, safeLng - delta).toFixed(5);
+  const bottom = Math.max(-85, safeLat - delta).toFixed(5);
+  const right = Math.min(180, safeLng + delta).toFixed(5);
+  const top = Math.min(85, safeLat + delta).toFixed(5);
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${left}%2C${bottom}%2C${right}%2C${top}&layer=mapnik&marker=${safeLat.toFixed(5)}%2C${safeLng.toFixed(5)}`;
+}
+
+export function buildOsmDirectionsUrl(lat: number, lng: number): string {
+  const safeLat = Number(lat.toFixed(5));
+  const safeLng = Number(lng.toFixed(5));
+  return `https://www.openstreetmap.org/directions?to=${safeLat}%2C${safeLng}`;
+}
+
 export function computeHaversineKm(
   lat1: number,
   lng1: number,

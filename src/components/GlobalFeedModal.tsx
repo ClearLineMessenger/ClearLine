@@ -70,6 +70,7 @@ import {
   deleteGlobalFeedPost,
   followOrSubscribeUser,
   isHiddenItemActive,
+  resolveEffectivePresence,
   resolveGlobalFeedAudienceUids,
   saveCustomContactLists,
   toggleGlobalFeedReaction,
@@ -103,6 +104,7 @@ interface GlobalFeedModalProps {
   savedContacts: UserContact[];
   phoneContacts: PhoneContact[];
   peerDirectories: Record<string, UserDirectoryEntry>;
+  nowMs?: number;
   sharedPosts?: GlobalFeedPost[];
   initialOpenComposer?: boolean;
   myFollowingEdges?: FollowEdge[];
@@ -251,6 +253,7 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
   savedContacts,
   phoneContacts,
   peerDirectories,
+  nowMs,
   sharedPosts,
   initialOpenComposer = false,
   myFollowingEdges = [],
@@ -591,22 +594,27 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
     };
   }, [mergedPosts, blockedUidSet]);
 
+  const effectiveNowMs = nowMs ?? Date.now();
   const quickConnectPeers = useMemo(() => {
     const list = Object.values(peerDirectories).filter(
       (p) => p.uid !== profile.uid && !blockedUidSet?.has(p.uid)
     );
     return list
       .sort((a, b) => {
-        const aOnline = canViewerSeeOnlineStatus(a, profile.uid) && a.presence === 'online';
-        const bOnline = canViewerSeeOnlineStatus(b, profile.uid) && b.presence === 'online';
-        if (aOnline !== bOnline) return aOnline ? -1 : 1;
         const aContact = savedContactUidSet.has(a.uid);
         const bContact = savedContactUidSet.has(b.uid);
+        const aOnline =
+          canViewerSeeOnlineStatus(a, profile.uid, { isSavedContact: aContact }) &&
+          resolveEffectivePresence(a, effectiveNowMs) === 'online';
+        const bOnline =
+          canViewerSeeOnlineStatus(b, profile.uid, { isSavedContact: bContact }) &&
+          resolveEffectivePresence(b, effectiveNowMs) === 'online';
+        if (aOnline !== bOnline) return aOnline ? -1 : 1;
         if (aContact !== bContact) return aContact ? -1 : 1;
         return a.displayName.localeCompare(b.displayName);
       })
       .slice(0, 5);
-  }, [peerDirectories, profile.uid, blockedUidSet, savedContactUidSet]);
+  }, [peerDirectories, profile.uid, blockedUidSet, savedContactUidSet, effectiveNowMs]);
 
   const handleToggleFollowAuthor = async (authorPeer: UserDirectoryEntry) => {
     const uid = authorPeer.uid;
@@ -2999,10 +3007,12 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                 ) : (
                   <div className="space-y-2">
                     {quickConnectPeers.map((peer) => {
+                      const isSaved = savedContactUidSet.has(peer.uid);
                       const isOnline =
-                        canViewerSeeOnlineStatus(peer, profile.uid) && peer.presence === 'online';
+                        canViewerSeeOnlineStatus(peer, profile.uid, { isSavedContact: isSaved }) &&
+                        resolveEffectivePresence(peer, effectiveNowMs) === 'online';
                       const canCall = canViewerCallUser(peer, profile.uid, {
-                        isSavedContact: savedContactUidSet.has(peer.uid),
+                        isSavedContact: isSaved,
                       }).allowed;
                       return (
                         <div

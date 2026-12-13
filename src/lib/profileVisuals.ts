@@ -700,13 +700,6 @@ export interface SocialPlatformMeta {
 
 export const SOCIAL_PLATFORMS: SocialPlatformMeta[] = [
   {
-    id: 'whatsapp',
-    name: 'WhatsApp',
-    placeholder: '+14155550199 or https://wa.me/...',
-    badgeColor: 'bg-emerald-600 text-white',
-    shortCode: 'WA',
-  },
-  {
     id: 'signal',
     name: 'Signal',
     placeholder: '@username or https://signal.me/#eu/...',
@@ -794,7 +787,18 @@ export const SOCIAL_PLATFORMS: SocialPlatformMeta[] = [
 ];
 
 export function getSocialPlatformMeta(platform: SocialLinkPlatform): SocialPlatformMeta {
-  return SOCIAL_PLATFORMS.find((p) => p.id === platform) || SOCIAL_PLATFORMS[SOCIAL_PLATFORMS.length - 1];
+  const found = SOCIAL_PLATFORMS.find((p) => p.id === platform);
+  if (found) return found;
+  if (platform === 'whatsapp') {
+    return {
+      id: 'whatsapp',
+      name: 'Messaging Link',
+      placeholder: '+14155550199 or link',
+      badgeColor: 'bg-emerald-600 text-white',
+      shortCode: 'MSG',
+    };
+  }
+  return SOCIAL_PLATFORMS[SOCIAL_PLATFORMS.length - 1];
 }
 
 export function buildSocialHref(platform: SocialLinkPlatform, rawValue: string): string | null {

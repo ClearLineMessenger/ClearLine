@@ -442,7 +442,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         onSubmit={(e) => void handleSubmit(e)}
         className="w-full h-full flex flex-col overflow-hidden"
       >
-        {/* WhatsApp Top Bar */}
+        {/* Top Bar */}
         <header className="sticky top-0 z-30 flex items-center justify-between gap-3 px-2 sm:px-6 min-h-[58px] py-2 border-b border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5] dark:bg-[#202C33] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -470,13 +470,22 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 className="min-h-[38px] px-3.5 inline-flex items-center gap-1.5 rounded-full border border-[#E9EDEF] dark:border-[#2A3942] bg-white dark:bg-[#111B21] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] hover:opacity-90 cursor-pointer"
               >
                 <Eye className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884]" />
-                <span>View Profile</span>
+                <span className="hidden sm:inline">View Profile</span>
+                <span className="sm:hidden">Preview</span>
               </button>
             )}
+            <button
+              type="submit"
+              disabled={saving}
+              className="min-h-[38px] px-4 inline-flex items-center gap-1.5 rounded-full bg-[#008069] hover:bg-[#017561] dark:bg-[#00A884] dark:hover:bg-[#06CF9C] text-xs font-semibold text-white dark:text-[#111B21] disabled:opacity-50 cursor-pointer"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>{saving ? 'Saving...' : 'Save'}</span>
+            </button>
           </div>
         </header>
 
-        {/* WhatsApp Underlined Tab Strip */}
+        {/* Underlined Tab Strip */}
         <div className="border-b border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#111B21] shrink-0">
           <div className="max-w-3xl w-full mx-auto grid grid-cols-3">
             {(
@@ -512,7 +521,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           <div className="max-w-3xl w-full mx-auto space-y-2.5 pb-6">
             {activeTab === 'identity' && (
               <>
-                {/* WhatsApp Centered Avatar + Wall Cover Block */}
+                {/* Centered Avatar + Wall Cover Block */}
                 <section className="bg-white dark:bg-[#111B21] border-b border-[#E9EDEF] dark:border-[#222E35] overflow-hidden">
                   <input
                     ref={coverInputRef}
@@ -639,7 +648,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   </div>
                 </section>
 
-                {/* WhatsApp Grouped Profile Rows */}
+                {/* Grouped Profile Rows */}
                 <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35] divide-y divide-[#E9EDEF] dark:divide-[#222E35]">
                   {/* Name Row */}
                   <div className="px-4 sm:px-6 py-4 flex items-start gap-4">
@@ -666,7 +675,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Quick Status Line (WhatsApp About line) */}
+                  {/* Quick About Line */}
                   <div className="px-4 sm:px-6 py-4 flex items-start gap-4">
                     <Sparkles className="h-5 w-5 text-[#667781] dark:text-[#8696A0] mt-2.5 shrink-0" />
                     <div className="flex-1 min-w-0 space-y-2">
@@ -1003,12 +1012,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33]">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33]">
                       {(
                         [
                           ['everyone', 'Everyone'],
-                          ['nobody', 'Nobody'],
+                          ['contacts', 'My Contacts'],
                           ['specific', 'Selected'],
+                          ['nobody', 'Nobody'],
                         ] as [OnlineVisibility, string][]
                       ).map(([vis, label]) => (
                         <button
@@ -1025,6 +1035,15 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                         </button>
                       ))}
                     </div>
+                    <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                      {onlineVisibility === 'everyone'
+                        ? 'Anyone messaging or viewing your profile can see your live online state and last seen time.'
+                        : onlineVisibility === 'contacts'
+                        ? 'Only people saved in your contacts list can see when you are online or last seen.'
+                        : onlineVisibility === 'specific'
+                        ? 'Only the contacts checked below can see your online indicator and last seen time.'
+                        : 'Your online status and last seen timestamp are hidden from everyone.'}
+                    </p>
 
                     {onlineVisibility === 'specific' && (
                       <div className="rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-3 space-y-2">

@@ -4,6 +4,7 @@ import { collection, doc, limit, onSnapshot, query, where } from 'firebase/fires
 import {
   Activity,
   Archive,
+  Bell,
   BookUser,
   Compass,
   Globe,
@@ -12,6 +13,7 @@ import {
   Layers,
   MessageSquare,
   Phone,
+  PhoneMissed,
   Plus,
   Radio,
   Settings,
@@ -125,6 +127,7 @@ import {
   extendLiveLocationShare,
   fetchChatMessageChunks,
   fetchEncryptedKeyBackup,
+  formatPeerLastSeenLabel,
   hideContentItem,
   initializeUserIdentityAndProfile,
   isHiddenItemActive,
@@ -133,6 +136,7 @@ import {
   purgeOrDeleteChatRoom,
   resetChatCustomization,
   resolveGlobalFeedAudienceUids,
+  resolveEffectivePresence,
   resolveRoomKeyForChat,
   saveChatCustomization,
   savePushDeviceSubscription,
@@ -150,6 +154,7 @@ import {
   unhideContentItem,
   updateChatDisappearingTimer,
   updateUserPreferences,
+  updateUserPresence,
   updateUserProfileAndDirectory,
   verifyDirectChatPermission,
 } from './lib/chatService';
@@ -195,6 +200,7 @@ import { useTranslation } from './lib/i18n';
 import {
   playMessageChime,
   registerPushSubscription,
+  requestPushPermission,
   showPushNotification,
 } from './lib/notifications';
 import { clearTranslationCache } from './lib/translator';
@@ -240,9 +246,11 @@ import type {
   StatusDurationHours,
   StatusPost,
   StatusVisibility,
+  StickerMessageMeta,
   SupportTicket,
   SystemAnnouncement,
   ThemePreference,
+  TypingActivity,
   TypingIndicatorDoc,
   UserContact,
   UserDirectoryEntry,
@@ -253,7 +261,12 @@ import type {
 
 async function buildEncryptedOutboxPayload(
   roomKey: CryptoKey,
-  input: { text: string; mediaDataUrl?: string; forwarded?: boolean }
+  input: {
+    text: string;
+    mediaDataUrl?: string;
+    sticker?: StickerMessageMeta;
+    forwarded?: boolean;
+  }
 ): Promise<{
   ciphertext: string;
   iv: string;
@@ -263,6 +276,7 @@ async function buildEncryptedOutboxPayload(
   const direct = await encryptPayload(roomKey, {
     text: input.text,
     mediaDataUrl: input.mediaDataUrl,
+    ...(input.sticker ? { sticker: input.sticker } : {}),
     ...(input.forwarded ? { forwarded: true } : {}),
   });
   if (direct.ciphertext.length <= 440000) {
@@ -273,6 +287,7 @@ async function buildEncryptedOutboxPayload(
   }
   const metaEncrypted = await encryptPayload(roomKey, {
     text: input.text,
+    ...(input.sticker ? { sticker: input.sticker } : {}),
     ...(input.forwarded ? { forwarded: true } : {}),
   });
   const encryptedChunks = await encryptMediaChunks(roomKey, input.mediaDataUrl, 300000);
@@ -304,6 +319,7 @@ function ClearLineApp() {
 
   const [profile, setProfile] = useState<UserPrivateProfile | null>(null);
   const [currentPresence, setCurrentPresence] = useState<UserPresence>('online');
+  const manualPresenceModeRef = useRef<'auto' | 'away' | 'offline'>('auto');
   const [isAdmin, setIsAdmin] = useState(false);
   const [myPrivateKey, setMyPrivateKey] = useState<CryptoKey | null>(null);
   const [myPublicKeyJwk, setMyPublicKeyJwk] = useState<JsonWebKey | null>(null);
@@ -399,10 +415,64 @@ function ClearLineApp() {
   const soundAlertsEnabledRef = useRef(true);
   soundAlertsEnabledRef.current = soundAlertsEnabled;
   const decryptedPayloadCacheRef = useRef<
-    Map<string, { text: string; mediaDataUrl?: string; forwarded?: boolean }>
+    Map<
+      string,
+      {
+        text: string;
+        mediaDataUrl?: string;
+        sticker?: StickerMessageMeta;
+        forwarded?: boolean;
+      }
+    >
   >(new Map());
   const peerUnsubsRef = useRef<Map<string, () => void>>(new Map());
   const [mobileView, setMobileView] = useState<'list' | 'chat'>('list');
+  const mobileViewRef = useRef<'list' | 'chat'>('list');
+  mobileViewRef.current = mobileView;
+  const isChatInForeground = useCallback((chatId: string | null | undefined) => {
+    if (!chatId || typeof document === 'undefined' || document.hidden) return false;
+    if (activeChatIdRef.current !== chatId) return false;
+    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+    if (isMobileViewport && mobileViewRef.current !== 'chat') return false;
+    return true;
+  }, []);
+  const handleCloseChat = useCallback(() => {
+    setActiveChatId(null);
+    setMobileView('list');
+    if (firebaseUser?.uid && typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem(`clearline_last_chat_v1_${firebaseUser.uid}`);
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  }, [firebaseUser?.uid]);
+  const [inAppAlert, setInAppAlert] = useState<{
+    id: string;
+    kind: 'message' | 'missed-call';
+    title: string;
+    body: string;
+    chatId: string;
+  } | null>(null);
+  const inAppAlertTimerRef = useRef<number | null>(null);
+  const showInAppAlert = useCallback(
+    (alert: {
+      id: string;
+      kind: 'message' | 'missed-call';
+      title: string;
+      body: string;
+      chatId: string;
+    }) => {
+      setInAppAlert(alert);
+      if (inAppAlertTimerRef.current !== null) {
+        window.clearTimeout(inAppAlertTimerRef.current);
+      }
+      inAppAlertTimerRef.current = window.setTimeout(() => {
+        setInAppAlert((curr) => (curr?.id === alert.id ? null : curr));
+      }, 6500);
+    },
+    []
+  );
   const [rawServerMsgDocs, setRawServerMsgDocs] = useState<EncryptedMessageDoc[]>([]);
   const [decryptedServerMessages, setDecryptedServerMessages] = useState<DecryptedMessage[]>([]);
   const [chatLiveLocations, setChatLiveLocations] = useState<LiveLocationShare[]>([]);
@@ -463,7 +533,7 @@ function ClearLineApp() {
   const [showDemoAiCallModal, setShowDemoAiCallModal] = useState(false);
   const [demoCallInitialMode, setDemoCallInitialMode] = useState<CallMode>('voice');
   const [showStatusModal, setShowStatusModal] = useState(false);
-  const [statusModalMode, setStatusModalMode] = useState<'compose' | 'view'>('compose');
+  const [statusModalMode, setStatusModalMode] = useState<'hub' | 'compose' | 'view'>('compose');
   const [statusAuthorId, setStatusAuthorId] = useState<string | null>(null);
   const [showPagesGroupsModal, setShowPagesGroupsModal] = useState(false);
   const [pagesGroupsTab, setPagesGroupsTab] = useState<'pages' | 'groups' | 'create'>('pages');
@@ -484,6 +554,19 @@ function ClearLineApp() {
   const [mediaDraftsCount, setMediaDraftsCount] = useState(0);
   const [animatedReactionsEnabled, setAnimatedReactionsEnabled] = useState<boolean>(() => {
     return localStorage.getItem('clearline_animated_reactions') !== 'false';
+  });
+  const [voicePlaybackSpeed, setVoicePlaybackSpeed] = useState<1 | 1.5 | 2>(() => {
+    const raw = Number(localStorage.getItem('clearline_voice_speed') || 1);
+    return raw === 1.5 || raw === 2 ? raw : 1;
+  });
+  const [voiceAutoPlayNext, setVoiceAutoPlayNext] = useState<boolean>(() => {
+    return localStorage.getItem('clearline_voice_autoplay_next') !== 'false';
+  });
+  const [autoAdvanceStories, setAutoAdvanceStories] = useState<boolean>(() => {
+    return localStorage.getItem('clearline_auto_advance_stories') !== 'false';
+  });
+  const [defaultCallDataSaver, setDefaultCallDataSaver] = useState<boolean>(() => {
+    return localStorage.getItem('clearline_call_data_saver') === 'true';
   });
 
   const [hasKeyBackup, setHasKeyBackup] = useState(false);
@@ -627,6 +710,7 @@ function ClearLineApp() {
       setFirebaseUser(user);
       if (!user) {
         setProfile(null);
+        manualPresenceModeRef.current = 'auto';
         setCurrentPresence('online');
         setIsAdmin(false);
         setMyPrivateKey(null);
@@ -682,7 +766,17 @@ function ClearLineApp() {
           checkIsAdmin(user.uid, user.email),
         ]);
         setProfile(init.profile);
-        setCurrentPresence(init.directoryEntry.presence || 'online');
+        manualPresenceModeRef.current = 'auto';
+        const initialAutoPresence: UserPresence =
+          typeof navigator !== 'undefined' && !navigator.onLine
+            ? 'offline'
+            : typeof document !== 'undefined' && document.hidden
+            ? 'away'
+            : 'online';
+        setCurrentPresence(initialAutoPresence);
+        if (init.directoryEntry.presence !== initialAutoPresence) {
+          void updateUserPresence(user.uid, initialAutoPresence).catch(() => undefined);
+        }
         setIsAdmin(adminFlag);
         setMyPrivateKey(init.privateKey);
         setMyPublicKeyJwk(init.publicKeyJwk);
@@ -813,26 +907,43 @@ function ClearLineApp() {
     return () => unsub();
   }, []);
 
-  // Service worker notification click deep-link listener
+  // Service worker & direct Web Notification click deep-link listeners
   useEffect(() => {
-    if (!authReady || !firebaseUser || isLocked || !('serviceWorker' in navigator)) return;
+    if (!authReady || !firebaseUser || isLocked) return;
     const onSwMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; chatId?: string } | undefined;
       if (data?.type === 'CLEARLINE_NOTIFICATION_CLICK' && data.chatId) {
         setActiveChatId(data.chatId);
         setMobileView('chat');
+        setInAppAlert(null);
       }
     };
-    navigator.serviceWorker.addEventListener('message', onSwMessage);
-    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    const onOpenChatEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ chatId?: string }>).detail;
+      if (detail?.chatId) {
+        setActiveChatId(detail.chatId);
+        setMobileView('chat');
+        setInAppAlert(null);
+      }
+    };
+    window.addEventListener('clearline:open-chat', onOpenChatEvent);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+    return () => {
+      window.removeEventListener('clearline:open-chat', onOpenChatEvent);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
   }, [authReady, firebaseUser, isLocked]);
 
-  // Mark active chat as read whenever switching rooms or returning to foreground
+  // Mark active chat as read whenever switching rooms, opening on mobile, or returning to foreground
   useEffect(() => {
     setMessageDisplayLimit(80);
     if (!firebaseUser || !activeChatId) return;
     const markActiveRead = () => {
-      if (document.hidden) return;
+      if (!isChatInForeground(activeChatId)) return;
       const now = Date.now();
       setLastReadAtMap((prev) => {
         const next = { ...prev, [activeChatId]: now };
@@ -853,7 +964,7 @@ function ClearLineApp() {
     markActiveRead();
     document.addEventListener('visibilitychange', markActiveRead);
     return () => document.removeEventListener('visibilitychange', markActiveRead);
-  }, [firebaseUser, activeChatId]);
+  }, [firebaseUser, activeChatId, mobileView, isChatInForeground]);
 
   // Subscribe to global workspace settings
   useEffect(() => {
@@ -870,6 +981,10 @@ function ClearLineApp() {
             allowVideoCalls: data.allowVideoCalls !== false,
             allowMediaSharing: data.allowMediaSharing,
             allowTypingIndicators: data.allowTypingIndicators,
+            allowStatuses: data.allowStatuses !== false,
+            allowVoiceNotes: data.allowVoiceNotes !== false,
+            allowStickersAndReactions: data.allowStickersAndReactions !== false,
+            allowLocationSharing: data.allowLocationSharing !== false,
             requireBiometricPolicy: data.requireBiometricPolicy,
             maintenanceMode: data.maintenanceMode,
             maintenanceNotice: data.maintenanceNotice || '',
@@ -1155,10 +1270,19 @@ function ClearLineApp() {
                   !chatCustomizationsRef.current[chat.id]?.muted &&
                   chat.lastMessageSenderId &&
                   chat.lastMessageSenderId !== firebaseUser.uid &&
-                  (chat.id !== currentActiveChatId || document.hidden)
+                  !isChatInForeground(chat.id)
                 ) {
                   if (soundAlertsEnabledRef.current) {
                     playMessageChime();
+                  }
+                  if (!document.hidden) {
+                    showInAppAlert({
+                      id: `msg-${chat.id}-${Date.now()}`,
+                      kind: 'message',
+                      title: chat.title,
+                      body: dec.text,
+                      chatId: chat.id,
+                    });
                   }
                   if (pushEnabledRef.current) {
                     void showPushNotification(chat.title, dec.text, `chat-${chat.id}`, {
@@ -1177,10 +1301,10 @@ function ClearLineApp() {
         for (const chat of loaded) {
           const isIncoming =
             Boolean(chat.lastMessageSenderId) && chat.lastMessageSenderId !== firebaseUser.uid;
-          const isOtherOrHidden = chat.id !== currentActiveChatId || document.hidden;
+          const isBackgroundOrHidden = !isChatInForeground(chat.id);
           const msgMs = chat.lastMessageAt?.toMillis?.() ?? 0;
           const readMs = lastReadAtRef.current[chat.id] || 0;
-          if (isIncoming && isOtherOrHidden && msgMs > readMs) {
+          if (isIncoming && isBackgroundOrHidden && msgMs > readMs) {
             unreadIncrements.push({
               chatId: chat.id,
               delta: initialChatSnapshotRef.current ? 0 : 1,
@@ -1508,15 +1632,23 @@ function ClearLineApp() {
     return Object.values(peerDirectories)
       .filter((entry) => entry && entry.uid && entry.uid !== viewerUid && !blockedUidSet.has(entry.uid))
       .sort((a, b) => {
-        const aOnline = canViewerSeeOnlineStatus(a, viewerUid) && a.presence === 'online' ? 1 : 0;
-        const bOnline = canViewerSeeOnlineStatus(b, viewerUid) && b.presence === 'online' ? 1 : 0;
+        const aSaved = savedContactUidSet.has(a.uid);
+        const bSaved = savedContactUidSet.has(b.uid);
+        const aOnline =
+          canViewerSeeOnlineStatus(a, viewerUid, { isSavedContact: aSaved }) &&
+          resolveEffectivePresence(a, expiryNowMs) === 'online'
+            ? 1
+            : 0;
+        const bOnline =
+          canViewerSeeOnlineStatus(b, viewerUid, { isSavedContact: bSaved }) &&
+          resolveEffectivePresence(b, expiryNowMs) === 'online'
+            ? 1
+            : 0;
         if (aOnline !== bOnline) return bOnline - aOnline;
-        const aSaved = savedContactUidSet.has(a.uid) ? 1 : 0;
-        const bSaved = savedContactUidSet.has(b.uid) ? 1 : 0;
-        if (aSaved !== bSaved) return bSaved - aSaved;
+        if (aSaved !== bSaved) return (bSaved ? 1 : 0) - (aSaved ? 1 : 0);
         return (a.displayName || '').localeCompare(b.displayName || '');
       });
-  }, [peerDirectories, firebaseUser?.uid, blockedUidSet, savedContactUidSet]);
+  }, [peerDirectories, firebaseUser?.uid, blockedUidSet, savedContactUidSet, expiryNowMs]);
 
   // Subscribe to peer directory entries for live online status, avatars, @usernames + participant names
   const peerUidListKey = useMemo(() => {
@@ -1648,17 +1780,31 @@ function ClearLineApp() {
     return () => window.clearInterval(timer);
   }, [typingDocs]);
 
-  const activeTypingPeers = useMemo(() => {
+  const activeTypingDocs = useMemo(() => {
     if (!firebaseUser) return [];
-    return typingDocs
-      .filter((docItem) => {
-        if (docItem.uid === firebaseUser.uid || !docItem.isTyping) return false;
-        const updatedMs = docItem.updatedAt?.toMillis?.();
-        if (!updatedMs) return true;
-        return typingNowMs - updatedMs < 7500;
-      })
-      .map((docItem) => docItem.displayName);
+    return typingDocs.filter((docItem) => {
+      if (docItem.uid === firebaseUser.uid || !docItem.isTyping) return false;
+      const updatedMs = docItem.updatedAt?.toMillis?.();
+      if (!updatedMs) return true;
+      return typingNowMs - updatedMs < 7500;
+    });
   }, [typingDocs, firebaseUser, typingNowMs]);
+
+  const activeTypingPeers = useMemo(
+    () =>
+      activeTypingDocs
+        .filter((docItem) => docItem.activity !== 'recording')
+        .map((docItem) => docItem.displayName),
+    [activeTypingDocs]
+  );
+
+  const activeRecordingPeers = useMemo(
+    () =>
+      activeTypingDocs
+        .filter((docItem) => docItem.activity === 'recording')
+        .map((docItem) => docItem.displayName),
+    [activeTypingDocs]
+  );
 
   // Subscribe to active chat's encrypted message documents (stable listener, independent of roomKey/outbox updates)
   useEffect(() => {
@@ -1690,20 +1836,8 @@ function ClearLineApp() {
               !seenMessageIdsRef.current.has(docItem.id)
             ) {
               seenMessageIdsRef.current.add(docItem.id);
-              if (soundAlertsEnabledRef.current) {
+              if (isChatInForeground(activeChatId) && soundAlertsEnabledRef.current) {
                 playMessageChime();
-              }
-              if (document.hidden && pushEnabledRef.current) {
-                const roomKey = roomKeysRef.current[activeChatId];
-                if (roomKey) {
-                  void decryptPayload(roomKey, docItem.ciphertext, docItem.iv)
-                    .then((payload) =>
-                      showPushNotification(docItem.senderName, payload.text, activeChatId, {
-                        chatId: activeChatId,
-                      })
-                    )
-                    .catch(() => undefined);
-                }
               }
             }
           }
@@ -1797,6 +1931,7 @@ function ClearLineApp() {
             kind: docItem.kind,
             text: payload.text,
             mediaDataUrl: payload.mediaDataUrl,
+            sticker: payload.sticker,
             forwarded: payload.forwarded,
             mediaMimeType: docItem.mediaMimeType,
             mediaName: docItem.mediaName,
@@ -1835,6 +1970,7 @@ function ClearLineApp() {
         kind: item.kind,
         text: item.localTextPreview,
         mediaDataUrl: item.localMediaDataUrl,
+        sticker: item.sticker,
         forwarded: item.forwarded,
         mediaMimeType: item.mediaMimeType,
         mediaName: item.mediaName,
@@ -1854,17 +1990,119 @@ function ClearLineApp() {
     [chats, activeChatId]
   );
 
-  // Tick expiration clock when active chat contains disappearing messages & purge expired server messages
-  const hasExpiringInActiveChat = useMemo(
-    () => messages.some((m) => Boolean(m.expiresAtMs)),
-    [messages]
-  );
+  // On-demand fallback unlock when opening/reopening a chat whose key wasn't cached yet
   useEffect(() => {
-    if (!hasExpiringInActiveChat) return;
+    if (!activeChat || !firebaseUser?.uid || !myPrivateKey || roomKeys[activeChat.id]) return;
+    let cancelled = false;
+    void resolveRoomKeyForChat(activeChat, firebaseUser.uid, myPrivateKey).then((unwrapped) => {
+      if (!cancelled && unwrapped) {
+        roomKeysRef.current = { ...roomKeysRef.current, [activeChat.id]: unwrapped };
+        setRoomKeys((prev) =>
+          prev[activeChat.id] ? prev : { ...prev, [activeChat.id]: unwrapped }
+        );
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeChat, firebaseUser?.uid, myPrivateKey, roomKeys]);
+
+  // Tick clock for expiring messages and real-time stale presence evaluation
+  useEffect(() => {
+    if (!authReady || !firebaseUser || isLocked) return;
     setExpiryNowMs(Date.now());
-    const timer = window.setInterval(() => setExpiryNowMs(Date.now()), 15_000);
-    return () => window.clearInterval(timer);
-  }, [hasExpiringInActiveChat]);
+    const tick = () => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        setExpiryNowMs(Date.now());
+      }
+    };
+    const timer = window.setInterval(tick, 15_000);
+    const onVis = () => {
+      if (!document.hidden) setExpiryNowMs(Date.now());
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [authReady, firebaseUser, isLocked]);
+
+  // Automatic real-time online / away / offline presence + 45s heartbeat
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !profile) return;
+    const uid = firebaseUser.uid;
+    let lastSyncedState: UserPresence | null = null;
+    let lastHeartbeatAt = 0;
+
+    const computeDesiredPresence = (): UserPresence => {
+      if (!isOnline || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        return 'offline';
+      }
+      if (manualPresenceModeRef.current === 'offline') return 'offline';
+      if (
+        manualPresenceModeRef.current === 'away' ||
+        isLocked ||
+        (typeof document !== 'undefined' && document.hidden)
+      ) {
+        return 'away';
+      }
+      return 'online';
+    };
+
+    const syncPresence = (forceHeartbeat = false) => {
+      const desired = computeDesiredPresence();
+      const now = Date.now();
+      setCurrentPresence((prev) => (prev === desired ? prev : desired));
+      if (
+        desired !== lastSyncedState ||
+        (forceHeartbeat && desired === 'online' && now - lastHeartbeatAt >= 40_000)
+      ) {
+        lastSyncedState = desired;
+        lastHeartbeatAt = now;
+        void updateUserPresence(uid, desired).catch(() => undefined);
+      }
+    };
+
+    syncPresence(true);
+
+    const heartbeatTimer = window.setInterval(() => {
+      if (
+        manualPresenceModeRef.current === 'auto' &&
+        isOnline &&
+        !isLocked &&
+        (typeof document === 'undefined' || !document.hidden)
+      ) {
+        syncPresence(true);
+      }
+    }, 45_000);
+
+    const handleVisibility = () => syncPresence(true);
+    const handleOnlineEvt = () => syncPresence(true);
+    const handleOfflineEvt = () => {
+      lastSyncedState = 'offline';
+      setCurrentPresence('offline');
+      void updateUserPresence(uid, 'offline').catch(() => undefined);
+    };
+    const handleUnload = () => {
+      lastSyncedState = 'offline';
+      void updateUserPresence(uid, 'offline').catch(() => undefined);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnlineEvt);
+    window.addEventListener('offline', handleOfflineEvt);
+    window.addEventListener('pagehide', handleUnload);
+    window.addEventListener('beforeunload', handleUnload);
+
+    return () => {
+      window.clearInterval(heartbeatTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnlineEvt);
+      window.removeEventListener('offline', handleOfflineEvt);
+      window.removeEventListener('pagehide', handleUnload);
+      window.removeEventListener('beforeunload', handleUnload);
+    };
+  }, [authReady, firebaseUser, profile?.uid, isLocked, isOnline]);
 
   useEffect(() => {
     if (!isOnline || !firebaseUser || isLocked || !activeChat) return;
@@ -2113,9 +2351,10 @@ function ClearLineApp() {
 
   const activeChatPeerStatusLabel = useMemo(() => {
     if (!activeChatPeerEntry || !firebaseUser) return undefined;
-    if (!canViewerSeeOnlineStatus(activeChatPeerEntry, firebaseUser.uid)) return undefined;
-    return activeChatPeerEntry.presence;
-  }, [activeChatPeerEntry, firebaseUser]);
+    return formatPeerLastSeenLabel(activeChatPeerEntry, firebaseUser.uid, activeLocale, expiryNowMs, {
+      isSavedContact: savedContactUidSet.has(activeChatPeerEntry.uid),
+    });
+  }, [activeChatPeerEntry, firebaseUser, activeLocale, expiryNowMs, savedContactUidSet]);
 
   const ownDirectoryFallback = useMemo<UserDirectoryEntry | null>(() => {
     if (!profile || !myPublicKeyJwk) return null;
@@ -2152,8 +2391,46 @@ function ClearLineApp() {
     firebaseUser?.uid || null,
     profile?.displayName || 'ClearLine User',
     chats,
-    Boolean(profile?.pushEnabled)
+    Boolean(profile?.pushEnabled),
+    {
+      onMissedCall: (info) => {
+        const callLabel = info.callMode === 'video' ? 'video' : 'voice';
+        showInAppAlert({
+          id: `missed-${info.callId}`,
+          kind: 'missed-call',
+          title: `Missed ${callLabel} call`,
+          body: `${info.callerName} in ${info.chatTitle}`,
+          chatId: info.chatId,
+        });
+        if (pushEnabledRef.current) {
+          void showPushNotification(
+            `Missed ${callLabel} call · ${info.callerName}`,
+            `Tap to open ${info.chatTitle}`,
+            `missed-${info.callId}`,
+            { chatId: info.chatId }
+          );
+        }
+      },
+    }
   );
+
+  const handleEnableBrowserNotifications = useCallback(async () => {
+    if (!profile) return;
+    const perm = await requestPushPermission();
+    if (perm === 'granted') {
+      await updateUserPreferences(profile.uid, { pushEnabled: true });
+      setProfile((prev) => (prev ? { ...prev, pushEnabled: true } : prev));
+      const sub = await registerPushSubscription();
+      if (sub) {
+        await savePushDeviceSubscription(profile.uid, sub);
+      }
+      setPeerPermissionNotice('Message & call notifications enabled.');
+    } else if (perm === 'denied') {
+      setPeerPermissionNotice(
+        'Browser notifications were blocked. Allow notifications in browser site settings.'
+      );
+    }
+  }, [profile]);
 
   const handleSignIn = async (draft?: RegistrationDraft) => {
     if (signInInFlightRef.current) return;
@@ -2215,6 +2492,10 @@ function ClearLineApp() {
   }, []);
 
   const handleSignOut = async () => {
+    if (firebaseUser) {
+      await updateUserPresence(firebaseUser.uid, 'offline').catch(() => undefined);
+    }
+    manualPresenceModeRef.current = 'auto';
     await handleClearTransientCaches();
     resetRtcConfigCache();
     roomKeysRef.current = {};
@@ -2226,6 +2507,10 @@ function ClearLineApp() {
   };
 
   const handleSignOutAndWipeDevice = async () => {
+    if (firebaseUser) {
+      await updateUserPresence(firebaseUser.uid, 'offline').catch(() => undefined);
+    }
+    manualPresenceModeRef.current = 'auto';
     await scrubLocalDeviceData({
       wipeKeys: true,
       onClearCaches: clearTranslationCache,
@@ -2253,7 +2538,7 @@ function ClearLineApp() {
   };
 
   const handleTypingActivity = useCallback(
-    (isTyping: boolean) => {
+    (isTyping: boolean, activity: TypingActivity = 'typing') => {
       if (!firebaseUser || !profile || !activeChat || activeChat.type === 'self') return;
       if (profile.typingIndicatorsEnabled === false || !workspaceSettings.allowTypingIndicators) {
         return;
@@ -2263,7 +2548,8 @@ function ClearLineApp() {
         firebaseUser.uid,
         profile.displayName,
         activeChat.memberUids,
-        isTyping
+        isTyping,
+        activity
       );
     },
     [firebaseUser, profile, activeChat, workspaceSettings.allowTypingIndicators]
@@ -2276,6 +2562,7 @@ function ClearLineApp() {
     mediaMimeType?: string;
     mediaName?: string;
     mediaSize?: number;
+    sticker?: StickerMessageMeta;
     replyToId?: string;
     forwarded?: boolean;
   }) => {
@@ -2287,6 +2574,7 @@ function ClearLineApp() {
     const packed = await buildEncryptedOutboxPayload(roomKey, {
       text: input.text,
       mediaDataUrl: input.mediaDataUrl,
+      sticker: input.sticker,
       forwarded: input.forwarded,
     });
     const safeMediaName = input.mediaName ? input.mediaName.slice(0, 128) : undefined;
@@ -2295,6 +2583,8 @@ function ClearLineApp() {
     const expiresAtMs = timerSec > 0 ? Date.now() + timerSec * 1000 : undefined;
     const previewLabel = expiresAtMs
       ? 'Disappearing message'
+      : input.sticker
+      ? `Sticker · ${input.sticker.label}`
       : input.kind === 'image'
       ? 'Photo'
       : input.kind === 'audio'
@@ -2324,6 +2614,7 @@ function ClearLineApp() {
           : undefined,
       chunkCount: packed.chunkCount,
       encryptedChunks: packed.encryptedChunks,
+      sticker: input.sticker,
       replyToId: input.replyToId,
       forwarded: input.forwarded,
       expiresAtMs,
@@ -2402,18 +2693,20 @@ function ClearLineApp() {
       const packed = await buildEncryptedOutboxPayload(roomKey, {
         text: message.text,
         mediaDataUrl: message.mediaDataUrl,
+        sticker: message.sticker,
         forwarded: true,
       });
       const safeMediaName = message.mediaName ? message.mediaName.slice(0, 128) : undefined;
       const safeMediaMime = message.mediaMimeType ? message.mediaMimeType.slice(0, 100) : undefined;
-      const previewLabel =
-        message.kind === 'image'
-          ? 'Forwarded photo'
-          : message.kind === 'audio'
-          ? 'Forwarded voice note'
-          : message.kind === 'file'
-          ? `Forwarded: ${safeMediaName || 'Attachment'}`
-          : `Forwarded: ${message.text.slice(0, 100)}`;
+      const previewLabel = message.sticker
+        ? `Forwarded sticker · ${message.sticker.label}`
+        : message.kind === 'image'
+        ? 'Forwarded photo'
+        : message.kind === 'audio'
+        ? 'Forwarded voice note'
+        : message.kind === 'file'
+        ? `Forwarded: ${safeMediaName || 'Attachment'}`
+        : `Forwarded: ${message.text.slice(0, 100)}`;
       const previewEncrypted = await encryptPayload(roomKey, { text: previewLabel });
 
       const outboxItem: OfflineOutboxItem = {
@@ -2436,6 +2729,7 @@ function ClearLineApp() {
             : undefined,
         chunkCount: packed.chunkCount,
         encryptedChunks: packed.encryptedChunks,
+        sticker: message.sticker,
         forwarded: true,
         localTextPreview: message.text,
         localMediaDataUrl: message.mediaDataUrl,
@@ -2757,6 +3051,12 @@ function ClearLineApp() {
       showSafetyNumberPublicly: updates.showSafetyNumberPublicly,
     });
     const normalizedPhone = updates.phoneNumber ? normalizePhoneNumber(updates.phoneNumber) : '';
+    manualPresenceModeRef.current =
+      updates.presence === 'offline'
+        ? 'offline'
+        : updates.presence === 'away'
+        ? 'away'
+        : 'auto';
     setCurrentPresence(updates.presence);
     setProfile((prev) =>
       prev
@@ -2790,7 +3090,59 @@ function ClearLineApp() {
           }
         : prev
     );
+    setPeerPermissionNotice('Profile & privacy changes saved.');
   };
+
+  const handleUpdatePrivacyPrefs = useCallback(
+    async (
+      patch: Partial<
+        Pick<
+          UserPrivateProfile,
+          | 'onlineVisibility'
+          | 'onlineVisibleUids'
+          | 'readReceiptsEnabled'
+          | 'typingIndicatorsEnabled'
+          | 'statusVisibility'
+          | 'callPermission'
+        >
+      >
+    ) => {
+      if (!profile) return;
+      await updateUserProfileAndDirectory(profile.uid, profile.email, myFingerprint, {
+        displayName: profile.displayName,
+        username: profile.username || '',
+        previousUsername: profile.username || '',
+        previousUsernameChangeCount: profile.usernameChangeCount ?? 0,
+        bio: profile.bio || '',
+        socialLinks: profile.socialLinks,
+        statusMessage: profile.statusMessage || '',
+        locale: profile.locale || activeLocale,
+        presence: currentPresence,
+        onlineVisibility: patch.onlineVisibility ?? profile.onlineVisibility ?? 'everyone',
+        onlineVisibleUids: patch.onlineVisibleUids ?? profile.onlineVisibleUids ?? [],
+        profileVisibility: profile.profileVisibility ?? 'public',
+        profileVisibleUids: profile.profileVisibleUids || [],
+        avatarDataUrl: profile.avatarDataUrl || null,
+        coverDataUrl: profile.coverDataUrl || null,
+        phoneNumber: profile.phoneNumber || '',
+        previousPhoneNumber: profile.phoneNumber || '',
+        typingIndicatorsEnabled:
+          patch.typingIndicatorsEnabled ?? profile.typingIndicatorsEnabled !== false,
+        readReceiptsEnabled: patch.readReceiptsEnabled ?? profile.readReceiptsEnabled !== false,
+        allowSearchByUsername: profile.allowSearchByUsername !== false,
+        allowSearchByEmail: profile.allowSearchByEmail !== false,
+        allowSearchByPhone: profile.allowSearchByPhone !== false,
+        messagePermission: profile.messagePermission || 'everyone',
+        callPermission: patch.callPermission ?? profile.callPermission ?? 'everyone',
+        groupInvitePermission: profile.groupInvitePermission || 'everyone',
+        statusVisibility: patch.statusVisibility ?? profile.statusVisibility ?? 'everyone',
+        statusVisibleUids: profile.statusVisibleUids || [],
+        showSafetyNumberPublicly: profile.showSafetyNumberPublicly !== false,
+      });
+      setProfile((prev) => (prev ? { ...prev, ...patch } : prev));
+    },
+    [profile, myFingerprint, activeLocale, currentPresence]
+  );
 
   const handleOpenSupport = useCallback((tab: SupportTab = 'ask') => {
     setSupportInitialTab(tab);
@@ -3327,6 +3679,7 @@ function ClearLineApp() {
             peerPhotoURL={callPeerEntry?.photoURL}
             videoEffects={voiceCall.videoEffects}
             audioPrefs={voiceCall.audioPrefs}
+            dataSaverMode={voiceCall.dataSaverMode}
             callQualityStats={voiceCall.callQualityStats}
             onClearError={voiceCall.clearCallError}
             onAnswer={() => void voiceCall.answerIncomingCall()}
@@ -3340,10 +3693,72 @@ function ClearLineApp() {
             onSwitchCamera={() => void voiceCall.switchCamera()}
             onUpdateVideoEffects={voiceCall.updateVideoEffects}
             onUpdateAudioPrefs={(prefs) => void voiceCall.updateAudioPrefs(prefs)}
+            onToggleDataSaver={voiceCall.toggleDataSaverMode}
             onReconnect={() => void voiceCall.reconnectCall()}
           />
         );
       })()}
+
+      {inAppAlert && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-3 right-3 left-3 sm:left-auto sm:w-[360px] z-[60] rounded-2xl bg-white dark:bg-[#202C33] border border-[#008069]/35 dark:border-[#00A884]/40 shadow-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setActiveChatId(inAppAlert.chatId);
+              setMobileView('chat');
+              setInAppAlert(null);
+            }}
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+          >
+            <span
+              className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 ${
+                inAppAlert.kind === 'missed-call'
+                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                  : 'bg-[#008069]/15 dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
+              }`}
+            >
+              {inAppAlert.kind === 'missed-call' ? (
+                <PhoneMissed className="h-4 w-4" />
+              ) : (
+                <Bell className="h-4 w-4" />
+              )}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                {inAppAlert.title}
+              </p>
+              <p className="text-[11px] text-[#54656F] dark:text-[#AEBAC1] truncate">
+                {inAppAlert.body}
+              </p>
+            </div>
+          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveChatId(inAppAlert.chatId);
+                setMobileView('chat');
+                setInAppAlert(null);
+              }}
+              className="min-h-[30px] px-2.5 rounded-full bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] text-[11px] font-semibold cursor-pointer"
+            >
+              Open
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => setInAppAlert(null)}
+              className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-full text-[#667781] dark:text-[#8696A0] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {peerPermissionNotice && (
         <div
@@ -3437,6 +3852,8 @@ function ClearLineApp() {
             archivedChatIds={archivedChatIds}
             archivedMessagesCount={archivedMessages.length}
             peerDirectories={peerDirectories}
+            savedContactUidSet={savedContactUidSet}
+            nowMs={expiryNowMs}
             activeChatId={activeChatId}
             statusPosts={activeStatusPosts}
             onSelectChat={(id) => {
@@ -3453,8 +3870,8 @@ function ClearLineApp() {
               setShowStatusModal(true);
             }}
             onOpenStatusViewer={(authorId) => {
-              setStatusModalMode('view');
-              setStatusAuthorId(authorId);
+              setStatusModalMode(authorId ? 'view' : 'hub');
+              setStatusAuthorId(authorId || null);
               setShowStatusModal(true);
             }}
             onOpenSettings={() => setShowSettingsDrawer(true)}
@@ -3514,7 +3931,9 @@ function ClearLineApp() {
             onOpenDiagnostics={() => setShowDiagnosticsModal(true)}
             unreadCounts={unreadCounts}
             hasKeyBackup={hasKeyBackup}
+            allowStatuses={workspaceSettings.allowStatuses !== false}
             onOpenProfileSetup={() => setShowProfileSetupModal(true)}
+            onEnableBrowserNotifications={handleEnableBrowserNotifications}
             onOpenKeyBackup={() => {
               setKeyBackupInitialTab('backup');
               setShowKeyBackupModal(true);
@@ -3543,6 +3962,10 @@ function ClearLineApp() {
             theme={theme}
             customization={activeChat ? chatCustomizations[activeChat.id] : undefined}
             typingPeers={activeTypingPeers}
+            recordingPeers={activeRecordingPeers}
+            isOnline={isOnline && !firestoreOffline}
+            voicePlaybackSpeed={voicePlaybackSpeed}
+            voiceAutoPlayNext={voiceAutoPlayNext}
             peerEntry={activeChatPeerEntry}
             peerOnlineStatusLabel={activeChatPeerStatusLabel}
             isChatArchived={Boolean(activeChat && archivedChatIds.includes(activeChat.id))}
@@ -3558,6 +3981,7 @@ function ClearLineApp() {
             onOpenUserProfile={(uid) => setViewedProfileUid(uid)}
             onTypingActivity={handleTypingActivity}
             onBackMobile={() => setMobileView('list')}
+            onCloseChat={handleCloseChat}
             onSendMessage={handleSendMessage}
             onDeleteMessage={(msgId) =>
               activeChat ? deleteEncryptedMessage(activeChat.id, msgId) : Promise.resolve()
@@ -4271,6 +4695,30 @@ function ClearLineApp() {
             }}
             onClearDeviceCache={handleClearTransientCaches}
             onSignOutAndWipeDevice={handleSignOutAndWipeDevice}
+            voicePlaybackSpeed={voicePlaybackSpeed}
+            onChangeVoicePlaybackSpeed={(speed) => {
+              setVoicePlaybackSpeed(speed);
+              localStorage.setItem('clearline_voice_speed', String(speed));
+            }}
+            voiceAutoPlayNext={voiceAutoPlayNext}
+            onToggleVoiceAutoPlayNext={(enabled) => {
+              setVoiceAutoPlayNext(enabled);
+              localStorage.setItem('clearline_voice_autoplay_next', String(enabled));
+            }}
+            autoAdvanceStories={autoAdvanceStories}
+            onToggleAutoAdvanceStories={(enabled) => {
+              setAutoAdvanceStories(enabled);
+              localStorage.setItem('clearline_auto_advance_stories', String(enabled));
+            }}
+            defaultCallDataSaver={defaultCallDataSaver || voiceCall.dataSaverMode}
+            onToggleDefaultCallDataSaver={(enabled) => {
+              setDefaultCallDataSaver(enabled);
+              localStorage.setItem('clearline_call_data_saver', String(enabled));
+              if (enabled !== voiceCall.dataSaverMode) {
+                voiceCall.toggleDataSaverMode();
+              }
+            }}
+            onUpdatePrivacyPrefs={handleUpdatePrivacyPrefs}
           />
         )}
 
@@ -4288,6 +4736,8 @@ function ClearLineApp() {
             locale={activeLocale}
             statusPosts={activeStatusPosts}
             defaultDurationHours={defaultStatusHours}
+            allowStatuses={workspaceSettings.allowStatuses !== false}
+            autoAdvanceStories={autoAdvanceStories}
             onOpenUserProfile={(uid) => {
               setShowStatusModal(false);
               setViewedProfileUid(uid);
@@ -4355,6 +4805,8 @@ function ClearLineApp() {
             locale={activeLocale}
             isAdmin={isAdmin}
             peerDirectories={peerDirectories}
+            savedContactUidSet={savedContactUidSet}
+            nowMs={expiryNowMs}
             blockedUidSet={blockedUidSet}
             hiddenContentItems={hiddenContentItems}
             animatedReactionsEnabled={animatedReactionsEnabled}
@@ -4607,6 +5059,7 @@ function ClearLineApp() {
             savedContacts={contacts}
             phoneContacts={phoneContacts}
             peerDirectories={peerDirectories}
+            nowMs={expiryNowMs}
             sharedPosts={globalFeedPosts}
             initialOpenComposer={globalFeedOpenComposer}
             myFollowingEdges={myFollowingEdges}
@@ -4669,6 +5122,7 @@ function ClearLineApp() {
             chats={chats}
             savedContacts={contacts}
             peerDirectories={peerDirectories}
+            nowMs={expiryNowMs}
             blockedUidSet={blockedUidSet}
             allowVoiceCalls={workspaceSettings.allowVoiceCalls}
             allowVideoCalls={workspaceSettings.allowVideoCalls !== false}

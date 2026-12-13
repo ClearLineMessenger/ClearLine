@@ -82,7 +82,7 @@
         },
         "onlineVisibility": {
           "type": "string",
-          "enum": ["everyone", "nobody", "specific"]
+          "enum": ["everyone", "contacts", "nobody", "specific"]
         },
         "onlineVisibleUids": {
           "type": "array"
@@ -255,7 +255,7 @@
         },
         "onlineVisibility": {
           "type": "string",
-          "enum": ["everyone", "nobody", "specific"]
+          "enum": ["everyone", "contacts", "nobody", "specific"]
         },
         "onlineVisibleUids": {
           "type": "array"
@@ -558,6 +558,10 @@
         "isTyping": {
           "type": "boolean"
         },
+        "activity": {
+          "type": "string",
+          "enum": ["typing", "recording"]
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
@@ -818,6 +822,18 @@
           "type": "boolean"
         },
         "allowMediaSharing": {
+          "type": "boolean"
+        },
+        "allowStatuses": {
+          "type": "boolean"
+        },
+        "allowVoiceNotes": {
+          "type": "boolean"
+        },
+        "allowStickersAndReactions": {
+          "type": "boolean"
+        },
+        "allowLocationSharing": {
           "type": "boolean"
         },
         "allowTypingIndicators": {

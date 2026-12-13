@@ -7,6 +7,7 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   Copy,
   Download,
@@ -21,9 +22,11 @@ import {
   LocateFixed,
   MapPin,
   MoreVertical,
+  Palette,
   Pause,
   Play,
   Plus,
+  Search,
   Send,
   Share2,
   Sparkles,
@@ -32,6 +35,8 @@ import {
   Type,
   Users,
   Video,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
@@ -66,7 +71,7 @@ import type {
 
 interface StatusStoriesModalProps {
   isOpen: boolean;
-  initialMode: 'compose' | 'view';
+  initialMode: 'hub' | 'compose' | 'view';
   initialAuthorId?: string | null;
   onClose: () => void;
   profile: UserPrivateProfile;
@@ -77,6 +82,8 @@ interface StatusStoriesModalProps {
   locale: string;
   statusPosts: StatusPost[];
   defaultDurationHours?: StatusDurationHours;
+  allowStatuses?: boolean;
+  autoAdvanceStories?: boolean;
   onOpenUserProfile?: (uid: string) => void;
   onToggleReaction?: (statusId: string, emoji: string) => Promise<void>;
   onReplyToStatus?: (status: StatusPost, replyText: string) => Promise<void>;
@@ -155,6 +162,8 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
   locale,
   statusPosts,
   defaultDurationHours = 24,
+  allowStatuses = true,
+  autoAdvanceStories = true,
   onOpenUserProfile,
   onToggleReaction,
   onReplyToStatus,
@@ -164,7 +173,9 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
   onReportTarget,
   onOpenMediaEditor,
 }) => {
-  const [mode, setMode] = useState<'compose' | 'view'>(initialMode);
+  const [mode, setMode] = useState<'hub' | 'compose' | 'view'>(
+    initialMode === 'compose' && allowStatuses ? 'compose' : initialAuthorId ? 'view' : 'hub'
+  );
 
   // Composer state
   const [kind, setKind] = useState<StatusPostKind>('text');
@@ -196,16 +207,24 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
   const [videoDurationSec, setVideoDurationSec] = useState<number>(0);
 
   const [recordingVideo, setRecordingVideo] = useState(false);
+  const [capturingPhoto, setCapturingPhoto] = useState(false);
+  const [photoFacingMode, setPhotoFacingMode] = useState<'user' | 'environment'>('environment');
+  const [showMyStatuses, setShowMyStatuses] = useState(false);
+  const [deletingStatusId, setDeletingStatusId] = useState<string | null>(null);
   const [recordedSec, setRecordedSec] = useState(0);
   const [processingMedia, setProcessingMedia] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Viewer state
+  // Viewer & hub state
+  const [statusSearchQuery, setStatusSearchQuery] = useState('');
   const [selectedAuthorId, setSelectedAuthorId] = useState<string | null>(initialAuthorId || null);
   const [storyIndex, setStoryIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [holdPaused, setHoldPaused] = useState(false);
+  const [showViewersDrawer, setShowViewersDrawer] = useState(false);
+  const [isVideoMuted, setIsVideoMuted] = useState(false);
   const [storyProgress, setStoryProgress] = useState(0);
   const [replyText, setReplyText] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
@@ -221,14 +240,27 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
   const [burstingEmoji, setBurstingEmoji] = useState<string | null>(null);
 
   const burstSeqRef = useRef(0);
+  const holdTimerRef = useRef<number | null>(null);
+  const storyVideoRef = useRef<HTMLVideoElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const livePreviewRef = useRef<HTMLVideoElement | null>(null);
+  const photoPreviewRef = useRef<HTMLVideoElement | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const photoStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const videoChunksRef = useRef<Blob[]>([]);
   const recordIntervalRef = useRef<number | null>(null);
   const cancelRecordingRef = useRef<boolean>(false);
+
+  const stopPhotoCapture = () => {
+    photoStreamRef.current?.getTracks().forEach((t) => t.stop());
+    photoStreamRef.current = null;
+    if (photoPreviewRef.current) {
+      photoPreviewRef.current.srcObject = null;
+    }
+    setCapturingPhoto(false);
+  };
 
   const stopCameraStream = (cancel = true) => {
     cancelRecordingRef.current = cancel;
@@ -246,6 +278,7 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
     if (cancel) {
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
       mediaStreamRef.current = null;
+      stopPhotoCapture();
     }
     setRecordingVideo(false);
   };
@@ -253,13 +286,35 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
   useEffect(() => {
     if (!isOpen) {
       stopCameraStream(true);
+      setShowViewersDrawer(false);
+      setHoldPaused(false);
       return;
     }
-    setMode(initialMode);
+    const targetMode: 'hub' | 'compose' | 'view' =
+      initialMode === 'compose' && allowStatuses
+        ? 'compose'
+        : initialAuthorId
+          ? 'view'
+          : 'hub';
+    setMode(targetMode);
     setDurationHours(defaultDurationHours);
     setSelectedAuthorId(initialAuthorId || null);
-    setStoryIndex(0);
+    if (initialAuthorId) {
+      const targetPosts = statusPosts
+        .filter((p) => p.authorId === initialAuthorId)
+        .sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0));
+      const firstUnseenIdx = targetPosts.findIndex(
+        (p) => p.authorId !== profile.uid && !(p.viewedBy || []).includes(profile.uid)
+      );
+      setStoryIndex(firstUnseenIdx >= 0 ? firstUnseenIdx : 0);
+    } else {
+      setStoryIndex(0);
+    }
     setIsPaused(false);
+    setHoldPaused(false);
+    setShowViewersDrawer(false);
+    setShowMyStatuses(false);
+    setStatusSearchQuery('');
     setStoryProgress(0);
     setReplyText('');
     setReplyNotice(null);
@@ -267,7 +322,7 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
     setVideoPlaybackError(null);
     setImagePlaybackError(false);
     setUploadProgress(null);
-  }, [isOpen, initialMode, initialAuthorId, defaultDurationHours]);
+  }, [isOpen, initialMode, initialAuthorId, defaultDurationHours, allowStatuses]);
 
   // Attach active camera stream once livePreviewRef mounts into the DOM
   useEffect(() => {
@@ -276,11 +331,23 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
     void livePreviewRef.current.play().catch(() => {});
   }, [recordingVideo]);
 
+  // Attach active photo camera stream once photoPreviewRef mounts into the DOM
   useEffect(() => {
-    return () => stopCameraStream(true);
+    if (!capturingPhoto || !photoPreviewRef.current || !photoStreamRef.current) return;
+    photoPreviewRef.current.srcObject = photoStreamRef.current;
+    void photoPreviewRef.current.play().catch(() => {});
+  }, [capturingPhoto]);
+
+  useEffect(() => {
+    return () => {
+      stopCameraStream(true);
+      if (holdTimerRef.current !== null) {
+        window.clearTimeout(holdTimerRef.current);
+      }
+    };
   }, []);
 
-  // Group statuses by author
+  // Group statuses by author with seen/unseen tracking
   const groupedAuthors = useMemo(() => {
     const map = new Map<
       string,
@@ -290,6 +357,8 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
         authorUsername?: string;
         authorPhotoURL?: string;
         posts: StatusPost[];
+        hasUnseen: boolean;
+        latestCreatedMs: number;
       }
     >();
     const sorted = [...statusPosts].sort(
@@ -297,9 +366,14 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
     );
     for (const post of sorted) {
       const peer = peerDirectories[post.authorId];
+      const postMs = post.createdAt?.toMillis?.() ?? 0;
+      const postUnseen =
+        post.authorId !== profile.uid && !(post.viewedBy || []).includes(profile.uid);
       const existing = map.get(post.authorId);
       if (existing) {
         existing.posts.push(post);
+        existing.hasUnseen = existing.hasUnseen || postUnseen;
+        existing.latestCreatedMs = Math.max(existing.latestCreatedMs, postMs);
       } else {
         map.set(post.authorId, {
           authorId: post.authorId,
@@ -307,11 +381,18 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
           authorUsername: post.authorUsername || peer?.username,
           authorPhotoURL: post.authorPhotoURL,
           posts: [post],
+          hasUnseen: postUnseen,
+          latestCreatedMs: postMs,
         });
       }
     }
-    return Array.from(map.values());
-  }, [statusPosts, peerDirectories]);
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.authorId === profile.uid) return -1;
+      if (b.authorId === profile.uid) return 1;
+      if (a.hasUnseen !== b.hasUnseen) return a.hasUnseen ? -1 : 1;
+      return b.latestCreatedMs - a.latestCreatedMs;
+    });
+  }, [statusPosts, peerDirectories, profile.uid]);
 
   const activeGroup = useMemo(() => {
     if (groupedAuthors.length === 0) return null;
@@ -390,11 +471,34 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
     }
   }, [isOpen, mode, currentStory?.id, profile.uid]);
 
+  const effectivePaused = isPaused || holdPaused || showViewersDrawer;
+
   const handleNextStoryRef = useRef<() => void>(() => {});
+  const handlePrevStoryRef = useRef<() => void>(() => {});
+
+  // Sync video element play/pause with effectivePaused & mute toggle
+  useEffect(() => {
+    const vid = storyVideoRef.current;
+    if (!vid) return;
+    vid.muted = isVideoMuted;
+    if (effectivePaused) {
+      vid.pause();
+    } else if (vid.paused && !vid.ended) {
+      void vid.play().catch(() => {});
+    }
+  }, [effectivePaused, isVideoMuted, loadedVideoUrl]);
 
   // Smooth auto-advance timer across stories
   useEffect(() => {
-    if (!isOpen || mode !== 'view' || !currentStory || isPaused || loadingVideo || sendingReply) {
+    if (
+      !isOpen ||
+      mode !== 'view' ||
+      !autoAdvanceStories ||
+      !currentStory ||
+      effectivePaused ||
+      loadingVideo ||
+      sendingReply
+    ) {
       return;
     }
     if (replyText.trim().length > 0) return;
@@ -419,7 +523,49 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
     }, stepMs);
 
     return () => window.clearInterval(timer);
-  }, [isOpen, mode, currentStory?.id, currentStory?.kind, currentStory?.videoDurationSec, isPaused, loadingVideo, sendingReply, replyText]);
+  }, [
+    isOpen,
+    mode,
+    autoAdvanceStories,
+    currentStory?.id,
+    currentStory?.kind,
+    currentStory?.videoDurationSec,
+    effectivePaused,
+    loadingVideo,
+    sendingReply,
+    replyText,
+  ]);
+
+  // Keyboard navigation for story viewer (Arrows, Space, Escape)
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Escape') {
+        if (showViewersDrawer) {
+          setShowViewersDrawer(false);
+          return;
+        }
+        stopCameraStream(true);
+        onClose();
+        return;
+      }
+      if (mode !== 'view') return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleNextStoryRef.current();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handlePrevStoryRef.current();
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        setIsPaused((p) => !p);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, mode, showViewersDrawer, onClose]);
 
   if (!isOpen) return null;
 
@@ -464,6 +610,65 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
     if (!file) return;
     setSelectedImageFile(file);
     await recompressStatusImage(file, imageQualityPct);
+  };
+
+  const startPhotoCapture = async (facing: 'user' | 'environment' = photoFacingMode) => {
+    setError(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError('Camera access is unavailable in this browser. Pick an image file instead.');
+      return;
+    }
+    stopPhotoCapture();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      photoStreamRef.current = stream;
+      setPhotoFacingMode(facing);
+      setCapturingPhoto(true);
+    } catch {
+      try {
+        const fallbackStream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false,
+        });
+        photoStreamRef.current = fallbackStream;
+        setCapturingPhoto(true);
+      } catch {
+        setError('Camera permission denied or no camera available.');
+      }
+    }
+  };
+
+  const capturePhotoSnapshot = async () => {
+    const videoEl = photoPreviewRef.current;
+    if (!videoEl || videoEl.videoWidth <= 0 || videoEl.videoHeight <= 0) return;
+    setProcessingMedia(true);
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = videoEl.videoWidth;
+      canvas.height = videoEl.videoHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Unable to read camera frame.');
+      if (photoFacingMode === 'user') {
+        ctx.translate(canvas.width, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/jpeg', 0.92)
+      );
+      if (!blob) throw new Error('Could not encode captured photo.');
+      const file = new File([blob], `status-camera-${Date.now()}.jpg`, { type: 'image/jpeg' });
+      stopPhotoCapture();
+      setSelectedImageFile(file);
+      await recompressStatusImage(file, imageQualityPct);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to capture photo.');
+    } finally {
+      setProcessingMedia(false);
+    }
   };
 
   const inferVideoMime = (file: File): string => {
@@ -764,24 +969,44 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
     }
   };
 
+  const openAuthorStories = (authorId: string) => {
+    const grp = groupedAuthors.find((g) => g.authorId === authorId);
+    const firstUnseen =
+      grp?.posts.findIndex(
+        (p) => p.authorId !== profile.uid && !(p.viewedBy || []).includes(profile.uid)
+      ) ?? -1;
+    setSelectedAuthorId(authorId);
+    setStoryIndex(firstUnseen >= 0 ? firstUnseen : 0);
+    setIsPaused(false);
+    setShowViewersDrawer(false);
+    setMode('view');
+  };
+
   const handleNextStory = () => {
     if (!activeGroup) return;
+    setShowViewersDrawer(false);
     if (storyIndex < activeGroup.posts.length - 1) {
       setStoryIndex((i) => i + 1);
       return;
     }
     const currentGroupIdx = groupedAuthors.findIndex((g) => g.authorId === activeGroup.authorId);
     if (currentGroupIdx >= 0 && currentGroupIdx < groupedAuthors.length - 1) {
-      setSelectedAuthorId(groupedAuthors[currentGroupIdx + 1].authorId);
-      setStoryIndex(0);
+      const nextGroup = groupedAuthors[currentGroupIdx + 1];
+      const nextFirstUnseen = nextGroup.posts.findIndex(
+        (p) => p.authorId !== profile.uid && !(p.viewedBy || []).includes(profile.uid)
+      );
+      setSelectedAuthorId(nextGroup.authorId);
+      setStoryIndex(nextFirstUnseen >= 0 ? nextFirstUnseen : 0);
     } else {
-      onClose();
+      setSelectedAuthorId(null);
+      setMode('hub');
     }
   };
   handleNextStoryRef.current = handleNextStory;
 
   const handlePrevStory = () => {
     if (!activeGroup) return;
+    setShowViewersDrawer(false);
     if (storyIndex > 0) {
       setStoryIndex((i) => i - 1);
       return;
@@ -793,6 +1018,7 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
       setStoryIndex(Math.max(0, prevGroup.posts.length - 1));
     }
   };
+  handlePrevStoryRef.current = handlePrevStory;
 
   const handleDeleteCurrent = async () => {
     if (!currentStory) return;
@@ -961,50 +1187,111 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
             <button
               type="button"
               onClick={() => {
+                if (mode === 'view') {
+                  setShowViewersDrawer(false);
+                  setMode('hub');
+                  return;
+                }
+                stopCameraStream(true);
+                onClose();
+              }}
+              aria-label={mode === 'view' ? 'Back to status updates' : 'Back to chats'}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0 md:hidden"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 stopCameraStream(true);
                 onClose();
               }}
               aria-label="Back to chats"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              className="hidden md:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">
-              Status Updates
-            </h2>
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">
+                Status Updates
+              </h2>
+              <p className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                Full-page status updates &amp; private encrypted replies
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0B0F14] shrink-0">
             <button
               type="button"
               onClick={() => {
                 stopCameraStream(true);
-                setMode('view');
+                setShowViewersDrawer(false);
+                setMode('hub');
               }}
               className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                mode === 'view'
+                mode === 'hub'
                   ? 'bg-white dark:bg-[#1A222E] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              Feed ({statusPosts.length})
+              Updates ({statusPosts.length})
             </button>
-            <button
-              type="button"
-              onClick={() => setMode('compose')}
-              className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
-                mode === 'compose'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New Status
-            </button>
+            {groupedAuthors.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopCameraStream(true);
+                  setMode('view');
+                }}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  mode === 'view'
+                    ? 'bg-white dark:bg-[#1A222E] text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Stories
+              </button>
+            )}
+            {allowStatuses && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowViewersDrawer(false);
+                  setMode('compose');
+                }}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  mode === 'compose'
+                    ? 'bg-[#008069] dark:bg-[#00A884] text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New
+              </button>
+            )}
           </div>
         </header>
 
         {/* Body */}
         {mode === 'compose' ? (
+          !allowStatuses ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                Status creation paused by workspace administrator
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 max-w-xs">
+                Publishing new status updates is currently disabled in Workspace Controls. You can
+                still view active contact updates.
+              </p>
+              <button
+                type="button"
+                onClick={() => setMode('hub')}
+                className="mt-4 min-h-[44px] px-5 rounded-xl bg-[#008069] dark:bg-[#00A884] text-xs font-semibold text-white cursor-pointer"
+              >
+                Back to Updates
+              </button>
+            </div>
+          ) : (
           <form
             onSubmit={(e) => void handlePublishStatus(e)}
             className="flex-1 overflow-y-auto px-4 sm:px-6 py-5"
@@ -1077,6 +1364,19 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                         }`}
                       />
                     ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idx = TEXT_BACKGROUNDS.findIndex((b) => b.id === bgStyle);
+                        const next = TEXT_BACKGROUNDS[(idx + 1) % TEXT_BACKGROUNDS.length];
+                        setBgStyle(next.id);
+                      }}
+                      title="Cycle background color"
+                      className="min-h-[32px] px-2.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-[#1A222E] text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Palette className="h-3.5 w-3.5 text-emerald-500" />
+                      <span>Color</span>
+                    </button>
                   </div>
                   <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-[#0B0F14] p-1">
                     {(
@@ -1141,7 +1441,47 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                   onChange={(e) => void handleImagePick(e)}
                   className="hidden"
                 />
-                {imageDataUrl ? (
+                {capturingPhoto ? (
+                  <div className="relative rounded-2xl overflow-hidden bg-black border border-emerald-500/50">
+                    <video
+                      ref={photoPreviewRef}
+                      muted
+                      playsInline
+                      className={`w-full max-h-64 object-cover ${
+                        photoFacingMode === 'user' ? '-scale-x-100' : ''
+                      }`}
+                    />
+                    <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-black/80 to-transparent flex items-center justify-between gap-2 text-xs text-white">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void startPhotoCapture(
+                            photoFacingMode === 'user' ? 'environment' : 'user'
+                          )
+                        }
+                        className="min-h-[38px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold cursor-pointer"
+                      >
+                        Flip Camera
+                      </button>
+                      <button
+                        type="button"
+                        disabled={processingMedia}
+                        onClick={() => void capturePhotoSnapshot()}
+                        className="min-h-[40px] px-4 rounded-xl bg-[#25D366] text-[#111B21] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        <Camera className="h-4 w-4" />
+                        <span>{processingMedia ? 'Saving...' : 'Capture Photo'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={stopPhotoCapture}
+                        className="min-h-[38px] px-3 rounded-xl bg-rose-600/90 hover:bg-rose-600 text-white font-semibold cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : imageDataUrl ? (
                   <div className="space-y-2">
                     <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-black">
                       <img
@@ -1184,27 +1524,38 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                     )}
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={processingMedia}
-                    onClick={() => imageInputRef.current?.click()}
-                    className="w-full min-h-[160px] rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F14] flex flex-col items-center justify-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-emerald-500 transition-colors cursor-pointer disabled:opacity-60"
-                  >
-                    {processingMedia ? (
-                      <>
-                        <Loader2 className="h-7 w-7 text-emerald-500 animate-spin" />
-                        <span>Optimizing picture for upload...</span>
-                      </>
-                    ) : (
-                      <>
-                        <ImageIcon className="h-7 w-7 text-emerald-500" />
-                        <span>Tap to select a picture for your status</span>
-                      </>
-                    )}
-                  </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      disabled={processingMedia}
+                      onClick={() => void startPhotoCapture(photoFacingMode)}
+                      className="min-h-[128px] rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F14] flex flex-col items-center justify-center gap-2 p-4 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-emerald-500 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <Camera className="h-6 w-6 text-emerald-500" />
+                      <span>Take Photo with Camera</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={processingMedia}
+                      onClick={() => imageInputRef.current?.click()}
+                      className="min-h-[128px] rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F14] flex flex-col items-center justify-center gap-2 p-4 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-emerald-500 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      {processingMedia ? (
+                        <>
+                          <Loader2 className="h-6 w-6 text-sky-500 animate-spin" />
+                          <span>Optimizing picture...</span>
+                        </>
+                      ) : (
+                        <>
+                          <ImageIcon className="h-6 w-6 text-sky-500" />
+                          <span>Upload Picture from Device</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 )}
 
-                {onOpenMediaEditor && (
+                {onOpenMediaEditor && !capturingPhoto && (
                   <button
                     type="button"
                     onClick={() =>
@@ -1237,15 +1588,33 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                   </button>
                 )}
 
-                <input
-                  type="text"
-                  dir="auto"
-                  maxLength={500}
-                  value={textContent}
-                  onChange={(e) => setTextContent(e.target.value)}
-                  placeholder="Optional caption..."
-                  className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F14] px-3.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
-                />
+                <div className="space-y-1.5">
+                  <input
+                    type="text"
+                    dir="auto"
+                    maxLength={500}
+                    value={textContent}
+                    onChange={(e) => setTextContent(e.target.value)}
+                    placeholder="Optional caption..."
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F14] px-3.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+                  />
+                  <div className="flex items-center gap-1 overflow-x-auto">
+                    {QUICK_EMOJIS.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() =>
+                          setTextContent((prev) =>
+                            `${prev}${em}`.slice(0, 500)
+                          )
+                        }
+                        className="min-h-[34px] min-w-[34px] rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-base cursor-pointer shrink-0"
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -1617,53 +1986,454 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
             </div>
             </div>
           </form>
+          )
         ) : (
-          /* Status Feed Viewer */
-          <div className="flex-1 flex flex-col overflow-hidden">
-            {groupedAuthors.length === 0 || !activeGroup || !currentStory ? (
-              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-                <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                  No active status updates yet
-                </p>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 max-w-xs">
-                  Share a text note, picture, or 30s–60s video status lasting from 24 hours up to 7
-                  days.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setMode('compose')}
-                  className="mt-4 min-h-[44px] px-5 rounded-xl bg-emerald-600 text-xs font-semibold text-white inline-flex items-center gap-2 hover:bg-emerald-500 cursor-pointer"
-                >
-                  <Plus className="h-4 w-4" />
-                  Create Status Update
-                </button>
+          /* Full-Page Split Status Updates Hub + Story Viewer */
+          <div className="flex-1 flex flex-col md:grid md:grid-cols-[340px_1fr] lg:grid-cols-[390px_1fr] min-h-0 overflow-hidden bg-[#F0F2F5] dark:bg-[#0B141A]">
+            {/* Left Pane: My Status + Recent & Viewed Contact Updates */}
+            <aside
+              className={`${
+                mode === 'hub' ? 'flex' : 'hidden md:flex'
+              } flex-1 md:flex-initial flex-col min-h-0 border-r border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5] dark:bg-[#111B21] overflow-y-auto px-3.5 sm:px-4 py-4 space-y-4`}
+            >
+              {/* Quick Search */}
+              <div className="relative">
+                <Search className="h-4 w-4 text-[#667781] dark:text-[#8696A0] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={statusSearchQuery}
+                  onChange={(e) => setStatusSearchQuery(e.target.value)}
+                  placeholder="Search status updates..."
+                  aria-label="Search status updates"
+                  className="w-full min-h-[40px] rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#202C33] pl-9 pr-3 text-xs text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none focus:ring-2 focus:ring-[#008069]/50"
+                />
               </div>
-            ) : (
-              <>
-                {/* Author Switcher Strip */}
-                <div className="flex items-center gap-2 px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 overflow-x-auto shrink-0">
-                  {groupedAuthors.map((grp) => (
+
+              {/* My Status Card */}
+              {(() => {
+                const myGroup = groupedAuthors.find((g) => g.authorId === profile.uid) || null;
+                const totalMyViews = myGroup
+                  ? myGroup.posts.reduce(
+                      (sum, p) =>
+                        sum +
+                        (p.viewedBy || []).filter((uid) => uid !== profile.uid).length,
+                      0
+                    )
+                  : 0;
+                const isViewingMine =
+                  mode === 'view' && activeGroup?.authorId === profile.uid;
+                return (
+                  <section
+                    className={`rounded-2xl border overflow-hidden transition-colors ${
+                      isViewingMine
+                        ? 'border-[#008069] dark:border-[#00A884] bg-[#E7FCEB]/60 dark:bg-[#00A884]/10'
+                        : 'border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#202C33]/60'
+                    }`}
+                  >
+                    <div className="p-3.5 flex items-center justify-between gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          myGroup
+                            ? openAuthorStories(profile.uid)
+                            : allowStatuses && setMode('compose')
+                        }
+                        className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                      >
+                        <div className="relative shrink-0">
+                          <div
+                            className={`p-[2.5px] rounded-full ${
+                              myGroup
+                                ? 'bg-gradient-to-tr from-[#25D366] to-[#00A884]'
+                                : 'border-2 border-dashed border-[#00A884]/60'
+                            }`}
+                          >
+                            <div className="h-12 w-12 rounded-full bg-white dark:bg-[#111B21] p-[2px]">
+                              <ProfileAvatar
+                                avatarDataUrl={profile.avatarDataUrl}
+                                photoURL={profile.photoURL}
+                                displayName={profile.displayName}
+                                className="h-full w-full rounded-full"
+                                textClassName="text-sm font-bold"
+                                iconClassName="h-5 w-5"
+                                emojiClassName="text-xl leading-none"
+                                fallbackBgClassName="bg-[#008069] text-white"
+                              />
+                            </div>
+                          </div>
+                          {!myGroup && allowStatuses && (
+                            <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-full bg-[#25D366] text-[#111B21] border-2 border-white dark:border-[#111B21] flex items-center justify-center">
+                              <Plus className="h-3 w-3 stroke-[2.75]" />
+                            </span>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                            My status
+                          </p>
+                          <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate tabular-nums">
+                            {myGroup
+                              ? `${myGroup.posts.length} active update${
+                                  myGroup.posts.length === 1 ? '' : 's'
+                                } · ${totalMyViews} view${totalMyViews === 1 ? '' : 's'}`
+                              : allowStatuses
+                                ? 'Tap to add a status update'
+                                : 'Status posting paused'}
+                          </p>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {myGroup && (
+                          <button
+                            type="button"
+                            onClick={() => setShowMyStatuses((v) => !v)}
+                            className="min-h-[36px] px-2.5 rounded-full border border-[#E9EDEF] dark:border-[#2A3942] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] hover:bg-[#F5F6F6] dark:hover:bg-[#182229] cursor-pointer"
+                          >
+                            {showMyStatuses ? 'Hide' : 'Manage'}
+                          </button>
+                        )}
+                        {allowStatuses && (
+                          <button
+                            type="button"
+                            onClick={() => setMode('compose')}
+                            className="min-h-[36px] px-3 rounded-full bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] text-xs font-semibold inline-flex items-center gap-1 hover:opacity-95 cursor-pointer"
+                          >
+                            <Camera className="h-3.5 w-3.5" />
+                            <span>{myGroup ? 'Add' : 'Create'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {myGroup && showMyStatuses && (
+                      <div className="border-t border-[#E9EDEF] dark:border-[#222E35] divide-y divide-[#E9EDEF] dark:divide-[#222E35] bg-[#F8FAFB] dark:bg-[#0E161C]">
+                        {myGroup.posts.map((post, idx) => {
+                          const postViews = (post.viewedBy || []).filter(
+                            (uid) => uid !== profile.uid
+                          ).length;
+                          const isDeleting = deletingStatusId === post.id;
+                          return (
+                            <div
+                              key={post.id}
+                              className="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedAuthorId(profile.uid);
+                                  setStoryIndex(idx);
+                                  setMode('view');
+                                }}
+                                className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                              >
+                                {post.kind === 'image' && post.imageDataUrl ? (
+                                  <img
+                                    src={post.imageDataUrl}
+                                    alt="Status thumbnail"
+                                    className="h-10 w-10 rounded-lg object-cover shrink-0 border border-slate-200 dark:border-slate-700"
+                                  />
+                                ) : (
+                                  <span
+                                    className={`h-10 w-10 rounded-lg flex items-center justify-center text-white shrink-0 ${
+                                      post.kind === 'video'
+                                        ? 'bg-sky-600'
+                                        : TEXT_BACKGROUNDS.find((b) => b.id === post.bgStyle)
+                                            ?.className || 'bg-[#008069]'
+                                    }`}
+                                  >
+                                    {post.kind === 'video' ? (
+                                      <Video className="h-4 w-4" />
+                                    ) : (
+                                      <Type className="h-4 w-4" />
+                                    )}
+                                  </span>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                                    {post.text?.trim() ||
+                                      (post.kind === 'video'
+                                        ? 'Video status update'
+                                        : 'Photo status update')}
+                                  </p>
+                                  <p className="text-[11px] font-mono tabular-nums text-[#667781] dark:text-[#8696A0] truncate">
+                                    {postViews} view{postViews === 1 ? '' : 's'} ·{' '}
+                                    {formatRemainingTime(post.expiresAt?.toMillis?.())}
+                                  </p>
+                                </div>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={async () => {
+                                  setDeletingStatusId(post.id);
+                                  try {
+                                    await deleteStatusPost(post.id, post.videoChunkCount || 0);
+                                  } finally {
+                                    setDeletingStatusId(null);
+                                  }
+                                }}
+                                aria-label="Delete status update"
+                                title="Delete status update"
+                                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-rose-500 hover:bg-rose-500/10 cursor-pointer disabled:opacity-50 shrink-0"
+                              >
+                                {isDeleting ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-4 w-4" />
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
+
+              {/* Contact Updates Lists */}
+              {(() => {
+                const q = statusSearchQuery.trim().toLowerCase();
+                const others = groupedAuthors
+                  .filter((g) => g.authorId !== profile.uid)
+                  .filter((g) => {
+                    if (!q) return true;
+                    return (
+                      g.authorName.toLowerCase().includes(q) ||
+                      (g.authorUsername || '').toLowerCase().includes(q) ||
+                      g.posts.some((p) => (p.text || '').toLowerCase().includes(q))
+                    );
+                  });
+                const recent = others.filter((g) => g.hasUnseen);
+                const viewed = others.filter((g) => !g.hasUnseen);
+
+                const renderAuthorRow = (grp: (typeof others)[number]) => {
+                  const peer = peerDirectories[grp.authorId];
+                  const unseenCount = grp.posts.filter(
+                    (p) => !(p.viewedBy || []).includes(profile.uid)
+                  ).length;
+                  const isSelected = mode === 'view' && activeGroup?.authorId === grp.authorId;
+                  return (
                     <button
                       key={grp.authorId}
                       type="button"
-                      onClick={() => {
-                        setSelectedAuthorId(grp.authorId);
-                        setStoryIndex(0);
-                      }}
-                      className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors cursor-pointer ${
-                        grp.authorId === activeGroup.authorId
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-slate-100 dark:bg-[#171F2B] text-slate-700 dark:text-slate-300'
+                      onClick={() => openAuthorStories(grp.authorId)}
+                      className={`w-full px-3.5 py-3 flex items-center gap-3 transition-colors text-left cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#E7FCEB] dark:bg-[#00A884]/15'
+                          : 'hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942]/60'
                       }`}
                     >
-                      <span>{grp.authorId === profile.uid ? 'My Status' : grp.authorName}</span>
-                      <span className="font-mono text-[11px] opacity-80">({grp.posts.length})</span>
+                      <div
+                        className={`p-[2.5px] rounded-full shrink-0 ${
+                          grp.hasUnseen
+                            ? 'bg-gradient-to-tr from-[#25D366] to-[#00A884]'
+                            : 'bg-[#8696A0]/50 dark:bg-[#8696A0]/35'
+                        }`}
+                      >
+                        <div className="h-11 w-11 rounded-full bg-white dark:bg-[#111B21] p-[2px]">
+                          <ProfileAvatar
+                            avatarDataUrl={peer?.avatarDataUrl || grp.authorPhotoURL}
+                            photoURL={peer?.photoURL || grp.authorPhotoURL}
+                            displayName={grp.authorName}
+                            className="h-full w-full rounded-full"
+                            textClassName="text-xs font-bold"
+                            iconClassName="h-4 w-4"
+                            emojiClassName="text-lg leading-none"
+                            fallbackBgClassName="bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-white"
+                          />
+                        </div>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                            {grp.authorName}
+                          </p>
+                          <span className="text-[11px] font-mono tabular-nums text-[#667781] dark:text-[#8696A0] shrink-0">
+                            {formatCreated(grp.latestCreatedMs)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
+                          {unseenCount > 0
+                            ? `${unseenCount} new update${unseenCount === 1 ? '' : 's'}`
+                            : `${grp.posts.length} viewed update${
+                                grp.posts.length === 1 ? '' : 's'
+                              }`}
+                        </p>
+                      </div>
                     </button>
-                  ))}
-                </div>
+                  );
+                };
 
-                {/* Story Canvas */}
-                <div className="flex-1 relative flex flex-col bg-[#0B0F14] text-white overflow-hidden">
+                if (others.length === 0) {
+                  return (
+                    <div className="rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#202C33]/50 p-6 text-center space-y-2">
+                      <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                        {q ? 'No matching updates' : 'No recent contact updates'}
+                      </p>
+                      <p className="text-xs text-[#667781] dark:text-[#8696A0] max-w-xs mx-auto">
+                        {q
+                          ? `No status updates match "${statusSearchQuery.trim()}".`
+                          : 'When your contacts share text, photo, or video statuses, they appear here with green rings until you view them.'}
+                      </p>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="space-y-4">
+                    {recent.length > 0 && (
+                      <section className="space-y-1.5">
+                        <h3 className="px-1 text-[11px] font-bold uppercase tracking-wider text-[#008069] dark:text-[#00A884]">
+                          Recent updates ({recent.length})
+                        </h3>
+                        <div className="rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#202C33]/50 divide-y divide-[#E9EDEF] dark:divide-[#222E35] overflow-hidden">
+                          {recent.map(renderAuthorRow)}
+                        </div>
+                      </section>
+                    )}
+
+                    {viewed.length > 0 && (
+                      <section className="space-y-1.5">
+                        <h3 className="px-1 text-[11px] font-bold uppercase tracking-wider text-[#667781] dark:text-[#8696A0]">
+                          Viewed updates ({viewed.length})
+                        </h3>
+                        <div className="rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#202C33]/50 divide-y divide-[#E9EDEF] dark:divide-[#222E35] overflow-hidden">
+                          {viewed.map(renderAuthorRow)}
+                        </div>
+                      </section>
+                    )}
+                  </div>
+                );
+              })()}
+            </aside>
+
+            {/* Right Pane: Full-Page Story Stage */}
+            <div
+              className={`${
+                mode === 'view' ? 'flex' : 'hidden md:flex'
+              } flex-1 flex-col min-h-0 overflow-hidden bg-[#0B0F14]`}
+            >
+              {groupedAuthors.length === 0 ? (
+                <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-white">
+                  <div className="h-16 w-16 rounded-full bg-white/10 border border-white/15 flex items-center justify-center mb-4">
+                    <Sparkles className="h-7 w-7 text-[#25D366]" />
+                  </div>
+                  <p className="text-base font-bold">No active status updates yet</p>
+                  <p className="mt-1.5 text-xs text-white/70 max-w-sm">
+                    Share a text note, picture, or 30s–60s video status lasting from 24 hours up to 7
+                    days.
+                  </p>
+                  {allowStatuses && (
+                    <button
+                      type="button"
+                      onClick={() => setMode('compose')}
+                      className="mt-5 min-h-[44px] px-5 rounded-xl bg-[#008069] dark:bg-[#00A884] text-xs font-semibold text-white dark:text-[#111B21] inline-flex items-center gap-2 hover:opacity-95 cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Create Status Update
+                    </button>
+                  )}
+                </div>
+              ) : mode === 'hub' || !activeGroup || !currentStory ? (
+                <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-white bg-gradient-to-b from-[#0E161C] to-[#0B0F14]">
+                  <div className="h-20 w-20 rounded-full bg-[#00A884]/15 border border-[#00A884]/35 flex items-center justify-center mb-4">
+                    <Eye className="h-9 w-9 text-[#25D366]" />
+                  </div>
+                  <h3 className="text-lg font-bold">Click on a contact to view their status updates</h3>
+                  <p className="mt-1.5 text-xs text-white/65 max-w-sm">
+                    Select any contact or your own status from the list on the left to play stories
+                    full-screen, react with emojis, or send encrypted private replies.
+                  </p>
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => openAuthorStories(groupedAuthors[0].authorId)}
+                      className="min-h-[44px] px-5 rounded-xl bg-[#008069] dark:bg-[#00A884] text-xs font-semibold text-white dark:text-[#111B21] inline-flex items-center gap-2 hover:opacity-95 cursor-pointer"
+                    >
+                      <Play className="h-4 w-4" />
+                      Watch Updates ({groupedAuthors.length})
+                    </button>
+                    {allowStatuses && (
+                      <button
+                        type="button"
+                        onClick={() => setMode('compose')}
+                        className="min-h-[44px] px-4 rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 text-xs font-semibold text-white inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        <Camera className="h-4 w-4" />
+                        Post Update
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Compact Author Switcher Strip on Mobile / Quick Jump */}
+                  <div className="flex items-center gap-2 px-4 py-2 border-b border-white/10 bg-[#111B21] overflow-x-auto shrink-0">
+                    {groupedAuthors.map((grp) => {
+                      const isMine = grp.authorId === profile.uid;
+                      const hasUnseen = grp.hasUnseen;
+                      return (
+                        <button
+                          key={grp.authorId}
+                          type="button"
+                          onClick={() => openAuthorStories(grp.authorId)}
+                          className={`min-h-[36px] px-3 rounded-full text-xs font-semibold inline-flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors cursor-pointer ${
+                            grp.authorId === activeGroup.authorId
+                              ? 'bg-[#00A884] text-[#111B21]'
+                              : 'bg-white/10 text-white/85 hover:bg-white/15'
+                          }`}
+                        >
+                          <span
+                            className={`h-2 w-2 rounded-full shrink-0 ${
+                              isMine || hasUnseen ? 'bg-[#25D366]' : 'bg-[#8696A0]/60'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span>{isMine ? 'My status' : grp.authorName}</span>
+                          <span className="font-mono text-[11px] opacity-80">
+                            ({grp.posts.length})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Story Canvas */}
+                  <div
+                  onPointerDown={() => {
+                    if (holdTimerRef.current !== null) {
+                      window.clearTimeout(holdTimerRef.current);
+                    }
+                    holdTimerRef.current = window.setTimeout(() => {
+                      setHoldPaused(true);
+                    }, 150);
+                  }}
+                  onPointerUp={() => {
+                    if (holdTimerRef.current !== null) {
+                      window.clearTimeout(holdTimerRef.current);
+                      holdTimerRef.current = null;
+                    }
+                    setHoldPaused(false);
+                  }}
+                  onPointerCancel={() => {
+                    if (holdTimerRef.current !== null) {
+                      window.clearTimeout(holdTimerRef.current);
+                      holdTimerRef.current = null;
+                    }
+                    setHoldPaused(false);
+                  }}
+                  onPointerLeave={() => {
+                    if (holdTimerRef.current !== null) {
+                      window.clearTimeout(holdTimerRef.current);
+                      holdTimerRef.current = null;
+                    }
+                    setHoldPaused(false);
+                  }}
+                  className="flex-1 relative flex flex-col bg-[#0B0F14] text-white overflow-hidden select-none"
+                >
                   {/* Segmented Animated Progress Bars */}
                   <div className="flex items-center gap-1 px-4 pt-3 z-10">
                     {activeGroup.posts.map((p, idx) => {
@@ -1675,7 +2445,7 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                           className="h-1 flex-1 rounded-full bg-white/25 overflow-hidden"
                         >
                           <div
-                            className="h-full bg-emerald-400 transition-[width] duration-75"
+                            className="h-full bg-[#25D366] transition-[width] duration-75"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -1683,7 +2453,7 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                     })}
                   </div>
 
-                  {/* Story Meta Bar (Clickable Author Profile + Pause + Views + Delete) */}
+                  {/* Story Meta Bar */}
                   <div className="flex items-center justify-between gap-2 px-4 py-2.5 z-10">
                     <button
                       type="button"
@@ -1715,7 +2485,9 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <p className="text-sm font-semibold truncate">
-                            {activeGroup.authorName}
+                            {activeGroup.authorId === profile.uid
+                              ? 'My status'
+                              : activeGroup.authorName}
                           </p>
                           {activeGroup.authorUsername && (
                             <span className="text-xs font-mono text-emerald-300 truncate">
@@ -1741,24 +2513,42 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                     </button>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {currentStory.authorId === profile.uid && (
-                        <span
-                          title="Total viewers"
-                          className="inline-flex items-center gap-1 text-[11px] font-mono text-white/80 px-2"
+                      {currentStory.authorId === profile.uid && (() => {
+                        const viewerCount = (currentStory.viewedBy || []).filter(
+                          (uid) => uid !== profile.uid
+                        ).length;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowViewersDrawer(true);
+                              setIsPaused(true);
+                            }}
+                            aria-label={`See ${viewerCount} viewers`}
+                            title="See who viewed this status"
+                            className="min-h-[36px] px-2.5 rounded-full bg-white/10 hover:bg-white/20 inline-flex items-center gap-1.5 text-xs font-mono text-white cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-[#25D366]" />
+                            <span className="tabular-nums">{viewerCount}</span>
+                          </button>
+                        );
+                      })()}
+
+                      {currentStory.kind === 'video' && (
+                        <button
+                          type="button"
+                          onClick={() => setIsVideoMuted((m) => !m)}
+                          aria-label={isVideoMuted ? 'Unmute story video' : 'Mute story video'}
+                          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer"
                         >
-                          <Eye className="h-3.5 w-3.5 text-emerald-400" />
-                          {(currentStory.viewedBy || []).length}
-                        </span>
+                          {isVideoMuted ? (
+                            <VolumeX className="h-4 w-4 text-amber-300" />
+                          ) : (
+                            <Volume2 className="h-4 w-4" />
+                          )}
+                        </button>
                       )}
-                      {currentStory.audienceType && currentStory.audienceType !== 'everyone' && (
-                        <span
-                          title={`Shared with ${currentStory.audienceType}`}
-                          className="inline-flex items-center gap-1 text-[10px] font-medium text-sky-300 px-1.5"
-                        >
-                          <Globe className="h-3 w-3" />
-                          {currentStory.audienceType}
-                        </span>
-                      )}
+
                       <button
                         type="button"
                         onClick={() => setIsPaused((p) => !p)}
@@ -1951,7 +2741,7 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                       transition={{ duration: 0.18 }}
                       className="flex-1 relative flex items-center justify-center p-4 overflow-hidden"
                     >
-                      {/* Tap Left / Right Navigation Zones (kept clear of bottom video controls) */}
+                      {/* Tap Left / Right Navigation Zones */}
                       <button
                         type="button"
                         onClick={handlePrevStory}
@@ -2019,9 +2809,11 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                             </div>
                           ) : loadedVideoUrl && !videoPlaybackError ? (
                             <video
+                              ref={storyVideoRef}
                               controls
                               autoPlay
                               playsInline
+                              muted={isVideoMuted}
                               src={loadedVideoUrl}
                               onPlay={() => setIsPaused(false)}
                               onPause={() => setIsPaused(true)}
@@ -2082,7 +2874,7 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                         type="button"
                         onClick={handlePrevStory}
                         aria-label="Previous status"
-                        className="absolute left-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-black/45 text-white hover:bg-black/70 cursor-pointer"
+                        className="absolute left-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-black/45 text-white hover:bg-black/70 cursor-pointer z-20"
                       >
                         <ChevronLeft className="h-5 w-5" />
                       </button>
@@ -2090,15 +2882,116 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                         type="button"
                         onClick={handleNextStory}
                         aria-label="Next status"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-black/45 text-white hover:bg-black/70 cursor-pointer"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-black/45 text-white hover:bg-black/70 cursor-pointer z-20"
                       >
                         <ChevronRight className="h-5 w-5" />
                       </button>
+
+                      {/* Viewed By Drawer for Own Stories */}
+                      {showViewersDrawer && currentStory.authorId === profile.uid && (() => {
+                        const viewerUids = (currentStory.viewedBy || []).filter(
+                          (uid) => uid !== profile.uid
+                        );
+                        return (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute inset-x-0 bottom-0 z-30 max-h-[65%] flex flex-col rounded-t-2xl border-t border-white/15 bg-[#111B21]/95 backdrop-blur-md shadow-2xl"
+                          >
+                            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
+                              <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                                <Eye className="h-4 w-4 text-[#25D366]" />
+                                <span>Viewed by {viewerUids.length}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowViewersDrawer(false);
+                                  setIsPaused(false);
+                                }}
+                                aria-label="Close viewers list"
+                                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full text-white/75 hover:bg-white/10 hover:text-white cursor-pointer"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </div>
+                            <div className="flex-1 overflow-y-auto divide-y divide-white/10">
+                              {viewerUids.length === 0 ? (
+                                <p className="p-5 text-center text-xs text-white/60">
+                                  No views yet. Contacts who open your update appear here.
+                                </p>
+                              ) : (
+                                viewerUids.map((uid) => {
+                                  const peer = peerDirectories[uid];
+                                  const contact = savedContacts.find((c) => c.contactUid === uid);
+                                  const viewerName =
+                                    peer?.displayName || contact?.displayName || 'ClearLine User';
+                                  return (
+                                    <button
+                                      key={uid}
+                                      type="button"
+                                      onClick={() => onOpenUserProfile?.(uid)}
+                                      className="w-full px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-white/5 text-left cursor-pointer"
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <ProfileAvatar
+                                          avatarDataUrl={peer?.avatarDataUrl}
+                                          photoURL={peer?.photoURL}
+                                          displayName={viewerName}
+                                          className="h-9 w-9 rounded-full shrink-0"
+                                          textClassName="text-xs font-bold"
+                                          iconClassName="h-4 w-4"
+                                          emojiClassName="text-base leading-none"
+                                          fallbackBgClassName="bg-[#008069] text-white"
+                                        />
+                                        <div className="min-w-0">
+                                          <p className="text-xs font-semibold text-white truncate">
+                                            {viewerName}
+                                          </p>
+                                          {peer?.username && (
+                                            <p className="text-[11px] font-mono text-emerald-300 truncate">
+                                              @{peer.username}
+                                            </p>
+                                          )}
+                                        </div>
+                                      </div>
+                                      <Eye className="h-3.5 w-3.5 text-[#25D366] shrink-0" />
+                                    </button>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </motion.div>
                   </AnimatePresence>
 
-                  {/* Animated Emoji Reactions Tray + Private E2EE Reply */}
+                  {/* Bottom Bar: Viewed By (own) OR Reactions + Private E2EE Reply (others) */}
                   <div className="px-4 py-3 border-t border-white/10 bg-[#0E141D] space-y-2.5 z-10 shrink-0">
+                    {currentStory.authorId === profile.uid && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowViewersDrawer((v) => !v);
+                          setIsPaused(true);
+                        }}
+                        className="w-full min-h-[38px] px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-between text-xs text-white cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-2 font-medium">
+                          <Eye className="h-4 w-4 text-[#25D366]" />
+                          <span>
+                            Viewed by{' '}
+                            {(currentStory.viewedBy || []).filter((uid) => uid !== profile.uid).length}
+                          </span>
+                        </span>
+                        <ChevronUp
+                          className={`h-4 w-4 text-white/70 transition-transform ${
+                            showViewersDrawer ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    )}
+
                     {onToggleReaction && (
                       <>
                         {currentReactionEntries.length > 0 && (
@@ -2243,6 +3136,7 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                 </div>
               </>
             )}
+          </div>
           </div>
         )}
       </div>

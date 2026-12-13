@@ -146,7 +146,7 @@ service cloud.firestore {
         (!('typingIndicatorsEnabled' in data) || data.typingIndicatorsEnabled is bool) &&
         (!('readReceiptsEnabled' in data) || data.readReceiptsEnabled is bool) &&
         (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 32)) &&
-        (!('onlineVisibility' in data) || data.onlineVisibility in ['everyone', 'nobody', 'specific']) &&
+        (!('onlineVisibility' in data) || data.onlineVisibility in ['everyone', 'contacts', 'nobody', 'specific']) &&
         (!('onlineVisibleUids' in data) || isValidStringArray(data.onlineVisibleUids, 100)) &&
         (!('profileVisibility' in data) || data.profileVisibility in ['public', 'private', 'specific']) &&
         (!('profileVisibleUids' in data) || isValidStringArray(data.profileVisibleUids, 100)) &&
@@ -239,7 +239,7 @@ service cloud.firestore {
         data.publicKeyJwk is map && data.publicKeyJwk.keys().size() <= 12 &&
         data.safetyFingerprint is string && data.safetyFingerprint.size() >= 8 && data.safetyFingerprint.size() <= 128 &&
         data.presence in ['online', 'away', 'offline'] &&
-        (!('onlineVisibility' in data) || data.onlineVisibility in ['everyone', 'nobody', 'specific']) &&
+        (!('onlineVisibility' in data) || data.onlineVisibility in ['everyone', 'contacts', 'nobody', 'specific']) &&
         (!('onlineVisibleUids' in data) || isValidStringArray(data.onlineVisibleUids, 100)) &&
         (!('profileVisibility' in data) || data.profileVisibility in ['public', 'private', 'specific']) &&
         (!('profileVisibleUids' in data) || isValidStringArray(data.profileVisibleUids, 100)) &&
@@ -330,11 +330,12 @@ service cloud.firestore {
 
     function isValidTypingIndicator(data, typingUid) {
       return data.keys().hasAll(['uid', 'displayName', 'memberUids', 'isTyping', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'memberUids', 'isTyping', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'memberUids', 'isTyping', 'activity', 'updatedAt']) &&
         data.uid is string && data.uid == typingUid && isValidId(data.uid) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         isValidMemberList(data.memberUids) &&
         data.isTyping is bool &&
+        (!('activity' in data) || data.activity in ['typing', 'recording']) &&
         data.updatedAt is timestamp;
     }
 
@@ -445,10 +446,14 @@ service cloud.firestore {
 
     function isValidWorkspaceSettings(data) {
       return data.keys().hasAll(['allowVoiceCalls', 'allowMediaSharing', 'allowTypingIndicators', 'requireBiometricPolicy', 'maintenanceMode', 'maxGroupMembers', 'latestVersion', 'updatedBy', 'updatedAt']) &&
-        data.keys().hasOnly(['allowVoiceCalls', 'allowVideoCalls', 'allowMediaSharing', 'allowTypingIndicators', 'requireBiometricPolicy', 'maintenanceMode', 'maintenanceNotice', 'maxGroupMembers', 'latestVersion', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['allowVoiceCalls', 'allowVideoCalls', 'allowMediaSharing', 'allowStatuses', 'allowVoiceNotes', 'allowStickersAndReactions', 'allowLocationSharing', 'allowTypingIndicators', 'requireBiometricPolicy', 'maintenanceMode', 'maintenanceNotice', 'maxGroupMembers', 'latestVersion', 'updatedBy', 'updatedAt']) &&
         data.allowVoiceCalls is bool &&
         (!('allowVideoCalls' in data) || data.allowVideoCalls is bool) &&
         data.allowMediaSharing is bool &&
+        (!('allowStatuses' in data) || data.allowStatuses is bool) &&
+        (!('allowVoiceNotes' in data) || data.allowVoiceNotes is bool) &&
+        (!('allowStickersAndReactions' in data) || data.allowStickersAndReactions is bool) &&
+        (!('allowLocationSharing' in data) || data.allowLocationSharing is bool) &&
         data.allowTypingIndicators is bool &&
         data.requireBiometricPolicy is bool &&
         data.maintenanceMode is bool &&
@@ -1120,7 +1125,7 @@ service cloud.firestore {
         isValidWorkspaceSettings(incoming()) &&
         incoming().updatedBy == request.auth.uid &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['allowVoiceCalls', 'allowVideoCalls', 'allowMediaSharing', 'allowTypingIndicators', 'requireBiometricPolicy', 'maintenanceMode', 'maintenanceNotice', 'maxGroupMembers', 'latestVersion', 'updatedBy', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['allowVoiceCalls', 'allowVideoCalls', 'allowMediaSharing', 'allowStatuses', 'allowVoiceNotes', 'allowStickersAndReactions', 'allowLocationSharing', 'allowTypingIndicators', 'requireBiometricPolicy', 'maintenanceMode', 'maintenanceNotice', 'maxGroupMembers', 'latestVersion', 'updatedBy', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -1242,7 +1247,7 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/chats/$(chatId)) &&
           request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberUids &&
           incoming().memberUids == get(/databases/$(database)/documents/chats/$(chatId)).data.memberUids &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'memberUids', 'isTyping', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'memberUids', 'isTyping', 'activity', 'updatedAt']);
         allow delete: if isValidId(chatId) && isValidId(typingUid) && isVerifiedUser() &&
           typingUid == request.auth.uid;
       }
@@ -1318,13 +1323,13 @@ service cloud.firestore {
           isValidLiveLocationShare(incoming(), chatId, trackerUid) &&
           incoming().chatId == existing().chatId &&
           incoming().uid == existing().uid &&
-          incoming().startedAtMs == existing().startedAtMs &&
+          incoming().startedAtMs >= existing().startedAtMs &&
           incoming().updatesCount >= existing().updatesCount &&
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/chats/$(chatId)) &&
           request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberUids &&
           incoming().memberUids == get(/databases/$(database)/documents/chats/$(chatId)).data.memberUids &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'memberUids', 'lat', 'lng', 'accuracyMeters', 'headingDeg', 'speedKmh', 'label', 'precisionMode', 'transportMode', 'durationMinutes', 'updatesCount', 'status', 'expiresAtMs', 'lastPingAtMs', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'memberUids', 'lat', 'lng', 'accuracyMeters', 'headingDeg', 'speedKmh', 'label', 'precisionMode', 'transportMode', 'durationMinutes', 'updatesCount', 'status', 'startedAtMs', 'expiresAtMs', 'lastPingAtMs', 'updatedAt']);
         allow delete: if isValidId(chatId) && isValidId(trackerUid) && isVerifiedUser() && (
           trackerUid == request.auth.uid ||
           (exists(/databases/$(database)/documents/chats/$(chatId)) && get(/databases/$(database)/documents/chats/$(chatId)).data.createdBy == request.auth.uid) ||

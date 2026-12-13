@@ -48,6 +48,7 @@ interface VoiceCallOverlayProps {
   peerPhotoURL?: string;
   videoEffects?: VideoEffectsOptions;
   audioPrefs?: AudioProcessingPrefs;
+  dataSaverMode?: boolean;
   callQualityStats?: CallQualityStats;
   onClearError: () => void;
   onAnswer: () => void;
@@ -62,6 +63,7 @@ interface VoiceCallOverlayProps {
   onReconnect?: () => void;
   onUpdateVideoEffects?: (next: VideoEffectsOptions) => void;
   onUpdateAudioPrefs?: (next: AudioProcessingPrefs) => void;
+  onToggleDataSaver?: () => void;
 }
 
 function formatDuration(seconds: number): string {
@@ -81,6 +83,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
   peerPhotoURL,
   videoEffects = DEFAULT_VIDEO_EFFECTS,
   audioPrefs = { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  dataSaverMode = false,
   callQualityStats,
   onClearError,
   onAnswer,
@@ -95,6 +98,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
   onReconnect,
   onUpdateVideoEffects,
   onUpdateAudioPrefs,
+  onToggleDataSaver,
 }) => {
   const [elapsed, setElapsed] = useState(0);
   const [minimized, setMinimized] = useState(false);
@@ -175,7 +179,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
     );
   }
 
-  // WhatsApp-style Incoming Call Banner
+  // Incoming Call Banner
   if (incomingCall && !activeCall) {
     const isIncomingVideo = incomingCall.callMode === 'video';
     const callerDisplay = incomingCall.callerName || incomingCall.chatTitle || 'ClearLine Caller';
@@ -297,7 +301,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
     document.body.removeChild(a);
   };
 
-  // Minimized WhatsApp-style Green Top Banner (lets you chat effortlessly during a call!)
+  // Minimized Emerald Top Banner (lets you chat effortlessly during a call!)
   if (minimized) {
     return (
       <div
@@ -398,10 +402,53 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
           </button>
 
           <div className="text-center min-w-0 px-2">
-            <p className="text-[11px] font-medium text-emerald-300 inline-flex items-center justify-center gap-1">
-              <Lock className="h-3 w-3 shrink-0" />
-              <span>End-to-end encrypted</span>
-            </p>
+            <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+              <p className="text-[11px] font-medium text-emerald-300 inline-flex items-center gap-1">
+                <Lock className="h-3 w-3 shrink-0" />
+                <span>End-to-end encrypted</span>
+              </p>
+              {activeCall.status === 'active' && (
+                <span
+                  aria-label={`Call signal: ${callQualityStats?.signalQuality || 'good'}`}
+                  title={
+                    callQualityStats?.rttMs !== null && callQualityStats?.rttMs !== undefined
+                      ? `Signal: ${callQualityStats.signalQuality} · ${callQualityStats.rttMs}ms`
+                      : `Signal: ${callQualityStats?.signalQuality || 'good'}`
+                  }
+                  className="inline-flex items-end gap-[2px] h-3 px-1.5 py-0.5 rounded-full bg-white/10"
+                >
+                  {[1, 2, 3, 4].map((bar) => {
+                    const q = callQualityStats?.signalQuality || 'good';
+                    const filledBars =
+                      q === 'excellent' ? 4 : q === 'good' ? 3 : q === 'fair' ? 2 : 1;
+                    const activeColor =
+                      q === 'poor'
+                        ? 'bg-rose-400'
+                        : q === 'fair'
+                        ? 'bg-amber-400'
+                        : 'bg-[#25D366]';
+                    return (
+                      <span
+                        key={bar}
+                        style={{ height: `${bar * 2 + 2}px` }}
+                        className={`w-[2.5px] rounded-full ${
+                          bar <= filledBars ? activeColor : 'bg-white/25'
+                        }`}
+                      />
+                    );
+                  })}
+                  {dataSaverMode ? (
+                    <span className="ml-1 text-[9px] font-bold tracking-wide text-amber-300">
+                      SAVER
+                    </span>
+                  ) : callQualityStats?.isHd ? (
+                    <span className="ml-1 text-[9px] font-bold tracking-wide text-emerald-300">
+                      HD
+                    </span>
+                  ) : null}
+                </span>
+              )}
+            </div>
             {showVideoStage && (
               <p className="text-xs sm:text-sm font-semibold text-white truncate">
                 {activeCall.chatTitle} ·{' '}
@@ -464,7 +511,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
           </div>
         </div>
 
-        {/* Center Stage: Video Feed OR WhatsApp Voice Avatar Ring */}
+        {/* Center Stage: Video Feed OR Voice Avatar Ring */}
         <div className="relative flex-1 min-h-0 flex flex-col items-center justify-center overflow-hidden">
           {activeCall.isScreenSharing && (
             <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 rounded-full bg-[#008069]/95 border border-emerald-300/40 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xl flex items-center gap-2.5 whitespace-nowrap">
@@ -738,7 +785,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                 <div className="space-y-1 pt-1 border-t border-white/10">
                   <p className="text-[11px] font-semibold text-slate-300 inline-flex items-center gap-1">
                     <Sliders className="h-3 w-3 text-emerald-400" />
-                    <span>Audio Cleanup</span>
+                    <span>Audio Cleanup &amp; Bandwidth</span>
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {[
@@ -764,13 +811,26 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                         {item.label}: {audioPrefs[item.key] ? 'ON' : 'OFF'}
                       </button>
                     ))}
+                    {onToggleDataSaver && (
+                      <button
+                        type="button"
+                        onClick={onToggleDataSaver}
+                        className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-medium cursor-pointer ${
+                          dataSaverMode
+                            ? 'border-amber-400 bg-amber-500/25 text-amber-200'
+                            : 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                        }`}
+                      >
+                        {dataSaverMode ? 'Data Saver: ON' : 'Quality: HD'}
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
             </div>
           )}
 
-          {/* WhatsApp Circular Bottom Action Dock */}
+          {/* Circular Bottom Action Dock */}
           <div className="mx-auto w-full max-w-lg rounded-3xl bg-[#1F2C34]/95 backdrop-blur-xl border border-white/10 px-2 sm:px-5 py-3 shadow-2xl">
             <div className={`grid gap-1.5 sm:gap-2 ${onToggleScreenShare ? 'grid-cols-6' : 'grid-cols-5'}`}>
               <button
