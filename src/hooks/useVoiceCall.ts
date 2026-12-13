@@ -99,6 +99,7 @@ export interface ActiveCallState {
   isSpeakerMuted: boolean;
   isOnHold: boolean;
   isVideoEnabled: boolean;
+  isScreenSharing: boolean;
   facingMode: 'user' | 'environment';
   startedAtMs: number;
 }
@@ -138,6 +139,8 @@ export function useVoiceCall(
   const chatsMapRef = useRef<Map<string, ChatRoom>>(new Map());
   chatsMapRef.current = new Map(chats.map((c) => [c.id, c]));
   const localStreamRef = useRef<MediaStream | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const stopScreenShareRef = useRef<() => Promise<void>>(async () => {});
   const processedVideoRef = useRef<ProcessedVideoController | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -233,6 +236,13 @@ export function useVoiceCall(
     if (pcRef.current) {
       pcRef.current.close();
       pcRef.current = null;
+    }
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach((t) => {
+        t.onended = null;
+        t.stop();
+      });
+      screenStreamRef.current = null;
     }
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -675,6 +685,7 @@ export function useVoiceCall(
           isSpeakerMuted: false,
           isOnHold: false,
           isVideoEnabled: hasVideo,
+          isScreenSharing: false,
           facingMode: 'user',
           startedAtMs: Date.now(),
         });
@@ -748,6 +759,7 @@ export function useVoiceCall(
         isSpeakerMuted: false,
         isOnHold: false,
         isVideoEnabled: hasVideo,
+        isScreenSharing: false,
         facingMode: 'user',
         startedAtMs: Date.now(),
       });
@@ -981,6 +993,7 @@ export function useVoiceCall(
       isSpeakerMuted: false,
       isOnHold: false,
       isVideoEnabled: hasVideo,
+      isScreenSharing: false,
       facingMode: 'user',
       startedAtMs: Date.now(),
     });
@@ -1160,9 +1173,153 @@ export function useVoiceCall(
     });
   }, []);
 
+  const stopScreenShareInternal = useCallback(async () => {
+    const current = activeCallRef.current;
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach((t) => {
+        t.onended = null;
+        t.stop();
+      });
+      screenStreamRef.current = null;
+    }
+    const camTracks = localStreamRef.current?.getVideoTracks() || [];
+    const audioTracks = localStreamRef.current?.getAudioTracks() || [];
+
+    if (camTracks.length > 0 && current) {
+      camTracks.forEach((t) => {
+        t.enabled = true;
+      });
+      if (pcRef.current) {
+        const videoSender =
+          pcRef.current.getSenders().find((s) => s.track?.kind === 'video') ||
+          pcRef.current.getTransceivers().find((t) => t.receiver.track.kind === 'video')?.sender;
+        if (videoSender) {
+          await videoSender.replaceTrack(camTracks[0]).catch(() => {});
+        }
+      }
+      if (localStreamRef.current) {
+        setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
+      }
+      setActiveCall((prev) =>
+        prev
+          ? {
+              ...prev,
+              isScreenSharing: false,
+              isVideoEnabled: true,
+            }
+          : null
+      );
+      void syncVideoEffectsPipeline(videoEffects);
+      return;
+    }
+
+    if (pcRef.current) {
+      const videoSender =
+        pcRef.current.getSenders().find((s) => s.track?.kind === 'video') ||
+        pcRef.current.getTransceivers().find((t) => t.receiver.track.kind === 'video')?.sender;
+      if (videoSender) {
+        await videoSender.replaceTrack(null).catch(() => {});
+      }
+    }
+    setLocalStream(audioTracks.length > 0 ? new MediaStream(audioTracks) : null);
+    setActiveCall((prev) =>
+      prev
+        ? {
+            ...prev,
+            isScreenSharing: false,
+            isVideoEnabled: false,
+          }
+        : null
+    );
+  }, [syncVideoEffectsPipeline, videoEffects]);
+
+  stopScreenShareRef.current = stopScreenShareInternal;
+
+  const toggleScreenShare = useCallback(async () => {
+    const current = activeCallRef.current;
+    if (!current) return;
+
+    if (current.isScreenSharing) {
+      await stopScreenShareInternal();
+      return;
+    }
+
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getDisplayMedia !== 'function'
+    ) {
+      setCallError('Screen sharing is not supported in this browser.');
+      return;
+    }
+
+    try {
+      const screenStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { cursor: 'always' } as MediaTrackConstraints,
+        audio: false,
+      });
+      const screenTrack = screenStream.getVideoTracks()[0];
+      if (!screenTrack) {
+        screenStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      stopProcessedVideo();
+      screenStreamRef.current = screenStream;
+      screenTrack.onended = () => {
+        void stopScreenShareRef.current();
+      };
+
+      const audioTracks = localStreamRef.current?.getAudioTracks() || [];
+      setLocalStream(new MediaStream([...audioTracks, screenTrack]));
+      setActiveCall((prev) =>
+        prev
+          ? {
+              ...prev,
+              callMode: 'video',
+              isVideoEnabled: true,
+              isScreenSharing: true,
+            }
+          : null
+      );
+
+      if (pcRef.current && current.direction !== 'loopback') {
+        const videoSender =
+          pcRef.current.getSenders().find((s) => s.track?.kind === 'video') ||
+          pcRef.current.getTransceivers().find((t) => t.receiver.track.kind === 'video')?.sender;
+        if (videoSender) {
+          await videoSender.replaceTrack(screenTrack);
+        } else {
+          pcRef.current.addTrack(screenTrack, new MediaStream([screenTrack]));
+          const offer = await pcRef.current.createOffer();
+          await pcRef.current.setLocalDescription(offer);
+          if (offer.sdp) {
+            lastLocalOfferSdpRef.current = offer.sdp;
+            await updateDoc(doc(db, 'chats', current.chatId, 'calls', current.callId), {
+              callMode: 'video',
+              offerSdp: offer.sdp,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      }
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      if (name !== 'AbortError' && name !== 'NotAllowedError') {
+        setCallError('Unable to start screen sharing on this device.');
+      }
+    }
+  }, [stopProcessedVideo, stopScreenShareInternal]);
+
   const toggleVideo = useCallback(async () => {
     const current = activeCallRef.current;
     if (!current) return;
+    if (current.isScreenSharing) {
+      await stopScreenShareInternal();
+      const existingCam = localStreamRef.current?.getVideoTracks() || [];
+      if (existingCam.length > 0) return;
+    }
+
     const tracks = localStreamRef.current?.getVideoTracks() || [];
     if (tracks.length > 0) {
       const nextEnabled = !current.isVideoEnabled;
@@ -1214,9 +1371,9 @@ export function useVoiceCall(
       );
 
       if (pcRef.current && current.direction !== 'loopback') {
-        const existingSender = pcRef.current
-          .getSenders()
-          .find((s) => s.track && s.track.kind === 'video');
+        const existingSender =
+          pcRef.current.getSenders().find((s) => s.track?.kind === 'video') ||
+          pcRef.current.getTransceivers().find((t) => t.receiver.track.kind === 'video')?.sender;
         if (existingSender) {
           await existingSender.replaceTrack(camTrack);
         } else {
@@ -1238,10 +1395,13 @@ export function useVoiceCall(
     } catch {
       setCallError('Camera access is needed to switch to video.');
     }
-  }, [syncVideoEffectsPipeline, videoEffects]);
+  }, [stopScreenShareInternal, syncVideoEffectsPipeline, videoEffects]);
 
   const switchCamera = useCallback(async () => {
     if (!activeCall || activeCall.callMode !== 'video') return;
+    if (activeCall.isScreenSharing) {
+      await stopScreenShareInternal();
+    }
     const nextFacing: 'user' | 'environment' =
       activeCall.facingMode === 'user' ? 'environment' : 'user';
     try {
@@ -1265,9 +1425,9 @@ export function useVoiceCall(
       newTrack.enabled = activeCall.isVideoEnabled;
 
       if (pcRef.current) {
-        const sender = pcRef.current
-          .getSenders()
-          .find((s) => s.track && s.track.kind === 'video');
+        const sender =
+          pcRef.current.getSenders().find((s) => s.track?.kind === 'video') ||
+          pcRef.current.getTransceivers().find((t) => t.receiver.track.kind === 'video')?.sender;
         if (sender) {
           await sender.replaceTrack(newTrack);
         }
@@ -1281,7 +1441,7 @@ export function useVoiceCall(
     } catch {
       setCallError('Unable to switch camera on this device.');
     }
-  }, [activeCall, stopProcessedVideo, syncVideoEffectsPipeline, videoEffects]);
+  }, [activeCall, stopProcessedVideo, stopScreenShareInternal, syncVideoEffectsPipeline, videoEffects]);
 
   useEffect(() => {
     return () => {
@@ -1312,6 +1472,7 @@ export function useVoiceCall(
     toggleHold,
     toggleSpeaker,
     toggleVideo,
+    toggleScreenShare,
     switchCamera,
     reconnectCall,
     updateVideoEffects,

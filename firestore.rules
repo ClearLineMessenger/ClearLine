@@ -290,6 +290,15 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isSelfFollowEdgeId(edgeId) {
+      return isValidId(edgeId) &&
+        edgeId.size() > request.auth.uid.size() + 1 &&
+        (
+          edgeId[0 : request.auth.uid.size() + 1] == request.auth.uid + '_' ||
+          edgeId[edgeId.size() - request.auth.uid.size() - 1 : edgeId.size()] == '_' + request.auth.uid
+        );
+    }
+
     function isValidChatRoom(data) {
       return data.keys().hasAll(['type', 'title', 'createdBy', 'memberUids', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['type', 'title', 'createdBy', 'memberUids', 'disappearingTimerSec', 'lastMessageCiphertext', 'lastMessageIv', 'lastMessageSenderId', 'lastMessageAt', 'createdAt', 'updatedAt']) &&
@@ -1064,8 +1073,11 @@ service cloud.firestore {
     }
 
     match /userFollows/{edgeId} {
-      allow get: if isValidId(edgeId) && isSignedIn() &&
-        (existing().followerUid == request.auth.uid || existing().targetUid == request.auth.uid || existing().isPublic == true);
+      allow get: if isValidId(edgeId) && isSignedIn() && (
+        resource == null
+          ? isSelfFollowEdgeId(edgeId)
+          : (existing().followerUid == request.auth.uid || existing().targetUid == request.auth.uid || existing().isPublic == true)
+      );
       allow list: if isSignedIn() &&
         (existing().followerUid == request.auth.uid || existing().targetUid == request.auth.uid || existing().isPublic == true);
       allow create: if isValidId(edgeId) && isVerifiedUser() &&
@@ -1140,7 +1152,11 @@ service cloud.firestore {
 
     // 5. Chats & Subcollections
     match /chats/{chatId} {
-      allow get: if isValidId(chatId) && isSignedIn() && (request.auth.uid in existing().memberUids || isAdmin());
+      allow get: if isValidId(chatId) && isSignedIn() && (
+        resource == null
+          ? (chatId == 'self_' + request.auth.uid || isAdmin())
+          : (request.auth.uid in existing().memberUids || isAdmin())
+      );
       allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
       allow create: if isValidId(chatId) && isVerifiedUser() &&
         isValidChatRoom(incoming()) &&

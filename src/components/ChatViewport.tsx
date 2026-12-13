@@ -11,6 +11,7 @@ import {
   BookUser,
   Bot,
   CalendarClock,
+  Camera,
   Check,
   CheckCheck,
   ChevronDown,
@@ -249,12 +250,22 @@ function formatMessageTime(ms: number, locale: string): string {
 }
 
 function formatDayDivider(ms: number, locale: string): string {
+  const date = new Date(ms);
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) {
+    return 'Today';
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) {
+    return 'Yesterday';
+  }
   try {
     return new Intl.DateTimeFormat(locale, {
       dateStyle: 'medium',
-    }).format(new Date(ms));
+    }).format(date);
   } catch {
-    return new Date(ms).toLocaleDateString();
+    return date.toLocaleDateString();
   }
 }
 
@@ -393,8 +404,8 @@ function renderInlineMarkdownAndLinks(
             onClick={(e) => e.stopPropagation()}
             className={`underline underline-offset-2 break-all ${
               isMine
-                ? 'text-emerald-100 hover:text-white'
-                : 'text-emerald-600 dark:text-emerald-400 hover:text-emerald-500'
+                ? 'text-[#027EB5] dark:text-[#53BDEB] hover:opacity-80'
+                : 'text-[#027EB5] dark:text-[#53BDEB] hover:opacity-80'
             }`}
           >
             {renderHighlightedText(cleanUrl, query)}
@@ -409,8 +420,8 @@ function renderInlineMarkdownAndLinks(
           key={idx}
           className={`rounded px-1.5 py-0.5 font-mono text-[0.86em] ${
             isMine
-              ? 'bg-emerald-800/70 text-emerald-50'
-              : 'bg-slate-100 dark:bg-[#0B0F14] text-emerald-700 dark:text-emerald-300 border border-slate-200/80 dark:border-slate-700/80'
+              ? 'bg-black/[0.08] dark:bg-black/30 text-[#008069] dark:text-[#80E5D0]'
+              : 'bg-[#F0F2F5] dark:bg-[#111B21] text-[#008069] dark:text-[#00A884] border border-[#E9EDEF] dark:border-[#2A3942]'
           }`}
         >
           {renderHighlightedText(part.slice(1, -1), query)}
@@ -454,10 +465,10 @@ function renderRichMessageText(
         line.startsWith('> ') ? (
           <span
             key={idx}
-            className={`block rounded-lg px-2.5 py-1 text-[0.94em] italic ${
+            className={`block rounded-lg border-l-[3px] px-2.5 py-1 text-[0.94em] italic ${
               isMine
-                ? 'bg-emerald-700/55 text-emerald-50'
-                : 'bg-slate-100 dark:bg-[#0E141C] text-slate-700 dark:text-slate-200'
+                ? 'border-[#008069] dark:border-[#00A884] bg-black/[0.06] dark:bg-black/25 text-[#111B21] dark:text-[#E9EDEF]'
+                : 'border-[#008069] dark:border-[#00A884] bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-[#E9EDEF]'
             }`}
           >
             {renderInlineMarkdownAndLinks(line.slice(2), query, isMine)}
@@ -1146,7 +1157,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   <button
                     type="button"
                     onClick={onOpenQuickCall}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 transition-colors cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-full bg-[#008069] dark:bg-[#00A884] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#017561] dark:hover:bg-[#06CF9C] transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Phone className="h-4 w-4 shrink-0" />
                     <span>Call Someone</span>
@@ -1155,21 +1166,21 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 <button
                   type="button"
                   onClick={onOpenNewChat}
-                  className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#171F2B] px-4 py-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:border-emerald-500/50 transition-colors cursor-pointer whitespace-nowrap"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-full border border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5] dark:bg-[#202C33] px-5 py-2.5 text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] hover:border-[#008069]/50 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <Plus className="h-4 w-4 text-emerald-500 shrink-0" />
+                  <Plus className="h-4 w-4 text-[#008069] dark:text-[#00A884] shrink-0" />
                   <span>New Chat</span>
                 </button>
                 {onOpenMediaEditor && (
                   <button
                     type="button"
                     onClick={() => onOpenMediaEditor(null)}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#E7FCE3] dark:bg-[#0A332C] px-4 py-2.5 text-xs font-semibold text-[#008069] dark:text-[#00A884] hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
                   >
                     <Sparkles className="h-4 w-4 shrink-0" />
                     <span>Photo Studio</span>
                     {draftsCount > 0 && (
-                      <span className="ml-0.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-mono font-bold text-white tabular-nums">
+                      <span className="ml-0.5 rounded-full bg-[#25D366] px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#111B21] tabular-nums">
                         {draftsCount}
                       </span>
                     )}
@@ -2465,7 +2476,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           void processSelectedFiles(dropped);
         }
       }}
-      className="relative flex flex-1 flex-col h-full bg-slate-50 dark:bg-[#0B0F14] min-w-0"
+      className="relative flex flex-1 flex-col h-full bg-[#EFEAE2] dark:bg-[#0B141A] min-w-0"
     >
       {isDraggingFile && (
         <div className="absolute inset-0 z-40 bg-emerald-950/75 backdrop-blur-xs border-2 border-dashed border-emerald-400 m-3 rounded-2xl flex flex-col items-center justify-center p-6 text-center pointer-events-none">
@@ -2478,14 +2489,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           </p>
         </div>
       )}
-      {/* Chat Header (relative z-30 ensures backdrop-blur never traps dropdown below message stream) */}
-      <header className="relative z-30 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 py-3 border-b border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-[#111720]/95 backdrop-blur-md">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* WhatsApp-Style Chat Header */}
+      <header className="relative z-30 flex items-center justify-between gap-2 px-2.5 sm:px-4 py-2 border-b border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5] dark:bg-[#202C33]">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={onBackMobile}
             aria-label="Back to chats"
-            className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="md:hidden min-h-[44px] min-w-[40px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
@@ -2499,33 +2510,42 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             }}
             disabled={!headerTargetUid || !onOpenUserProfile}
             title={headerTargetUid ? `View ${chat.title}'s profile` : undefined}
-            className="flex items-center gap-2.5 min-w-0 text-left rounded-xl px-1.5 py-1 -ml-1 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 transition-colors cursor-pointer disabled:cursor-default disabled:hover:bg-transparent"
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-2xl px-1.5 py-1 hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer disabled:cursor-default disabled:hover:bg-transparent"
           >
-            <ProfileAvatar
-              avatarDataUrl={peerEntry?.avatarDataUrl}
-              photoURL={peerEntry?.photoURL}
-              displayName={chat.title}
-              className="h-9 w-9 rounded-full border border-slate-200 dark:border-slate-700 shrink-0"
-              textClassName="text-xs font-semibold"
-              iconClassName="h-4 w-4"
-              emojiClassName="text-base leading-none"
-              fallbackBgClassName="bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
-            />
-            <div className="min-w-0">
+            <div className="relative h-10 w-10 shrink-0">
+              <ProfileAvatar
+                avatarDataUrl={peerEntry?.avatarDataUrl}
+                photoURL={peerEntry?.photoURL}
+                displayName={chat.title}
+                className="h-10 w-10 rounded-full border border-[#D1D7DB] dark:border-[#2A3942]"
+                textClassName="text-xs font-semibold"
+                iconClassName="h-4 w-4"
+                emojiClassName="text-base leading-none"
+                fallbackBgClassName="bg-[#DFE5E7] dark:bg-[#2A3942] text-[#54656F] dark:text-[#E9EDEF]"
+              />
+              {peerOnlineStatusLabel === 'online' && (
+                <span
+                  aria-label="Online"
+                  className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-[#25D366] ring-2 ring-[#F0F2F5] dark:ring-[#202C33]"
+                />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 min-w-0">
-                <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-white truncate">
+                <h2 className="text-[15px] sm:text-base font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
                   {chat.title}
                 </h2>
-                {peerEntry?.username && (
-                  <span className="hidden sm:inline text-xs font-mono text-emerald-600 dark:text-emerald-400 truncate">
-                    @{peerEntry.username}
-                  </span>
+                {(chat.disappearingTimerSec || 0) > 0 && (
+                  <Clock
+                    aria-label={`Disappearing messages (${formatDisappearingTimerShort(chat.disappearingTimerSec)})`}
+                    className="h-3.5 w-3.5 text-amber-500 shrink-0"
+                  />
                 )}
               </div>
               {typingLabel ? (
                 <p
                   aria-live="polite"
-                  className="text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 truncate"
+                  className="text-xs font-medium text-[#008069] dark:text-[#00A884] flex items-center gap-1.5 truncate"
                 >
                   <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
                     {[0, 0.14, 0.28].map((delay, i) => (
@@ -2533,92 +2553,84 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         key={i}
                         animate={{ y: [0, -3, 0], opacity: [0.5, 1, 0.5] }}
                         transition={{ duration: 0.75, repeat: Infinity, delay }}
-                        className="h-1.5 w-1.5 rounded-full bg-emerald-500"
+                        className="h-1.5 w-1.5 rounded-full bg-[#00A884]"
                       />
                     ))}
                   </span>
                   <span className="truncate">{typingLabel}</span>
                 </p>
               ) : (
-                <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 truncate">
-                  <Lock className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>Private chat</span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {peerOnlineStatusLabel ? (
-                      <span className="capitalize text-emerald-600 dark:text-emerald-400 font-medium">
-                        {peerOnlineStatusLabel}
-                      </span>
-                    ) : chat.type === 'self' ? (
-                      'Synced across your devices'
-                    ) : (
-                      `${chat.memberUids.length} participant${chat.memberUids.length === 1 ? '' : 's'}`
-                    )}
-                  </span>
+                <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
+                  {peerOnlineStatusLabel ? (
+                    <span
+                      className={`capitalize ${
+                        peerOnlineStatusLabel === 'online'
+                          ? 'text-[#008069] dark:text-[#00A884] font-medium'
+                          : ''
+                      }`}
+                    >
+                      {peerOnlineStatusLabel}
+                    </span>
+                  ) : chat.type === 'self' ? (
+                    'Message yourself · Private notes'
+                  ) : chat.type === 'group' ? (
+                    `${chat.memberUids.length} participant${chat.memberUids.length === 1 ? '' : 's'}`
+                  ) : (
+                    'Tap here for contact & safety info'
+                  )}
                 </p>
               )}
             </div>
           </button>
-
-          {(chat.disappearingTimerSec || 0) > 0 && (
-            <button
-              type="button"
-              onClick={() => onUpdateDisappearingTimer && setDisappearingPickerOpen((prev) => !prev)}
-              disabled={!onUpdateDisappearingTimer}
-              title={`Disappearing messages enabled (${formatDisappearingTimerShort(chat.disappearingTimerSec)})`}
-              className="hidden sm:inline-flex items-center gap-1 min-h-[28px] px-2 rounded-lg border border-amber-500/35 bg-amber-500/10 text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition-colors shrink-0 cursor-pointer disabled:cursor-default"
-            >
-              <Clock className="h-3 w-3 shrink-0" />
-              <span>{formatDisappearingTimerShort(chat.disappearingTimerSec)}</span>
-            </button>
-          )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {onStartLiveLocation && (
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.96 }}
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          {onStartLiveLocation && activeLiveShares.length > 0 && (
+            <button
               type="button"
               disabled={maintenanceBlocked}
               onClick={() => setShowLiveLocationModal(true)}
               aria-label="Live Mutual Location Tracker"
-              title="Share & track live location (1 min – 24 hours max)"
-              className={`min-h-[44px] min-w-[44px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 ${
-                activeLiveShares.length > 0
-                  ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                  : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+              title="Live location active — tap to view map"
+              className="min-h-[40px] px-2.5 inline-flex items-center justify-center gap-1 rounded-full bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] text-xs font-semibold whitespace-nowrap cursor-pointer"
             >
-              <Navigation
-                className={`h-4 w-4 ${activeLiveShares.length > 0 ? 'animate-pulse text-emerald-500' : ''}`}
-              />
-              <span className="hidden xl:inline">
-                {activeLiveShares.length > 0 ? `Live (${activeLiveShares.length})` : 'Live'}
-              </span>
-            </motion.button>
+              <Navigation className="h-4 w-4 animate-pulse" />
+              <span className="hidden sm:inline">Live ({activeLiveShares.length})</span>
+            </button>
+          )}
+
+          {(autoTranslateChat || showTranslationBar) && (
+            <button
+              type="button"
+              onClick={() => setShowTranslationBar((prev) => !prev)}
+              aria-label={t('languageAndTranslation')}
+              title={t('chatInAnyLanguageHint')}
+              className="min-h-[40px] min-w-[40px] px-2 inline-flex items-center justify-center gap-1 rounded-full bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] text-xs font-semibold cursor-pointer"
+            >
+              <Languages className="h-4 w-4" />
+            </button>
           )}
 
           <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.96 }}
+            whileTap={{ scale: 0.92 }}
             type="button"
-            onClick={() => setShowTranslationBar((prev) => !prev)}
-            aria-label={t('languageAndTranslation')}
-            title={t('chatInAnyLanguageHint')}
-            className={`min-h-[44px] min-w-[44px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-              autoTranslateChat || showTranslationBar
-                ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
+            disabled={!videoAllowed}
+            onClick={() => onStartCall(chat, 'video')}
+            aria-label={chat.type === 'self' ? 'Test camera and video' : 'Start video call'}
+            title={
+              !videoAllowed
+                ? 'Video calls disabled by workspace policy'
+                : chat.type === 'self'
+                ? 'Camera, Screen Share & Video Preview'
+                : 'Video Call & Screen Share'
+            }
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 hover:text-[#008069] dark:hover:text-[#00A884] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
           >
-            <Languages className="h-4 w-4" />
-            <span className="hidden xl:inline">{t('translate')}</span>
+            <Video className="h-5 w-5" />
           </motion.button>
 
           <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.96 }}
+            whileTap={{ scale: 0.92 }}
             type="button"
             disabled={!voiceAllowed}
             onClick={() => onStartCall(chat, 'voice')}
@@ -2628,37 +2640,22 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 ? 'Voice calls disabled by workspace policy'
                 : chat.type === 'self'
                 ? 'Mic & Audio Check'
-                : 'Start Encrypted Voice Call'
+                : 'Voice Call'
             }
-            className="min-h-[44px] min-w-[44px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 hover:text-[#008069] dark:hover:text-[#00A884] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
           >
-            <Phone className="h-4 w-4" />
-            <span className="hidden lg:inline">
-              {chat.type === 'self' ? 'Voice Check' : t('voice')}
-            </span>
+            <Phone className="h-5 w-5" />
           </motion.button>
 
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.96 }}
+          <button
             type="button"
-            disabled={!videoAllowed}
-            onClick={() => onStartCall(chat, 'video')}
-            aria-label={chat.type === 'self' ? 'Test camera and video' : 'Start video call'}
-            title={
-              !videoAllowed
-                ? 'Video calls disabled by workspace policy'
-                : chat.type === 'self'
-                ? 'Camera & Video Preview'
-                : 'Start Encrypted Video Call'
-            }
-            className="min-h-[44px] min-w-[44px] sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
+            onClick={() => setSearchOpen((prev) => !prev)}
+            aria-label="Search in chat"
+            title="Search in chat"
+            className="hidden sm:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
-            <Video className="h-4 w-4" />
-            <span className="hidden lg:inline">
-              {chat.type === 'self' ? 'Cam Check' : t('video')}
-            </span>
-          </motion.button>
+            <Search className="h-[18px] w-[18px]" />
+          </button>
 
           <ActionMenu
             ariaLabel="Conversation tools and options"
@@ -2902,8 +2899,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   ]
                 : []),
             ]}
-            trigger={<MoreVertical className="h-4 w-4" />}
-            triggerClassName="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            trigger={<MoreVertical className="h-5 w-5" />}
+            triggerClassName="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
           />
         </div>
       </header>
@@ -3249,30 +3246,26 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         <div
           ref={scrollContainerRef}
           onScroll={handleMessagesScroll}
-          className={`relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-4 ${
-            bubbleStyle === 'compact' ? 'space-y-2' : 'space-y-3'
-          }`}
+          className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-4"
         >
-          <div className="mx-auto max-w-md rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-[#131922]/85 backdrop-blur-md px-4 py-2.5 text-center text-xs text-slate-700 dark:text-slate-300 shadow-xs space-y-0.5">
-            <p>Messages, voice notes, and files in this chat stay private on your devices.</p>
-            <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
-              Tap any message or voice note for reactions, reply, translate &amp; more.
-            </p>
+          <div className="mx-auto mb-3 max-w-md rounded-xl bg-[#FFEECD]/95 dark:bg-[#182229]/95 px-3.5 py-2 text-center text-[11px] text-[#54656F] dark:text-[#FFD279] shadow-xs flex items-center justify-center gap-1.5">
+            <Lock className="h-3 w-3 text-[#008069] dark:text-[#FFD279] shrink-0" />
+            <span>Messages &amp; calls are end-to-end encrypted · Tap any message to react or reply</span>
           </div>
 
           {!roomKeyReady && (
-            <div className="mx-auto max-w-md rounded-xl border border-amber-500/30 bg-amber-500/15 backdrop-blur-md px-4 py-3 text-center text-xs text-amber-800 dark:text-amber-200">
+            <div className="mx-auto mb-3 max-w-md rounded-xl border border-amber-500/30 bg-amber-500/15 backdrop-blur-md px-4 py-3 text-center text-xs text-amber-800 dark:text-amber-200">
               Unlocking private chat on this device...
             </div>
           )}
 
           {hasMoreMessages && onLoadMoreMessages && (
-            <div className="flex justify-center pb-1">
+            <div className="flex justify-center pb-2">
               <button
                 type="button"
                 disabled={loadingOlderMessages}
                 onClick={onLoadMoreMessages}
-                className="min-h-[34px] px-4 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/90 dark:bg-[#131922]/90 backdrop-blur-md text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:border-emerald-500/60 disabled:opacity-50 cursor-pointer shadow-xs"
+                className="min-h-[34px] px-4 rounded-xl bg-white/95 dark:bg-[#182229]/95 text-xs font-semibold text-[#008069] dark:text-[#00A884] hover:opacity-90 disabled:opacity-50 cursor-pointer shadow-xs"
               >
                 {loadingOlderMessages ? 'Loading older messages...' : 'Load Older Messages'}
               </button>
@@ -3287,6 +3280,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               !prevMsg ||
               new Date(prevMsg.createdAtMs).toDateString() !==
                 new Date(msg.createdAtMs).toDateString();
+            const isGroupedWithPrev = Boolean(
+              prevMsg &&
+                !showDayDivider &&
+                prevMsg.senderId === msg.senderId &&
+                msg.createdAtMs - prevMsg.createdAtMs < 180_000
+            );
 
             const reactionEntries = msg.reactions
               ? Object.entries(msg.reactions).filter(([, uids]) => uids && uids.length > 0)
@@ -3299,8 +3298,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             return (
               <React.Fragment key={msg.id}>
                 {showDayDivider && (
-                  <div className="flex justify-center py-1">
-                    <span className="rounded-lg bg-white/85 dark:bg-[#131922]/85 backdrop-blur-md border border-slate-200/70 dark:border-slate-800/70 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 font-mono tabular-nums shadow-xs">
+                  <div className="flex justify-center py-2.5">
+                    <span className="rounded-xl bg-white/95 dark:bg-[#182229]/95 px-3 py-1 text-[11px] font-semibold text-[#54656F] dark:text-[#8696A0] shadow-xs">
                       {formatDayDivider(msg.createdAtMs, locale)}
                     </span>
                   </div>
@@ -3346,12 +3345,20 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                       ? { transform: `translateX(${swipeOffset}px)`, transition: 'none' }
                       : { transition: 'transform 160ms ease-out' }
                   }
-                  className={`group relative flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                  className={`group relative flex flex-col ${
+                    isGroupedWithPrev
+                      ? bubbleStyle === 'compact'
+                        ? 'mt-0.5'
+                        : 'mt-1'
+                      : bubbleStyle === 'compact'
+                      ? 'mt-2'
+                      : 'mt-2.5'
+                  } ${isMine ? 'items-end' : 'items-start'}`}
                 >
                   {swipeOffset > 14 && (
                     <span
                       aria-hidden="true"
-                      className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-7 h-7 w-7 rounded-full bg-emerald-500/20 text-emerald-500 flex items-center justify-center"
+                      className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-7 h-7 w-7 rounded-full bg-[#00A884]/20 text-[#008069] dark:text-[#00A884] flex items-center justify-center"
                     >
                       <Reply className="h-3.5 w-3.5" />
                     </span>
@@ -3359,17 +3366,21 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   <div
                     onClick={(e) => handleMessageBubbleClick(e, msg)}
                     onContextMenu={(e) => handleMessageBubbleContextMenu(e, msg)}
-                    className={`relative max-w-[85%] sm:max-w-[70%] ${bubbleRadiusClass} ${bubblePaddingClass} shadow-xs transition-shadow ${
+                    className={`relative max-w-[85%] sm:max-w-[70%] ${bubbleRadiusClass} ${bubblePaddingClass} shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] transition-shadow ${
                       editingMessageId === msg.id ? '' : 'cursor-pointer'
                     } ${
                       isMine
-                        ? 'bg-emerald-600 text-white rounded-br-sm'
-                        : 'bg-white/95 dark:bg-[#151D28]/95 backdrop-blur-xs text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 rounded-bl-sm'
+                        ? `bg-[#D9FDD3] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] ${
+                            isGroupedWithPrev ? '' : 'rounded-tr-[4px]'
+                          }`
+                        : `bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] ${
+                            isGroupedWithPrev ? '' : 'rounded-tl-[4px]'
+                          }`
                     } ${
                       isMenuSelected
-                        ? 'ring-2 ring-emerald-400 ring-offset-2 dark:ring-offset-[#0B0F14]'
+                        ? 'ring-2 ring-[#00A884] ring-offset-2 dark:ring-offset-[#0B141A]'
                         : isHighlighted
-                        ? 'ring-2 ring-amber-400 ring-offset-2 dark:ring-offset-[#0B0F14]'
+                        ? 'ring-2 ring-amber-400 ring-offset-2 dark:ring-offset-[#0B141A]'
                         : ''
                     }`}
                   >
@@ -3384,8 +3395,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         title="Message options"
                         className={`hidden sm:flex absolute top-1.5 right-1.5 z-10 h-6 w-6 items-center justify-center rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer shadow-xs ${
                           isMine
-                            ? 'bg-emerald-700/90 text-white hover:bg-emerald-800'
-                            : 'bg-slate-100/95 dark:bg-[#1E2736]/95 text-slate-600 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700'
+                            ? 'bg-[#D9FDD3]/95 dark:bg-[#005C4B]/95 text-[#54656F] dark:text-[#E9EDEF] hover:bg-black/10'
+                            : 'bg-white/95 dark:bg-[#202C33]/95 text-[#54656F] dark:text-[#AEBAC1]'
                         }`}
                       >
                         <ChevronDown className="h-3.5 w-3.5" />
@@ -3395,7 +3406,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     {msg.forwarded && (
                       <p
                         className={`mb-1 flex items-center gap-1 text-[11px] italic ${
-                          isMine ? 'text-emerald-100/85' : 'text-slate-500 dark:text-slate-400'
+                          isMine ? 'text-[#54656F] dark:text-[#8696A0]' : 'text-[#54656F] dark:text-[#8696A0]'
                         }`}
                       >
                         <Forward className="h-3 w-3 shrink-0" />
@@ -3403,12 +3414,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                       </p>
                     )}
 
-                    {!isMine && chat.type === 'group' && (
+                    {!isMine && chat.type === 'group' && !isGroupedWithPrev && (
                       <button
                         type="button"
                         onClick={() => onOpenUserProfile?.(msg.senderId)}
                         disabled={!onOpenUserProfile}
-                        className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mb-1 hover:underline cursor-pointer disabled:cursor-default block text-left"
+                        className="text-[11px] font-semibold text-[#008069] dark:text-[#00A884] mb-1 hover:underline cursor-pointer disabled:cursor-default block text-left"
                       >
                         {msg.senderName}
                       </button>
@@ -3418,14 +3429,16 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                       <button
                         type="button"
                         onClick={() => scrollToMessage(replied.id)}
-                        className={`w-full text-left mb-2 rounded-lg px-2.5 py-1.5 text-xs border transition-opacity hover:opacity-90 cursor-pointer ${
+                        className={`w-full text-left mb-2 rounded-lg border-l-4 px-2.5 py-1.5 text-xs transition-opacity hover:opacity-90 cursor-pointer ${
                           isMine
-                            ? 'bg-emerald-700/60 border-emerald-400/30 text-emerald-50'
-                            : 'bg-slate-100 dark:bg-[#0E131B] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            ? 'border-[#008069] dark:border-[#00A884] bg-black/[0.06] dark:bg-black/25 text-[#111B21] dark:text-[#E9EDEF]'
+                            : 'border-[#008069] dark:border-[#00A884] bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-[#E9EDEF]'
                         }`}
                       >
-                        <p className="font-semibold text-[11px]">{replied.senderName}</p>
-                        <p dir="auto" className="truncate">
+                        <p className="font-semibold text-[11px] text-[#008069] dark:text-[#00A884]">
+                          {replied.senderName}
+                        </p>
+                        <p dir="auto" className="truncate opacity-80">
                           {replied.text}
                         </p>
                       </button>
@@ -3438,8 +3451,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         <div
                           className={`mb-1.5 rounded-xl px-3 py-2 text-xs border ${
                             isMine
-                              ? 'bg-emerald-700/45 border-emerald-400/30 text-emerald-50'
-                              : 'bg-slate-100 dark:bg-[#0E131B] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF]'
+                              : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#54656F] dark:text-[#8696A0]'
                           }`}
                         >
                           Decrypting {msg.chunkCount} encrypted media chunks...
@@ -3501,8 +3514,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                           download={msg.mediaName || 'encrypted-attachment'}
                           className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium border ${
                             isMine
-                              ? 'bg-emerald-700/50 border-emerald-400/30 text-white hover:bg-emerald-700'
-                              : 'bg-slate-100 dark:bg-[#0E131B] border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200'
+                              ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF] hover:bg-black/10'
+                              : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
                           }`}
                         >
                           {msg.mediaMimeType?.startsWith('video/') ? (
@@ -3543,27 +3556,19 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                           <div
                             className={`rounded-xl border p-2.5 space-y-2 ${
                               isMine
-                                ? 'bg-emerald-700/55 border-emerald-400/35 text-white'
-                                : 'bg-slate-50 dark:bg-[#0E141C] border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100'
+                                ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF]'
+                                : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
                             }`}
                           >
                             <div className="flex items-start gap-2">
                               <MapPin
-                                className={`h-4 w-4 shrink-0 mt-0.5 ${
-                                  isMine ? 'text-emerald-200' : 'text-emerald-500'
-                                }`}
+                                className="h-4 w-4 shrink-0 mt-0.5 text-[#008069] dark:text-[#00A884]"
                               />
                               <div className="min-w-0">
                                 <p className="text-xs font-bold leading-snug">
                                   {renderHighlightedText(sharedLoc.label, searchQuery)}
                                 </p>
-                                <p
-                                  className={`font-mono text-[11px] tabular-nums mt-0.5 ${
-                                    isMine
-                                      ? 'text-emerald-100/85'
-                                      : 'text-slate-500 dark:text-slate-400'
-                                  }`}
-                                >
+                                <p className="font-mono text-[11px] tabular-nums mt-0.5 text-[#54656F] dark:text-[#8696A0]">
                                   {sharedLoc.lat.toFixed(4)}, {sharedLoc.lng.toFixed(4)}
                                   {sharedLoc.accuracyMeters
                                     ? ` · ±${sharedLoc.accuracyMeters}m`
@@ -3576,11 +3581,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                                 href={mapUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 ${
-                                  isMine
-                                    ? 'bg-white text-emerald-700 hover:bg-emerald-50'
-                                    : 'bg-emerald-600 text-white hover:bg-emerald-500'
-                                }`}
+                                className="min-h-[32px] px-2.5 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90"
                               >
                                 <ExternalLink className="h-3 w-3" />
                                 <span>Open Map</span>
@@ -3592,11 +3593,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                                     `${sharedLoc.lat.toFixed(5)}, ${sharedLoc.lng.toFixed(5)}`
                                   )
                                 }
-                                className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer ${
-                                  isMine
-                                    ? 'border-emerald-300/40 text-emerald-50 hover:bg-emerald-700/50'
-                                    : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                                }`}
+                                className="min-h-[32px] px-2.5 rounded-lg border border-black/15 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF] hover:bg-black/5 dark:hover:bg-white/10 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Copy className="h-3 w-3" />
                                 <span>Copy GPS</span>
@@ -3617,8 +3614,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                               onChange={(e) => setEditingMessageText(e.target.value)}
                               className={`w-full rounded-xl border p-2 text-xs sm:text-sm focus:outline-none ${
                                 isMine
-                                  ? 'border-emerald-300/50 bg-emerald-700/60 text-white placeholder:text-emerald-100'
-                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F14] text-slate-900 dark:text-white'
+                                  ? 'border-black/15 dark:border-white/20 bg-white/80 dark:bg-black/25 text-[#111B21] dark:text-white'
+                                  : 'border-[#E9EDEF] dark:border-[#2A3942] bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-white'
                               }`}
                             />
                             <div className="flex items-center justify-end gap-1.5">
@@ -3628,11 +3625,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                                   setEditingMessageId(null);
                                   setEditingMessageText('');
                                 }}
-                                className={`min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
-                                  isMine
-                                    ? 'bg-emerald-700/80 text-emerald-50 hover:bg-emerald-800'
-                                    : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                                }`}
+                                className="min-h-[28px] px-2.5 rounded-lg border border-black/15 dark:border-white/20 text-[#54656F] dark:text-[#E9EDEF] text-[11px] font-semibold cursor-pointer"
                               >
                                 Cancel
                               </button>
@@ -3640,11 +3633,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                                 type="button"
                                 disabled={savingMessageEdit || !editingMessageText.trim()}
                                 onClick={() => void handleSaveEditedMessage(msg.id)}
-                                className={`min-h-[28px] px-3 rounded-lg text-[11px] font-semibold disabled:opacity-50 cursor-pointer ${
-                                  isMine
-                                    ? 'bg-white text-emerald-700 hover:bg-emerald-50'
-                                    : 'bg-emerald-600 text-white hover:bg-emerald-500'
-                                }`}
+                                className="min-h-[28px] px-3 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
                               >
                                 {savingMessageEdit ? 'Saving...' : 'Save'}
                               </button>
@@ -3670,8 +3659,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                                   rel="noopener noreferrer"
                                   className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs transition-colors ${
                                     isMine
-                                      ? 'bg-emerald-700/55 border-emerald-400/35 text-white hover:bg-emerald-700/75'
-                                      : 'bg-slate-50 dark:bg-[#0E141C] border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:border-emerald-500/50'
+                                      ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF] hover:bg-black/10'
+                                      : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] hover:border-[#008069]/50'
                                   }`}
                                 >
                                   <div className="min-w-0">
@@ -3694,8 +3683,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                             <div
                               className={`flex flex-wrap items-center justify-between gap-2 pt-1 border-t text-[11px] ${
                                 isMine
-                                  ? 'border-emerald-400/25 text-emerald-100/90'
-                                  : 'border-slate-200/80 dark:border-slate-700/80 text-slate-500 dark:text-slate-400'
+                                  ? 'border-black/10 dark:border-white/15 text-[#54656F] dark:text-[#80E5D0]'
+                                  : 'border-[#E9EDEF] dark:border-[#2A3942] text-[#54656F] dark:text-[#8696A0]'
                               }`}
                             >
                               {translatingMsgIds[msg.id] ? (
@@ -3737,8 +3726,10 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     })()}
 
                     <div
-                      className={`mt-1 flex items-center justify-end gap-1.5 text-[11px] font-mono tabular-nums ${
-                        isMine ? 'text-emerald-100/90' : 'text-slate-400 dark:text-slate-500'
+                      className={`mt-1 flex items-center justify-end gap-1 text-[11px] font-mono tabular-nums ${
+                        isMine
+                          ? 'text-[#667781] dark:text-white/65'
+                          : 'text-[#667781] dark:text-[#8696A0]'
                       }`}
                     >
                       {(msg.editCount || 0) > 0 && (
@@ -3768,9 +3759,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                           {msg.status === 'queued' ? (
                             <Clock className="h-3 w-3" aria-label="Queued offline" />
                           ) : msg.status === 'sent' ? (
-                            <CheckCheck className="h-3.5 w-3.5" aria-label="Synced" />
+                            <CheckCheck className="h-4 w-4 text-[#53BDEB]" aria-label="Delivered" />
                           ) : (
-                            <Check className="h-3 w-3" />
+                            <Check className="h-3.5 w-3.5" />
                           )}
                         </>
                       )}
@@ -3828,25 +3819,21 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   ? `Scroll to ${unreadWhileScrolled} new messages`
                   : 'Scroll to latest message'
               }
-              className={`absolute bottom-3 right-4 z-20 min-h-[40px] px-3.5 rounded-full border backdrop-blur-md shadow-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                unreadWhileScrolled > 0
-                  ? 'border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-500'
-                  : 'border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-[#131922]/95 text-slate-700 dark:text-slate-100 hover:border-emerald-500/60 hover:text-emerald-600 dark:hover:text-emerald-400'
-              }`}
+              className="absolute bottom-3 right-4 z-20 h-10 w-10 rounded-full border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-[#1B2531]/95 text-slate-700 dark:text-slate-100 shadow-lg hover:border-emerald-500/60 flex items-center justify-center cursor-pointer transition-colors"
             >
-              <ArrowDown className="h-3.5 w-3.5" />
-              <span className={unreadWhileScrolled > 0 ? 'tabular-nums' : 'hidden sm:inline'}>
-                {unreadWhileScrolled > 0
-                  ? `${unreadWhileScrolled > 99 ? '99+' : unreadWhileScrolled} new`
-                  : 'Latest'}
-              </span>
+              <ArrowDown className="h-4 w-4" />
+              {unreadWhileScrolled > 0 && (
+                <span className="absolute -top-2 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-emerald-600 text-[10px] font-bold text-white flex items-center justify-center tabular-nums shadow-sm">
+                  {unreadWhileScrolled > 99 ? '99+' : unreadWhileScrolled}
+                </span>
+              )}
             </motion.button>
           )}
         </AnimatePresence>
       </div>
 
-      {/* Composer */}
-      <div className="border-t border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#111720] px-3 sm:px-5 py-3">
+      {/* WhatsApp-Style Composer */}
+      <div className="border-t border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5] dark:bg-[#202C33] px-2.5 sm:px-4 py-2.5">
         {composerError && (
           <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">
             <span>{composerError}</span>
@@ -4323,62 +4310,64 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         )}
 
         {recording ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => stopVoiceRecording('cancel')}
               aria-label="Cancel voice recording"
-              className="min-h-[44px] px-3 inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer shrink-0"
+              className="min-h-[46px] min-w-[44px] sm:px-3 inline-flex items-center justify-center gap-1 rounded-full border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer shrink-0"
             >
               <Trash2 className="h-4 w-4" />
-              <span className="hidden sm:inline">Cancel</span>
+              <span className="hidden sm:inline">Delete</span>
             </button>
 
-            <button
-              type="button"
-              onClick={togglePauseVoiceRecording}
-              aria-label={recordingPaused ? 'Resume voice recording' : 'Pause voice recording'}
-              className="min-h-[44px] px-3 inline-flex items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs font-semibold text-amber-700 dark:text-amber-300 cursor-pointer shrink-0"
-            >
-              {recordingPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-              <span>{recordingPaused ? 'Resume' : 'Pause'}</span>
-            </button>
-
-            <div className="flex-1 min-w-[110px] min-h-[44px] flex items-center justify-between rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 text-xs font-medium text-rose-600 dark:text-rose-300">
-              <span className="inline-flex items-center gap-1.5 truncate">
+            <div className="flex-1 min-w-[110px] min-h-[46px] flex items-center justify-between rounded-full border border-rose-500/35 bg-rose-500/10 px-3.5 text-xs font-medium text-rose-600 dark:text-rose-300">
+              <span className="inline-flex items-center gap-2 truncate">
                 <span
                   className={`h-2.5 w-2.5 rounded-full bg-rose-500 shrink-0 ${
                     recordingPaused ? '' : 'animate-pulse'
                   }`}
                 />
-                <span className="truncate">{recordingPaused ? 'Paused' : 'Recording'}</span>
+                <span className="font-mono font-semibold tabular-nums shrink-0">
+                  {formatRecordingTimer(recordingSeconds)}
+                </span>
+                <span className="hidden sm:inline truncate">
+                  {recordingPaused ? 'Paused' : 'Recording voice note...'}
+                </span>
               </span>
-              <span className="font-mono font-semibold tabular-nums shrink-0">
-                {formatRecordingTimer(recordingSeconds)}
-              </span>
-            </div>
 
-            <button
-              type="button"
-              onClick={() => stopVoiceRecording('preview')}
-              className="min-h-[44px] px-3 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#171F2B] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500 shrink-0 cursor-pointer"
-            >
-              Review
-            </button>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={togglePauseVoiceRecording}
+                  aria-label={recordingPaused ? 'Resume voice recording' : 'Pause voice recording'}
+                  className="min-h-[34px] px-2.5 inline-flex items-center gap-1 rounded-full bg-white/80 dark:bg-[#111720]/80 text-[11px] font-semibold text-amber-700 dark:text-amber-300 cursor-pointer"
+                >
+                  {recordingPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                  <span className="hidden sm:inline">{recordingPaused ? 'Resume' : 'Pause'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stopVoiceRecording('preview')}
+                  className="min-h-[34px] px-2.5 inline-flex items-center justify-center rounded-full bg-white/80 dark:bg-[#111720]/80 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  Review
+                </button>
+              </div>
+            </div>
 
             <motion.button
               whileTap={{ scale: 0.92 }}
               type="button"
               onClick={() => stopVoiceRecording('send')}
               aria-label="Send encrypted voice note"
-              className="min-h-[44px] px-3.5 inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-500 transition-colors shrink-0 cursor-pointer"
+              className="h-[46px] w-[46px] flex items-center justify-center rounded-full bg-[#008069] dark:bg-[#00A884] text-white hover:bg-[#017561] dark:hover:bg-[#06CF9C] transition-colors shrink-0 cursor-pointer shadow-sm"
             >
-              <Send className="h-4 w-4" />
-              <span>Send</span>
+              <Send className="h-5 w-5" />
             </motion.button>
           </div>
         ) : (
-          <form onSubmit={(e) => void handleSubmit(e)} className="flex items-end gap-1.5 sm:gap-2">
+          <form onSubmit={(e) => void handleSubmit(e)} className="flex items-end gap-2">
             <input
               ref={fileInputRef}
               type="file"
@@ -4388,116 +4377,17 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               className="hidden"
             />
 
-            <ActionMenu
-              ariaLabel="Attachments, GPS location & tools"
-              title="Attach files, share GPS location, translate, or schedule"
-              align="left"
-              direction="up"
-              items={[
-                {
-                  id: 'attach-media',
-                  label: 'Photos, Videos or Files',
-                  sublabel: workspaceSettings.allowMediaSharing
-                    ? 'Send multiple items (up to 3.5 MB each)'
-                    : 'Disabled by workspace policy',
-                  icon: <Paperclip className="h-4 w-4 text-emerald-500" />,
-                  disabled: !roomKeyReady || sending || !mediaAllowed,
-                  onSelect: () => fileInputRef.current?.click(),
-                },
-                ...(onOpenMediaEditor
-                  ? [
-                      {
-                        id: 'media-studio-edit',
-                        label: 'Photo & Video Studio',
-                        sublabel: 'Edit, crop, trim & save drafts',
-                        icon: <Sparkles className="h-4 w-4 text-sky-500" />,
-                        disabled: !roomKeyReady || sending || !mediaAllowed,
-                        onSelect: () => onOpenMediaEditor(null),
-                      } as ActionMenuItem,
-                    ]
-                  : []),
-                {
-                  id: 'compose-translate',
-                  label: t('writeInLanguageSendTranslated'),
-                  sublabel: `Send in ${
-                    getLocaleOption(composeTargetLocale)?.nativeName || composeTargetLocale
-                  }`,
-                  icon: <Languages className="h-4 w-4 text-sky-500" />,
-                  toggleValue: composeTranslateOpen,
-                  onSelect: () => setComposeTranslateOpen((prev) => !prev),
-                },
-                {
-                  id: 'emoji-picker',
-                  label: emojiOpen ? 'Hide Emoji Picker' : 'Emojis & Symbols',
-                  sublabel: 'Insert reactions & icons',
-                  icon: <Smile className="h-4 w-4 text-amber-500" />,
-                  toggleValue: emojiOpen,
-                  onSelect: () => setEmojiOpen((prev) => !prev),
-                },
-                {
-                  id: 'format-tools',
-                  label: formatBarOpen ? 'Hide Text Tools & Voice Typing' : 'Text Style & Voice Typing',
-                  sublabel: 'Bold, italic, quote & speech-to-text',
-                  icon: <Type className="h-4 w-4 text-emerald-500" />,
-                  toggleValue: formatBarOpen,
-                  onSelect: () => setFormatBarOpen((prev) => !prev),
-                },
-                ...(onStartLiveLocation
-                  ? [
-                      {
-                        id: 'live-location-share',
-                        label: 'Share Live Location (1m–24h)',
-                        sublabel: 'Live map & automatic timer',
-                        icon: <Navigation className="h-4 w-4 text-emerald-500" />,
-                        disabled: !roomKeyReady || sending || maintenanceBlocked,
-                        onSelect: () => setShowLiveLocationModal(true),
-                      } as ActionMenuItem,
-                    ]
-                  : []),
-                {
-                  id: 'gps-exact',
-                  label: 'Send Exact Location Pin',
-                  sublabel: 'One-time private map pin',
-                  icon: <LocateFixed className="h-4 w-4 text-emerald-500" />,
-                  disabled: !roomKeyReady || sending || maintenanceBlocked,
-                  onSelect: () => void handleSendGpsLocation(false),
-                },
-                {
-                  id: 'gps-city',
-                  label: 'Send City Area (~10 km)',
-                  sublabel: 'General neighborhood only',
-                  icon: <MapPin className="h-4 w-4 text-sky-500" />,
-                  disabled: !roomKeyReady || sending || maintenanceBlocked,
-                  onSelect: () => void handleSendGpsLocation(true),
-                },
-                ...(onScheduleMessage
-                  ? [
-                      {
-                        id: 'schedule-picker',
-                        label: scheduleOpen ? 'Hide Schedule Picker' : 'Schedule for Later',
-                        sublabel: 'Pick date & time to send automatically',
-                        icon: <CalendarClock className="h-4 w-4 text-amber-500" />,
-                        disabled: !roomKeyReady || sending || maintenanceBlocked,
-                        onSelect: openSchedulePicker,
-                      } as ActionMenuItem,
-                    ]
-                  : []),
-              ]}
-              trigger={<Plus className="h-5 w-5" />}
-              triggerClassName="min-h-[46px] min-w-[44px] flex items-center justify-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
-            />
-
-            <div className="flex-1 min-w-0 flex items-end gap-1 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] px-1.5 py-1 focus-within:ring-2 focus-within:ring-emerald-500/60">
+            <div className="flex-1 min-w-0 flex items-end gap-1 rounded-[24px] bg-white dark:bg-[#2A3942] px-1.5 py-1 focus-within:ring-2 focus-within:ring-[#008069]/50 dark:focus-within:ring-[#00A884]/50 shadow-xs">
               <button
                 type="button"
                 onClick={() => setEmojiOpen((prev) => !prev)}
                 disabled={!roomKeyReady || maintenanceBlocked}
                 aria-label="Toggle emoji picker"
                 title="Emoji & Symbols"
-                className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-40 ${
+                className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full transition-colors shrink-0 cursor-pointer disabled:opacity-40 ${
                   emojiOpen
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+                    ? 'bg-[#008069]/15 text-[#008069] dark:text-[#00A884]'
+                    : 'text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white'
                 }`}
               >
                 <Smile className="h-5 w-5" />
@@ -4525,66 +4415,151 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     : !roomKeyReady
                     ? 'Unlocking chat key...'
                     : pendingAttachment
-                    ? 'Add a caption (optional)...'
-                    : 'Write a message...'
+                    ? 'Add a caption...'
+                    : 'Message'
                 }
                 disabled={!roomKeyReady || maintenanceBlocked}
-                className="flex-1 min-w-0 min-h-[38px] max-h-32 resize-none bg-transparent px-1.5 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none disabled:opacity-50"
+                className="flex-1 min-w-0 min-h-[38px] max-h-32 resize-none bg-transparent px-1 py-2 text-[15px] leading-snug text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none disabled:opacity-50"
               />
 
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={!roomKeyReady || sending || !mediaAllowed}
-                aria-label="Attach photo, video, or file"
-                title="Attach Photo, Video or File"
-                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
-              >
-                <Paperclip className="h-4.5 w-4.5" />
-              </button>
+              <ActionMenu
+                ariaLabel="Attachments, GPS location & tools"
+                title="Attach files, location, translate, or schedule"
+                align="right"
+                direction="up"
+                items={[
+                  {
+                    id: 'attach-media',
+                    label: 'Photos, Videos or Files',
+                    sublabel: workspaceSettings.allowMediaSharing
+                      ? 'Send multiple items (up to 3.5 MB each)'
+                      : 'Disabled by workspace policy',
+                    icon: <Paperclip className="h-4 w-4 text-emerald-500" />,
+                    disabled: !roomKeyReady || sending || !mediaAllowed,
+                    onSelect: () => fileInputRef.current?.click(),
+                  },
+                  ...(onOpenMediaEditor
+                    ? [
+                        {
+                          id: 'media-studio-edit',
+                          label: 'Photo & Video Studio',
+                          sublabel: 'Edit, crop, trim & save drafts',
+                          icon: <Sparkles className="h-4 w-4 text-sky-500" />,
+                          disabled: !roomKeyReady || sending || !mediaAllowed,
+                          onSelect: () => onOpenMediaEditor(null),
+                        } as ActionMenuItem,
+                      ]
+                    : []),
+                  ...(onStartLiveLocation
+                    ? [
+                        {
+                          id: 'live-location-share',
+                          label: 'Share Live Location (1m–24h)',
+                          sublabel: 'Live map & automatic timer',
+                          icon: <Navigation className="h-4 w-4 text-emerald-500" />,
+                          disabled: !roomKeyReady || sending || maintenanceBlocked,
+                          onSelect: () => setShowLiveLocationModal(true),
+                        } as ActionMenuItem,
+                      ]
+                    : []),
+                  {
+                    id: 'gps-exact',
+                    label: 'Send Exact Location Pin',
+                    sublabel: 'One-time private map pin',
+                    icon: <LocateFixed className="h-4 w-4 text-emerald-500" />,
+                    disabled: !roomKeyReady || sending || maintenanceBlocked,
+                    onSelect: () => void handleSendGpsLocation(false),
+                  },
+                  {
+                    id: 'gps-city',
+                    label: 'Send City Area (~10 km)',
+                    sublabel: 'General neighborhood only',
+                    icon: <MapPin className="h-4 w-4 text-sky-500" />,
+                    disabled: !roomKeyReady || sending || maintenanceBlocked,
+                    onSelect: () => void handleSendGpsLocation(true),
+                  },
+                  {
+                    id: 'compose-translate',
+                    label: t('writeInLanguageSendTranslated'),
+                    sublabel: `Send in ${
+                      getLocaleOption(composeTargetLocale)?.nativeName || composeTargetLocale
+                    }`,
+                    icon: <Languages className="h-4 w-4 text-sky-500" />,
+                    toggleValue: composeTranslateOpen,
+                    onSelect: () => setComposeTranslateOpen((prev) => !prev),
+                  },
+                  {
+                    id: 'format-tools',
+                    label: formatBarOpen ? 'Hide Text Tools & Voice Typing' : 'Text Style & Voice Typing',
+                    sublabel: 'Bold, italic, quote & speech-to-text',
+                    icon: <Type className="h-4 w-4 text-emerald-500" />,
+                    toggleValue: formatBarOpen,
+                    onSelect: () => setFormatBarOpen((prev) => !prev),
+                  },
+                  ...(onScheduleMessage
+                    ? [
+                        {
+                          id: 'schedule-picker',
+                          label: scheduleOpen ? 'Hide Schedule Picker' : 'Schedule for Later',
+                          sublabel: 'Pick date & time to send automatically',
+                          icon: <CalendarClock className="h-4 w-4 text-amber-500" />,
+                          disabled: !roomKeyReady || sending || maintenanceBlocked,
+                          onSelect: openSchedulePicker,
+                        } as ActionMenuItem,
+                      ]
+                    : []),
+                ]}
+                trigger={<Paperclip className="h-[19px] w-[19px]" />}
+                triggerClassName="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#8696A0] hover:text-[#008069] dark:hover:text-[#00A884] disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
+              />
+
+              {!(text.trim() || pendingAttachment) && (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={!roomKeyReady || sending || !mediaAllowed}
+                  aria-label="Send photo or video"
+                  title="Send Photo or Video"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#8696A0] hover:text-[#008069] dark:hover:text-[#00A884] disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
+                >
+                  <Camera className="h-[19px] w-[19px]" />
+                </button>
+              )}
             </div>
 
-            <motion.button
-              whileTap={{ scale: 0.92 }}
-              type="button"
-              onClick={() => void startVoiceRecording()}
-              disabled={!roomKeyReady || sending || !mediaAllowed}
-              aria-label="Record encrypted voice note"
-              title={
-                !workspaceSettings.allowMediaSharing
-                  ? 'Voice notes disabled by workspace policy'
-                  : 'Record Voice Message'
-              }
-              className="min-h-[46px] min-w-[46px] flex items-center justify-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-emerald-600 disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
-            >
-              <Mic className="h-5 w-5" />
-            </motion.button>
-
-            <motion.button
-              whileHover={text.trim() || pendingAttachment ? { scale: 1.05 } : undefined}
-              whileTap={{ scale: 0.92 }}
-              type="submit"
-              disabled={
-                !roomKeyReady ||
-                sending ||
-                (!text.trim() && !pendingAttachment) ||
-                maintenanceBlocked
-              }
-              aria-label="Send encrypted message"
-              className="min-h-[46px] min-w-[46px] flex items-center justify-center rounded-2xl bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
-            >
-              <motion.span
-                animate={
-                  text.trim() || pendingAttachment
-                    ? { x: [0, 1.5, 0], y: [0, -1.5, 0] }
-                    : { x: 0, y: 0 }
-                }
-                transition={{ duration: 0.25 }}
-                className="inline-flex"
+            {text.trim() || pendingAttachment ? (
+              <motion.button
+                key="whatsapp-send-btn"
+                initial={{ scale: 0.88 }}
+                animate={{ scale: 1 }}
+                whileTap={{ scale: 0.9 }}
+                type="submit"
+                disabled={!roomKeyReady || sending || maintenanceBlocked}
+                aria-label="Send encrypted message"
+                className="h-[46px] w-[46px] flex items-center justify-center rounded-full bg-[#008069] dark:bg-[#00A884] text-white hover:bg-[#017561] dark:hover:bg-[#06CF9C] disabled:opacity-40 transition-colors shrink-0 cursor-pointer shadow-sm"
               >
-                <Send className="h-4 w-4" />
-              </motion.span>
-            </motion.button>
+                <Send className="h-[18px] w-[18px] ml-0.5" />
+              </motion.button>
+            ) : (
+              <motion.button
+                key="whatsapp-mic-btn"
+                initial={{ scale: 0.88 }}
+                animate={{ scale: 1 }}
+                whileTap={{ scale: 0.9 }}
+                type="button"
+                onClick={() => void startVoiceRecording()}
+                disabled={!roomKeyReady || sending || !mediaAllowed}
+                aria-label="Record encrypted voice note"
+                title={
+                  !workspaceSettings.allowMediaSharing
+                    ? 'Voice notes disabled by workspace policy'
+                    : 'Tap to record voice message'
+                }
+                className="h-[46px] w-[46px] flex items-center justify-center rounded-full bg-[#008069] dark:bg-[#00A884] text-white hover:bg-[#017561] dark:hover:bg-[#06CF9C] disabled:opacity-40 transition-colors shrink-0 cursor-pointer shadow-sm"
+              >
+                <Mic className="h-5 w-5" />
+              </motion.button>
+            )}
           </form>
         )}
       </div>

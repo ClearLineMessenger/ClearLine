@@ -10,6 +10,7 @@ import {
   BookmarkPlus,
   Calendar,
   Check,
+  ChevronRight,
   Copy,
   Edit3,
   ExternalLink,
@@ -262,6 +263,22 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
       });
   }, [targetUid, isBlocked, blockedUidSet, hiddenContentItems, feedPosts, feedFilter]);
 
+  const mediaGalleryImages = useMemo(() => {
+    if (!targetUid || isBlocked || blockedUidSet?.has(targetUid)) return [];
+    const list: { id: string; url: string; kind: 'post' | 'story' }[] = [];
+    feedPosts.forEach((p) => {
+      if (p.authorId === targetUid && p.imageDataUrl) {
+        list.push({ id: `p_${p.id}`, url: p.imageDataUrl, kind: 'post' });
+      }
+    });
+    userStatuses.forEach((s) => {
+      if (s.imageDataUrl) {
+        list.push({ id: `s_${s.id}`, url: s.imageDataUrl, kind: 'story' });
+      }
+    });
+    return list.slice(0, 12);
+  }, [targetUid, isBlocked, blockedUidSet, feedPosts, userStatuses]);
+
   const totalUserPostsCount = useMemo(() => {
     if (!targetUid || isBlocked || blockedUidSet?.has(targetUid)) return 0;
     return feedPosts.filter((p) => p.authorId === targetUid).length;
@@ -282,28 +299,9 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [targetUid, lightboxImage, onClose]);
 
-  if (!targetUid) return null;
-
-  const isOwnProfile = targetUid === viewerProfile.uid;
-  const effectiveVisibility = entry?.profileVisibility || 'public';
-  const canViewFull = entry ? canViewerSeeProfile(entry, viewerProfile.uid) : false;
-  const showPresence = entry ? canViewerSeeOnlineStatus(entry, viewerProfile.uid) : false;
-  const isFollowing = Boolean(metrics.myEdge);
-  const isSubscribed = Boolean(metrics.myEdge?.subscribed);
-
-  const profileBio = (entry?.bio || '').trim();
-  const bioWordCount = countWords(profileBio);
-  const isLongBio = profileBio.length > 340 || bioWordCount > 55;
-  const displayedSocialLinks =
-    entry?.socialLinks && entry.socialLinks.length > 0
-      ? entry.socialLinks
-      : isOwnProfile && viewerProfile.socialLinks
-      ? viewerProfile.socialLinks
-      : [];
-
   const profileCreatedMs =
     entry?.profileCreatedAtMs ??
-    (isOwnProfile
+    (targetUid === viewerProfile.uid
       ? viewerProfile.profileCreatedAtMs ?? viewerProfile.createdAt?.toMillis?.()
       : entry?.updatedAt?.toMillis?.()) ??
     null;
@@ -319,6 +317,25 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
       return new Date(profileCreatedMs).toLocaleString();
     }
   }, [profileCreatedMs, locale]);
+
+  if (!targetUid) return null;
+
+  const isOwnProfile = targetUid === viewerProfile.uid;
+  const effectiveVisibility = entry?.profileVisibility || 'public';
+  const canViewFull = entry ? canViewerSeeProfile(entry, viewerProfile.uid) : false;
+  const showPresence = entry ? canViewerSeeOnlineStatus(entry, viewerProfile.uid) : false;
+  const isFollowing = Boolean(metrics.myEdge);
+  const isSubscribed = Boolean(metrics.myEdge?.subscribed);
+
+  const profileBio = (entry?.bio || '').trim();
+  const bioWordCount = countWords(profileBio);
+  const isLongBio = profileBio.length > 260 || bioWordCount > 45;
+  const displayedSocialLinks =
+    entry?.socialLinks && entry.socialLinks.length > 0
+      ? entry.socialLinks
+      : isOwnProfile && viewerProfile.socialLinks
+      ? viewerProfile.socialLinks
+      : [];
 
   const usernameChangeCount =
     typeof entry?.usernameChangeCount === 'number'
@@ -343,7 +360,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                 href={safeHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-emerald-600 dark:text-emerald-400 underline underline-offset-2 break-all hover:opacity-80"
+                className="text-[#008069] dark:text-[#00A884] underline underline-offset-2 break-all hover:opacity-80"
               >
                 {candidateUrl}
               </a>
@@ -428,7 +445,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
       setMetrics(refreshed);
       onFollowChanged?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update subscription.');
+      setError(err instanceof Error ? err.message : 'Unable to update notifications.');
     } finally {
       setBusyAction(false);
     }
@@ -604,136 +621,1099 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-white dark:bg-[#0B0F14] flex flex-col w-full h-[100dvh] overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-[#F0F2F5] dark:bg-[#0B141A] flex flex-col w-full h-[100dvh] overflow-hidden">
       <div className="w-full h-full flex flex-col overflow-hidden">
-        <header className="sticky top-0 z-30 px-3 sm:px-6 min-h-[56px] py-2 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111720]/95 backdrop-blur-md shrink-0">
+        {/* WhatsApp Top Contact Info Header */}
+        <header className="sticky top-0 z-30 px-2 sm:px-6 min-h-[58px] py-2 border-b border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5] dark:bg-[#202C33] shrink-0">
           <div className="max-w-3xl w-full mx-auto flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Back to chats"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[#54656F] hover:text-[#111B21] dark:text-[#AEBAC1] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer shrink-0"
               >
                 <ArrowLeft className="h-5 w-5" />
               </button>
-              <div className="min-w-0">
-                <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">
-                  {entry ? entry.displayName : 'Profile'}
-                </h2>
-                {entry?.username && (
-                  <p className="text-xs font-mono text-emerald-600 dark:text-emerald-400 truncate">
-                    @{entry.username}
-                  </p>
+              <h2 className="text-base sm:text-lg font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                {isOwnProfile ? 'Profile' : 'Contact info'}
+              </h2>
+            </div>
+
+            {entry && (
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyProfileLink()}
+                  aria-label="Share profile"
+                  title="Share Profile"
+                  className="min-h-[40px] px-3 rounded-full text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/5 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedLink ? (
+                    <Check className="h-4 w-4 text-[#008069] dark:text-[#00A884]" />
+                  ) : (
+                    <Share2 className="h-4 w-4" />
+                  )}
+                  <span className="hidden sm:inline">{copiedLink ? 'Shared' : 'Share'}</span>
+                </button>
+                {isOwnProfile && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenEditOwnProfile();
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-full bg-[#008069] hover:bg-[#017561] dark:bg-[#00A884] dark:hover:bg-[#06CF9C] text-white dark:text-[#111B21] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    <span>Edit</span>
+                  </button>
                 )}
               </div>
-            </div>
+            )}
           </div>
         </header>
 
         {loading && !entry ? (
-          <div className="flex-1 flex items-center justify-center p-10 text-sm text-slate-500 dark:text-slate-400">
-            Loading profile...
+          <div className="flex-1 flex items-center justify-center p-10 text-sm text-[#667781] dark:text-[#8696A0]">
+            Loading contact info...
           </div>
         ) : !entry ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
-            <p className="text-sm font-semibold text-slate-900 dark:text-white">
+            <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
               Profile unavailable
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm">
+            <p className="text-xs text-[#667781] dark:text-[#8696A0] max-w-sm">
               {error || 'This ClearLine profile has not initialized its directory key yet.'}
             </p>
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] px-5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold cursor-pointer"
+              className="min-h-[44px] px-5 rounded-full bg-[#008069] text-white text-xs font-semibold cursor-pointer"
             >
               Back
             </button>
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto">
-            <div className="max-w-3xl w-full mx-auto pb-[max(2rem,env(safe-area-inset-bottom))]">
-            {/* Wall Cover Banner */}
-            <div className="relative h-44 sm:h-56 w-full sm:rounded-b-2xl overflow-hidden bg-slate-900">
-              <ProfileCoverBanner
-                coverDataUrl={canViewFull ? entry?.coverDataUrl : undefined}
-                alt={`${entry.displayName} wall cover`}
-              />
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-black/25" />
-
-              {canViewFull && userStatuses.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenStatusViewer(entry.uid);
-                  }}
-                  className="absolute top-3 left-3 min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-600/95 text-white text-xs font-semibold shadow-md hover:bg-emerald-500 transition-colors cursor-pointer"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>Watch Status ({userStatuses.length})</span>
-                </button>
-              )}
-            </div>
-
-            {/* Avatar + Header Section */}
-            <div className="px-5 pb-5">
-              <div className="-mt-11 flex flex-wrap items-end justify-between gap-3 relative z-10">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (canViewFull && userStatuses.length > 0) {
-                      onClose();
-                      onOpenStatusViewer(entry.uid);
-                    }
-                  }}
-                  className={`relative rounded-full p-1 bg-white dark:bg-[#111720] ${
-                    canViewFull && userStatuses.length > 0
-                      ? 'ring-2 ring-emerald-500 cursor-pointer'
-                      : 'cursor-default'
-                  }`}
-                >
-                  <ProfileAvatar
-                    avatarDataUrl={entry.avatarDataUrl}
-                    photoURL={entry.photoURL}
-                    displayName={entry.displayName}
-                    className="h-20 w-20 rounded-full border border-slate-200 dark:border-slate-800"
-                    textClassName="text-2xl font-bold"
-                    iconClassName="h-9 w-9"
-                    emojiClassName="text-3xl leading-none"
+            <div className="max-w-3xl w-full mx-auto space-y-2.5 pb-[max(2rem,env(safe-area-inset-bottom))]">
+              {/* WhatsApp Centered Hero Section with Wall Cover */}
+              <section className="bg-white dark:bg-[#111B21] border-b border-[#E9EDEF] dark:border-[#222E35] pb-5">
+                <div className="relative h-36 sm:h-48 w-full overflow-hidden bg-slate-900">
+                  <ProfileCoverBanner
+                    coverDataUrl={canViewFull ? entry?.coverDataUrl : undefined}
+                    alt={`${entry.displayName} wall cover`}
                   />
-                  {showPresence && entry.presence === 'online' && (
-                    <span
-                      aria-label="Online"
-                      className="absolute bottom-2 right-2 h-4 w-4 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#111720]"
-                    />
-                  )}
-                  {showPresence && entry.presence === 'away' && (
-                    <span
-                      aria-label="Away"
-                      className="absolute bottom-2 right-2 h-4 w-4 rounded-full bg-amber-400 ring-2 ring-white dark:ring-[#111720]"
-                    />
-                  )}
-                </button>
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/15" />
 
-                <div className="flex flex-wrap items-center gap-2 pb-1">
+                  {canViewFull && userStatuses.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenStatusViewer(entry.uid);
+                      }}
+                      className="absolute top-3 left-3 min-h-[34px] px-3 inline-flex items-center gap-1.5 rounded-full bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] text-xs font-semibold shadow-md hover:opacity-95 cursor-pointer"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>Status ({userStatuses.length})</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Centered Avatar */}
+                <div className="px-4 flex flex-col items-center text-center -mt-14 relative z-10">
                   <button
                     type="button"
-                    onClick={() => void handleCopyProfileLink()}
-                    aria-label="Copy profile connect link"
-                    title="Copy Profile Link"
-                    className="min-h-[42px] px-3 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#171F2B] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    onClick={() => {
+                      if (canViewFull && userStatuses.length > 0) {
+                        onClose();
+                        onOpenStatusViewer(entry.uid);
+                      } else if (entry.avatarDataUrl || entry.photoURL) {
+                        const raw = entry.avatarDataUrl || entry.photoURL;
+                        if (raw && (raw.startsWith('data:image/') || raw.startsWith('http'))) {
+                          setLightboxImage(raw);
+                        }
+                      }
+                    }}
+                    className={`relative rounded-full p-1 bg-white dark:bg-[#111B21] shadow-md ${
+                      canViewFull && userStatuses.length > 0
+                        ? 'ring-[3px] ring-[#00A884] cursor-pointer'
+                        : 'cursor-pointer'
+                    }`}
                   >
-                    {copiedLink ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
-                    ) : (
-                      <Share2 className="h-3.5 w-3.5" />
+                    <ProfileAvatar
+                      avatarDataUrl={entry.avatarDataUrl}
+                      photoURL={entry.photoURL}
+                      displayName={entry.displayName}
+                      className="h-28 w-28 sm:h-32 sm:w-32 rounded-full"
+                      textClassName="text-3xl font-bold"
+                      iconClassName="h-12 w-12"
+                      emojiClassName="text-5xl leading-none"
+                    />
+                    {showPresence && entry.presence === 'online' && (
+                      <span
+                        aria-label="Online"
+                        className="absolute bottom-2 right-2 h-4 w-4 rounded-full bg-[#25D366] ring-2 ring-white dark:ring-[#111B21]"
+                      />
                     )}
-                    <span>{copiedLink ? 'Shared' : 'Share'}</span>
+                    {showPresence && entry.presence === 'away' && (
+                      <span
+                        aria-label="Away"
+                        className="absolute bottom-2 right-2 h-4 w-4 rounded-full bg-amber-400 ring-2 ring-white dark:ring-[#111B21]"
+                      />
+                    )}
                   </button>
 
-                  {!isOwnProfile && (
+                  {/* Name & @handle */}
+                  <div className="mt-3 space-y-1 max-w-md">
+                    <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                      <h1 className="text-xl sm:text-2xl font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                        {entry.displayName}
+                      </h1>
+                      {effectiveVisibility !== 'public' && (
+                        <Lock className="h-4 w-4 text-[#667781] dark:text-[#8696A0]" />
+                      )}
+                    </div>
+                    <p className="text-xs sm:text-sm text-[#667781] dark:text-[#8696A0] font-mono">
+                      {entry.username ? `@${entry.username}` : 'ClearLine member'}
+                      {showPresence && entry.presence ? ` · ${entry.presence}` : ''}
+                    </p>
+                  </div>
+
+                  {/* Clean Stats */}
+                  {canViewFull && (
+                    <div className="mt-4 flex items-center justify-center gap-6 sm:gap-10 text-center">
+                      <div>
+                        <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#111B21] dark:text-[#E9EDEF]">
+                          {metrics.followersCount}
+                        </p>
+                        <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">Followers</p>
+                      </div>
+                      <div className="h-6 w-px bg-[#E9EDEF] dark:bg-[#222E35]" />
+                      <div>
+                        <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#111B21] dark:text-[#E9EDEF]">
+                          {metrics.subscribersCount}
+                        </p>
+                        <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">Subscribers</p>
+                      </div>
+                      <div className="h-6 w-px bg-[#E9EDEF] dark:bg-[#222E35]" />
+                      <div>
+                        <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#111B21] dark:text-[#E9EDEF]">
+                          {metrics.followingCount}
+                        </p>
+                        <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">Following</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* WhatsApp 4-Tile Quick Action Bar */}
+                  {!isOwnProfile ? (
+                    <div className="mt-5 w-full max-w-lg grid grid-cols-4 gap-2">
+                      <motion.button
+                        whileTap={{ scale: 0.96 }}
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => void handleMessage()}
+                        className="min-h-[64px] px-1 py-2 rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33] flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <MessageSquare className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                        <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                          Message
+                        </span>
+                      </motion.button>
+
+                      <motion.button
+                        whileTap={{ scale: 0.96 }}
+                        type="button"
+                        disabled={busyAction || !onStartDirectCall || !callCheck.allowed || isBlocked}
+                        title={
+                          isBlocked
+                            ? 'Unblock to place calls'
+                            : callCheck.allowed
+                            ? 'Voice Call'
+                            : callCheck.reason
+                        }
+                        onClick={() => void handleCall('voice')}
+                        className="min-h-[64px] px-1 py-2 rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33] flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                      >
+                        <Phone className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                        <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                          Audio
+                        </span>
+                      </motion.button>
+
+                      <motion.button
+                        whileTap={{ scale: 0.96 }}
+                        type="button"
+                        disabled={busyAction || !onStartDirectCall || !callCheck.allowed || isBlocked}
+                        title={
+                          isBlocked
+                            ? 'Unblock to place video calls'
+                            : callCheck.allowed
+                            ? 'Video Call'
+                            : callCheck.reason
+                        }
+                        onClick={() => void handleCall('video')}
+                        className="min-h-[64px] px-1 py-2 rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33] flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                      >
+                        <Video className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                        <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                          Video
+                        </span>
+                      </motion.button>
+
+                      <motion.button
+                        whileTap={{ scale: 0.96 }}
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => void handleToggleFollow()}
+                        className={`min-h-[64px] px-1 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                          isFollowing
+                            ? 'border-[#008069]/40 bg-[#008069]/10 dark:border-[#00A884]/40 dark:bg-[#00A884]/12'
+                            : 'border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33]'
+                        }`}
+                      >
+                        {isFollowing ? (
+                          <UserCheck className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                        ) : (
+                          <UserPlus className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                        )}
+                        <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                          {isFollowing ? 'Following' : 'Follow'}
+                        </span>
+                      </motion.button>
+                    </div>
+                  ) : (
+                    <div className="mt-5 w-full max-w-lg grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenEditOwnProfile();
+                        }}
+                        className="min-h-[60px] px-2 py-2 rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33] flex flex-col items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Edit3 className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                        <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                          Edit Profile
+                        </span>
+                      </button>
+
+                      {onOpenGlobalFeedComposer && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenGlobalFeedComposer();
+                          }}
+                          className="min-h-[60px] px-2 py-2 rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33] flex flex-col items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                          <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                            New Post
+                          </span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyProfileLink()}
+                        className="min-h-[60px] px-2 py-2 rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33] flex flex-col items-center justify-center gap-1 cursor-pointer"
+                      >
+                        {copiedLink ? (
+                          <Check className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                        ) : (
+                          <Share2 className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                        )}
+                        <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                          {copiedLink ? 'Copied' : 'Share Link'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {error && (
+                <div className="px-4 py-2.5 bg-rose-500/10 border-y border-rose-500/20 text-xs text-rose-600 dark:text-rose-400">
+                  {error}
+                </div>
+              )}
+
+              {/* Privacy Gate vs Full WhatsApp Sections */}
+              {!canViewFull ? (
+                <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35] p-6 text-center space-y-2">
+                  <Lock className="h-6 w-6 text-[#667781] mx-auto" />
+                  <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                    {effectiveVisibility === 'private'
+                      ? 'This profile is private'
+                      : 'Restricted profile view'}
+                  </p>
+                  <p className="text-xs text-[#667781] dark:text-[#8696A0] leading-relaxed max-w-sm mx-auto">
+                    {entry.displayName} limits wall cover, about details, follower counts, and stories to{' '}
+                    {effectiveVisibility === 'private'
+                      ? 'themselves only.'
+                      : 'selected trusted contacts.'}
+                  </p>
+                </section>
+              ) : (
+                <>
+                  {/* WhatsApp "About" Section */}
+                  <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35] divide-y divide-[#E9EDEF] dark:divide-[#222E35]">
+                    <div className="px-4 sm:px-5 py-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-[#667781] dark:text-[#8696A0]">
+                          About
+                        </span>
+                        {profileBio && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyAbout()}
+                            className="text-[11px] font-medium text-[#008069] dark:text-[#00A884] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            {copiedAbout ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                            <span>{copiedAbout ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {entry.statusMessage && (
+                        <p className="text-sm sm:text-base font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                          {entry.statusMessage}
+                        </p>
+                      )}
+
+                      {profileBio && (
+                        <div className="space-y-1">
+                          <p
+                            dir="auto"
+                            className={`text-sm text-[#3B4A54] dark:text-[#D1D7DB] leading-relaxed whitespace-pre-wrap break-words ${
+                              isLongBio && !bioExpanded ? 'line-clamp-4' : ''
+                            }`}
+                          >
+                            {renderLinkifiedText(profileBio)}
+                          </p>
+                          {isLongBio && (
+                            <button
+                              type="button"
+                              onClick={() => setBioExpanded((prev) => !prev)}
+                              className="text-xs font-semibold text-[#008069] dark:text-[#00A884] hover:underline cursor-pointer"
+                            >
+                              {bioExpanded
+                                ? 'Show less'
+                                : `Read more (${bioWordCount.toLocaleString()} words)`}
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      <p className="text-[11px] text-[#667781] dark:text-[#8696A0] pt-1 font-mono tabular-nums">
+                        Joined {profileCreatedFormatted} · @username changed {usernameChangeCount}x
+                      </p>
+                    </div>
+
+                    {/* Social Media & Messenger Links Rows */}
+                    {displayedSocialLinks.length > 0 && (
+                      <div className="px-4 sm:px-5 py-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium text-[#667781] dark:text-[#8696A0]">
+                            Links &amp; Messengers
+                          </span>
+                          <span className="text-[11px] font-mono text-[#667781] dark:text-[#8696A0]">
+                            {displayedSocialLinks.length}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {displayedSocialLinks.map((link) => {
+                            const meta = getSocialPlatformMeta(link.platform);
+                            const href = buildSocialHref(link.platform, link.value);
+                            if (href) {
+                              return (
+                                <a
+                                  key={link.id}
+                                  href={href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={`${meta.name}: ${link.value}`}
+                                  className="min-h-[34px] px-3 py-1 inline-flex items-center gap-1.5 rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] hover:border-[#008069]/50"
+                                >
+                                  <span
+                                    className={`h-4 px-1 rounded text-[9px] font-bold inline-flex items-center justify-center ${meta.badgeColor}`}
+                                  >
+                                    {meta.shortCode}
+                                  </span>
+                                  <span className="truncate max-w-[150px]">
+                                    {link.label || meta.name}
+                                  </span>
+                                  <ExternalLink className="h-3 w-3 text-[#667781] shrink-0" />
+                                </a>
+                              );
+                            }
+                            return (
+                              <button
+                                key={link.id}
+                                type="button"
+                                onClick={() => void handleCopySocialValue(link.id, link.value)}
+                                title={`Copy ${meta.name}: ${link.value}`}
+                                className="min-h-[34px] px-3 py-1 inline-flex items-center gap-1.5 rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] hover:border-[#008069]/50 cursor-pointer"
+                              >
+                                <span
+                                  className={`h-4 px-1 rounded text-[9px] font-bold inline-flex items-center justify-center ${meta.badgeColor}`}
+                                >
+                                  {meta.shortCode}
+                                </span>
+                                <span className="truncate max-w-[150px]">
+                                  {link.label || link.value}
+                                </span>
+                                {copiedSocialId === link.id ? (
+                                  <Check className="h-3 w-3 text-[#00A884] shrink-0" />
+                                ) : (
+                                  <Copy className="h-3 w-3 text-[#667781] shrink-0" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </section>
+
+                  {/* WhatsApp "Media, links, and docs" Strip */}
+                  {mediaGalleryImages.length > 0 && !isBlocked && (
+                    <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35] px-4 sm:px-5 py-3.5 space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('posts');
+                          setFeedFilter('photos');
+                        }}
+                        className="w-full flex items-center justify-between text-xs cursor-pointer"
+                      >
+                        <span className="font-medium text-[#667781] dark:text-[#8696A0]">
+                          Media, links, and posts
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-mono text-[#667781] dark:text-[#8696A0]">
+                          <span>{mediaGalleryImages.length}</span>
+                          <ChevronRight className="h-4 w-4" />
+                        </span>
+                      </button>
+                      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                        {mediaGalleryImages.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setLightboxImage(item.url)}
+                            className="h-16 w-16 rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0 border border-[#E9EDEF] dark:border-[#222E35] cursor-pointer hover:opacity-90"
+                          >
+                            <img
+                              src={item.url}
+                              alt="Shared media"
+                              className="h-full w-full object-cover"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* WhatsApp Feed / Stories / About Tabs */}
+                  {!isBlocked && (
+                    <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35]">
+                      <div className="flex items-center justify-between border-b border-[#E9EDEF] dark:border-[#222E35] px-2 sm:px-4">
+                        <div className="flex flex-1">
+                          {[
+                            { id: 'posts', label: `Feed (${totalUserPostsCount})` },
+                            { id: 'stories', label: `Stories (${userStatuses.length})` },
+                            { id: 'about', label: 'Details & Keys' },
+                          ].map((tab) => {
+                            const active = activeTab === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setActiveTab(tab.id as ProfileSectionTab)}
+                                className={`flex-1 min-h-[44px] px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                                  active
+                                    ? 'border-[#008069] dark:border-[#00A884] text-[#008069] dark:text-[#00A884]'
+                                    : 'border-transparent text-[#667781] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white'
+                                }`}
+                              >
+                                {tab.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="p-4 sm:p-5 space-y-4">
+                        {feedToast && (
+                          <div className="rounded-xl border border-[#00A884]/30 bg-[#00A884]/10 px-3.5 py-2 text-xs font-medium text-[#008069] dark:text-[#00A884]">
+                            {feedToast}
+                          </div>
+                        )}
+
+                        {activeTab === 'posts' && (
+                          <div className="space-y-3">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-1.5">
+                                {(
+                                  [
+                                    { id: 'all', label: 'All Posts' },
+                                    { id: 'photos', label: 'Photos' },
+                                    { id: 'pinned', label: 'Pinned' },
+                                  ] as { id: ProfileFeedFilter; label: string }[]
+                                ).map((f) => (
+                                  <button
+                                    key={f.id}
+                                    type="button"
+                                    onClick={() => setFeedFilter(f.id)}
+                                    className={`min-h-[32px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                                      feedFilter === f.id
+                                        ? 'bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21]'
+                                        : 'bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
+                                    }`}
+                                  >
+                                    {f.label}
+                                  </button>
+                                ))}
+                              </div>
+                              <span className="text-[11px] font-mono tabular-nums text-[#667781] dark:text-[#8696A0]">
+                                {userFeedPosts.length} post{userFeedPosts.length === 1 ? '' : 's'}
+                              </span>
+                            </div>
+
+                            {userFeedPosts.length === 0 ? (
+                              <div className="rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-8 text-center space-y-2.5">
+                                <Globe className="h-8 w-8 text-[#667781] mx-auto" />
+                                <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                                  {feedFilter !== 'all'
+                                    ? 'No posts match this filter'
+                                    : isOwnProfile
+                                    ? 'Share your first post'
+                                    : `No visible posts from ${entry.displayName} yet`}
+                                </p>
+                                {isOwnProfile && onOpenGlobalFeedComposer && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onClose();
+                                      onOpenGlobalFeedComposer();
+                                    }}
+                                    className="mt-1 min-h-[40px] px-4 rounded-full bg-[#008069] dark:bg-[#00A884] text-xs font-semibold text-white dark:text-[#111B21] inline-flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <Plus className="h-4 w-4" />
+                                    <span>Create First Post</span>
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="space-y-3.5">
+                                {userFeedPosts.map((post) => {
+                                  const canManage = isOwnProfile || isAdmin;
+                                  const commentsOpen = Boolean(expandedComments[post.id]);
+                                  const hasCoords =
+                                    typeof post.locationLat === 'number' &&
+                                    typeof post.locationLng === 'number';
+                                  const mapUrl = hasCoords
+                                    ? buildOsmMapUrl(post.locationLat as number, post.locationLng as number)
+                                    : null;
+                                  const tx = translatedPosts[post.id];
+                                  const showTx = Boolean(tx && !tx.showOriginal);
+                                  const reactionCount = Object.values(post.reactions || {}).reduce(
+                                    (sum, uids) => sum + (Array.isArray(uids) ? uids.length : 0),
+                                    0
+                                  );
+
+                                  return (
+                                    <article
+                                      key={post.id}
+                                      className={`rounded-2xl border p-4 space-y-3 ${
+                                        post.pinned
+                                          ? 'border-[#00A884]/40 bg-[#00A884]/[0.04]'
+                                          : 'border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229]'
+                                      }`}
+                                    >
+                                      <div className="flex items-start justify-between gap-2">
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                          <ProfileAvatar
+                                            avatarDataUrl={entry.avatarDataUrl}
+                                            photoURL={entry.photoURL}
+                                            displayName={entry.displayName}
+                                            className="h-9 w-9 rounded-full shrink-0"
+                                            textClassName="text-xs font-bold"
+                                            iconClassName="h-4 w-4"
+                                            emojiClassName="text-base leading-none"
+                                          />
+                                          <div className="min-w-0">
+                                            <p className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                                              {entry.displayName}
+                                            </p>
+                                            <p className="text-[11px] text-[#667781] dark:text-[#8696A0] flex flex-wrap items-center gap-x-1.5">
+                                              {post.pinned && (
+                                                <>
+                                                  <span className="inline-flex items-center gap-0.5 font-semibold text-amber-600 dark:text-amber-400">
+                                                    <Pin className="h-3 w-3" />
+                                                    Pinned
+                                                  </span>
+                                                  <span aria-hidden="true">·</span>
+                                                </>
+                                              )}
+                                              <span className="capitalize font-medium text-[#008069] dark:text-[#00A884]">
+                                                {post.audienceType.replace('_', ' ')}
+                                              </span>
+                                              {post.category && post.category !== 'General' && (
+                                                <>
+                                                  <span aria-hidden="true">·</span>
+                                                  <span className="text-sky-600 dark:text-sky-400">
+                                                    {post.category}
+                                                  </span>
+                                                </>
+                                              )}
+                                              {post.locationLabel && (
+                                                <>
+                                                  <span aria-hidden="true">·</span>
+                                                  <span className="inline-flex items-center gap-0.5">
+                                                    <MapPin className="h-3 w-3 text-[#00A884]" />
+                                                    <span>{post.locationLabel}</span>
+                                                  </span>
+                                                </>
+                                              )}
+                                              <span aria-hidden="true">·</span>
+                                              <span className="font-mono tabular-nums">
+                                                {formatFeedTime(post)}
+                                              </span>
+                                            </p>
+                                          </div>
+                                        </div>
+
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          {mapUrl && (
+                                            <a
+                                              href={mapUrl}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              title="View location on OpenStreetMap"
+                                              className="min-h-[32px] px-2.5 rounded-xl border border-[#E9EDEF] dark:border-[#222E35] text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1"
+                                            >
+                                              <ExternalLink className="h-3 w-3 text-[#00A884]" />
+                                              <span>Map</span>
+                                            </a>
+                                          )}
+                                          {canManage && (
+                                            <>
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  void updateGlobalFeedPost(post.id, {
+                                                    pinned: !post.pinned,
+                                                    recordEdit: false,
+                                                  })
+                                                }
+                                                title={post.pinned ? 'Unpin' : 'Pin'}
+                                                className={`min-h-[32px] min-w-[32px] rounded-xl border flex items-center justify-center cursor-pointer ${
+                                                  post.pinned
+                                                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-600'
+                                                    : 'border-[#E9EDEF] dark:border-[#222E35] text-[#667781]'
+                                                }`}
+                                              >
+                                                <Pin className="h-3.5 w-3.5" />
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => void deleteGlobalFeedPost(post.id)}
+                                                title="Delete post"
+                                                className="min-h-[32px] min-w-[32px] rounded-xl border border-[#E9EDEF] dark:border-[#222E35] text-[#667781] hover:text-rose-500 flex items-center justify-center cursor-pointer"
+                                              >
+                                                <Trash2 className="h-3.5 w-3.5" />
+                                              </button>
+                                            </>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      {post.text && (
+                                        <div className="space-y-1">
+                                          <p
+                                            dir="auto"
+                                            className="text-sm text-[#111B21] dark:text-[#E9EDEF] whitespace-pre-wrap break-words leading-relaxed"
+                                          >
+                                            {showTx ? tx!.text : post.text}
+                                          </p>
+                                          {tx && (
+                                            <p className="text-[11px] text-[#008069] dark:text-[#00A884] flex items-center gap-1.5">
+                                              <Languages className="h-3 w-3 shrink-0" />
+                                              <span>
+                                                {showTx
+                                                  ? `${t('translatedFrom')} ${tx.detectedLang}`
+                                                  : tx.detectedLang}
+                                              </span>
+                                              <button
+                                                type="button"
+                                                onClick={() => void handleTranslatePost(post)}
+                                                className="font-semibold underline cursor-pointer"
+                                              >
+                                                {showTx ? t('showOriginal') : t('translate')}
+                                              </button>
+                                            </p>
+                                          )}
+                                        </div>
+                                      )}
+
+                                      {post.imageDataUrl && (
+                                        <div
+                                          onDoubleClick={() => {
+                                            if (!post.allowReactions) return;
+                                            if (animatedReactionsEnabled) {
+                                              setDoubleTapPostId(post.id);
+                                              window.setTimeout(
+                                                () =>
+                                                  setDoubleTapPostId((curr) =>
+                                                    curr === post.id ? null : curr
+                                                  ),
+                                                720
+                                              );
+                                            }
+                                            void toggleGlobalFeedReaction(post.id, viewerProfile.uid, '❤️');
+                                          }}
+                                          className="relative w-full rounded-xl overflow-hidden bg-slate-900"
+                                        >
+                                          <DoubleTapHeartBurst visible={doubleTapPostId === post.id} />
+                                          <button
+                                            type="button"
+                                            onClick={() => setLightboxImage(post.imageDataUrl || null)}
+                                            className="block w-full cursor-pointer"
+                                          >
+                                            <img
+                                              src={post.imageDataUrl}
+                                              alt="Profile feed media"
+                                              className="w-full max-h-[340px] object-cover"
+                                            />
+                                          </button>
+                                        </div>
+                                      )}
+
+                                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                        {post.allowReactions ? (
+                                          <div className="flex flex-col gap-1.5">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                              <AnimatedEmojiReactionsBar
+                                                reactions={post.reactions}
+                                                currentUserId={viewerProfile.uid}
+                                                animationsEnabled={animatedReactionsEnabled}
+                                                onToggleReaction={(emoji) =>
+                                                  toggleGlobalFeedReaction(
+                                                    post.id,
+                                                    viewerProfile.uid,
+                                                    emoji
+                                                  )
+                                                }
+                                              />
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setReactionPickerPostId((curr) =>
+                                                    curr === post.id ? null : post.id
+                                                  )
+                                                }
+                                                className="min-h-[30px] px-2.5 rounded-full border border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#202C33] text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] inline-flex items-center gap-1 cursor-pointer"
+                                              >
+                                                <SmilePlus className="h-3.5 w-3.5 text-[#00A884]" />
+                                                <span>React</span>
+                                              </button>
+                                            </div>
+                                            <AnimatePresence>
+                                              {reactionPickerPostId === post.id && (
+                                                <AnimatedEmojiPickerTray
+                                                  reactions={post.reactions}
+                                                  currentUserId={viewerProfile.uid}
+                                                  animationsEnabled={animatedReactionsEnabled}
+                                                  onSelectEmoji={async (emoji) => {
+                                                    setReactionPickerPostId(null);
+                                                    await toggleGlobalFeedReaction(
+                                                      post.id,
+                                                      viewerProfile.uid,
+                                                      emoji
+                                                    );
+                                                  }}
+                                                />
+                                              )}
+                                            </AnimatePresence>
+                                          </div>
+                                        ) : (
+                                          <span className="text-[11px] text-[#667781]">Reactions off</span>
+                                        )}
+
+                                        <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                                          {reactionCount > 0 && (
+                                            <span className="text-[11px] font-mono tabular-nums text-[#667781] mr-1">
+                                              {reactionCount}
+                                            </span>
+                                          )}
+                                          {post.text && (
+                                            <button
+                                              type="button"
+                                              disabled={Boolean(translatingPostIds[post.id])}
+                                              onClick={() => void handleTranslatePost(post)}
+                                              className="min-h-[34px] px-2.5 rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#202C33] text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] inline-flex items-center gap-1 cursor-pointer"
+                                            >
+                                              <Languages className="h-3.5 w-3.5" />
+                                              <span className="hidden sm:inline">
+                                                {translatingPostIds[post.id]
+                                                  ? t('translating')
+                                                  : showTx
+                                                  ? t('showOriginal')
+                                                  : t('translate')}
+                                              </span>
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() => void handleShareFeedPost(post)}
+                                            className="min-h-[34px] px-2.5 rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#202C33] text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] inline-flex items-center gap-1 cursor-pointer"
+                                          >
+                                            <Share2 className="h-3.5 w-3.5" />
+                                          </button>
+                                          {onForwardToChat && (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                onClose();
+                                                onForwardToChat({
+                                                  senderName: post.authorName,
+                                                  kind: post.imageDataUrl ? 'image' : 'text',
+                                                  text: `[Profile Feed · ${post.category || 'General'}]\n${post.text}`,
+                                                  mediaDataUrl: post.imageDataUrl,
+                                                  mediaName: post.imageDataUrl
+                                                    ? `feed-${post.id.slice(0, 8)}.jpg`
+                                                    : undefined,
+                                                });
+                                              }}
+                                              className="min-h-[34px] px-2.5 rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#202C33] text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] inline-flex items-center gap-1 cursor-pointer"
+                                            >
+                                              <Forward className="h-3.5 w-3.5" />
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setExpandedComments((prev) => ({
+                                                ...prev,
+                                                [post.id]: !prev[post.id],
+                                              }))
+                                            }
+                                            className="min-h-[34px] px-2.5 rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#202C33] text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] inline-flex items-center gap-1 cursor-pointer"
+                                          >
+                                            <MessageCircle className="h-3.5 w-3.5" />
+                                            <span>{commentsOpen ? 'Hide' : 'Reply'}</span>
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      {commentsOpen && (
+                                        <FeedPostCommentsDrawer
+                                          post={post}
+                                          profile={viewerProfile}
+                                          isAdmin={isAdmin}
+                                          locale={locale}
+                                          peerDirectories={peerDirectories}
+                                          blockedUidSet={blockedUidSet}
+                                          onOpenProfile={(uid) => onOpenProfileViewer?.(uid)}
+                                        />
+                                      )}
+                                    </article>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {activeTab === 'stories' && (
+                          <div className="space-y-3">
+                            {userStatuses.length === 0 ? (
+                              <div className="rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-8 text-center space-y-2">
+                                <Eye className="h-8 w-8 text-[#667781] mx-auto" />
+                                <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                                  No active stories right now
+                                </p>
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                                {userStatuses.map((post) => (
+                                  <button
+                                    key={post.id}
+                                    type="button"
+                                    onClick={() => {
+                                      onClose();
+                                      onOpenStatusViewer(entry.uid);
+                                    }}
+                                    className="relative h-36 rounded-2xl overflow-hidden bg-slate-900 text-left p-3 flex items-end cursor-pointer hover:ring-2 hover:ring-[#00A884]"
+                                  >
+                                    {post.kind === 'image' && post.imageDataUrl && (
+                                      <img
+                                        src={post.imageDataUrl}
+                                        alt="Status thumbnail"
+                                        referrerPolicy="no-referrer"
+                                        className="absolute inset-0 h-full w-full object-cover"
+                                      />
+                                    )}
+                                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
+                                    <div className="relative z-10 space-y-1">
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase text-[#25D366]">
+                                        {post.kind === 'video' ? (
+                                          <Video className="h-3 w-3" />
+                                        ) : post.kind === 'image' ? (
+                                          <ImageIcon className="h-3 w-3" />
+                                        ) : (
+                                          <MessageSquare className="h-3 w-3" />
+                                        )}
+                                        <span>{post.kind}</span>
+                                      </span>
+                                      <p className="text-xs font-medium text-white line-clamp-2">
+                                        {post.text ||
+                                          (post.kind === 'video' ? 'Video status' : 'Photo status')}
+                                      </p>
+                                    </div>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {activeTab === 'about' && (
+                          <div className="space-y-4 text-xs">
+                            <div className="rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-3.5 space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="font-semibold text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1.5">
+                                  <FileText className="h-4 w-4 text-[#00A884]" />
+                                  Full About ({bioWordCount.toLocaleString()} / {MAX_PROFILE_BIO_WORDS.toLocaleString()} words)
+                                </span>
+                                {profileBio && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopyAbout()}
+                                    className="font-semibold text-[#008069] dark:text-[#00A884] hover:underline cursor-pointer"
+                                  >
+                                    {copiedAbout ? 'Copied' : 'Copy'}
+                                  </button>
+                                )}
+                              </div>
+                              <p
+                                dir="auto"
+                                className="text-sm text-[#3B4A54] dark:text-[#D1D7DB] whitespace-pre-wrap break-words leading-relaxed"
+                              >
+                                {profileBio ? renderLinkifiedText(profileBio) : 'No detailed bio added.'}
+                              </p>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div className="rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-3">
+                                <p className="text-[11px] text-[#667781] flex items-center gap-1">
+                                  <Calendar className="h-3.5 w-3.5 text-[#00A884]" />
+                                  Profile Created
+                                </p>
+                                <p className="font-semibold text-[#111B21] dark:text-[#E9EDEF] mt-1">
+                                  {profileCreatedFormatted}
+                                </p>
+                              </div>
+                              <div className="rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-3">
+                                <p className="text-[11px] text-[#667781] flex items-center gap-1">
+                                  <AtSign className="h-3.5 w-3.5 text-[#00A884]" />
+                                  Username Activity
+                                </p>
+                                <p className="font-semibold text-[#111B21] dark:text-[#E9EDEF] mt-1">
+                                  Changed {usernameChangeCount} {usernameChangeCount === 1 ? 'time' : 'times'}
+                                </p>
+                              </div>
+                              <div className="rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-3">
+                                <p className="text-[11px] text-[#667781] flex items-center gap-1">
+                                  <Users className="h-3.5 w-3.5 text-[#00A884]" />
+                                  Visibility &amp; Calls
+                                </p>
+                                <p className="font-semibold text-[#111B21] dark:text-[#E9EDEF] mt-1">
+                                  {callCheck.allowed ? 'Available for Voice & Video' : callCheck.reason}
+                                </p>
+                              </div>
+                              <div className="rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-3">
+                                <p className="text-[11px] text-[#667781] flex items-center gap-1">
+                                  <Link2 className="h-3.5 w-3.5 text-[#00A884]" />
+                                  Online Status
+                                </p>
+                                <p className="font-semibold capitalize text-[#111B21] dark:text-[#E9EDEF] mt-1">
+                                  {showPresence ? entry.presence || 'Visible' : 'Hidden by privacy'}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                  )}
+                </>
+              )}
+
+              {/* WhatsApp Bottom Settings & Safety Rows */}
+              <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35] divide-y divide-[#E9EDEF] dark:divide-[#222E35]">
+                {/* Encryption Safety Row */}
+                <div className="px-4 sm:px-5 py-3.5 flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <Lock className="h-5 w-5 text-[#667781] dark:text-[#8696A0] mt-0.5 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                        Encryption
+                      </p>
+                      <p className="text-xs text-[#667781] dark:text-[#8696A0] leading-relaxed">
+                        Messages and calls are end-to-end encrypted.
+                        {(isOwnProfile || entry.showSafetyNumberPublicly !== false) && entry.safetyFingerprint
+                          ? ` Key: ${entry.safetyFingerprint.slice(0, 22)}...`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+                  {(isOwnProfile || entry.showSafetyNumberPublicly !== false) && entry.safetyFingerprint && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopySafetyNumber()}
+                      className="min-h-[34px] px-3 rounded-full text-xs font-semibold text-[#008069] dark:text-[#00A884] hover:bg-[#00A884]/10 inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      {copiedSafety ? <Check className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+                      <span>{copiedSafety ? 'Copied' : 'Verify'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {!isOwnProfile && (
+                  <>
+                    {/* Notifications / Subscribe Row */}
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={() => void handleToggleSubscribe()}
+                      className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F5F6F6] dark:hover:bg-[#182229] cursor-pointer disabled:opacity-50"
+                    >
+                      <div className="flex items-center gap-3.5">
+                        {isSubscribed ? (
+                          <Bell className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                        ) : (
+                          <BellOff className="h-5 w-5 text-[#667781] dark:text-[#8696A0]" />
+                        )}
+                        <div>
+                          <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                            Notifications &amp; Story Alerts
+                          </p>
+                          <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                            {isSubscribed ? 'Subscribed to updates' : 'Tap to subscribe'}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+                        {isSubscribed ? 'On' : 'Off'}
+                      </span>
+                    </button>
+
+                    {/* Save to Contacts Row */}
                     <button
                       type="button"
                       disabled={busyAction || savedToContacts}
@@ -749,1132 +1729,66 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                           setBusyAction(false);
                         }
                       }}
-                      title={savedToContacts ? 'Saved in Contacts' : 'Save to Contacts'}
-                      className={`min-h-[42px] px-3 inline-flex items-center gap-1.5 rounded-xl border text-xs font-semibold cursor-pointer disabled:cursor-default ${
-                        savedToContacts
-                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#171F2B] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
+                      className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F5F6F6] dark:hover:bg-[#182229] cursor-pointer disabled:cursor-default"
                     >
-                      {savedToContacts ? (
-                        <BookmarkCheck className="h-3.5 w-3.5" />
-                      ) : (
-                        <BookmarkPlus className="h-3.5 w-3.5" />
-                      )}
-                      <span>{savedToContacts ? 'Saved' : 'Save'}</span>
+                      <div className="flex items-center gap-3.5">
+                        {savedToContacts ? (
+                          <BookmarkCheck className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                        ) : (
+                          <BookmarkPlus className="h-5 w-5 text-[#667781] dark:text-[#8696A0]" />
+                        )}
+                        <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                          {savedToContacts ? 'Saved to ClearLine Contacts' : 'Save to Contacts'}
+                        </span>
+                      </div>
                     </button>
-                  )}
 
-                  {isOwnProfile && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenEditOwnProfile();
-                      }}
-                      className="min-h-[42px] px-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-500 cursor-pointer"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      <span>
-                        {!entry.coverDataUrl && !entry.avatarDataUrl
-                          ? 'Add Photo & Cover'
-                          : 'Edit Profile'}
-                      </span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Name & @username */}
-              <div className="mt-3">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                    {entry.displayName}
-                  </h2>
-                  {effectiveVisibility !== 'public' && (
-                    <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400">
-                      <Lock className="h-3.5 w-3.5" />
-                      {effectiveVisibility === 'private' ? 'Private' : 'Specific Viewers'}
-                    </span>
-                  )}
-                </div>
-
-                <p className="mt-0.5 text-xs font-mono text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
-                  {entry.username ? (
-                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                      @{entry.username}
-                    </span>
-                  ) : (
-                    <span>No username set</span>
-                  )}
-                  {showPresence && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="capitalize text-slate-700 dark:text-slate-300">
-                        {entry.presence}
-                      </span>
-                    </>
-                  )}
-                </p>
-              </div>
-
-              {/* Privacy Gate vs Full Profile Content */}
-              {!canViewFull ? (
-                <div className="mt-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F14] p-5 text-center space-y-2">
-                  <Lock className="h-6 w-6 text-slate-400 mx-auto" />
-                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                    {effectiveVisibility === 'private'
-                      ? 'This profile is private'
-                      : 'Restricted profile view'}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-sm mx-auto">
-                    {entry.displayName} limits wall cover, bio, follower stats, and status updates
-                    to{' '}
-                    {effectiveVisibility === 'private'
-                      ? 'themselves only.'
-                      : 'selected trusted contacts.'}
-                  </p>
-                </div>
-              ) : (
-                <>
-                  {/* Bio, Quick Social Links & Status */}
-                  {(profileBio || entry.statusMessage || displayedSocialLinks.length > 0) && (
-                    <div className="mt-3 space-y-2.5">
-                      {profileBio && (
-                        <div className="space-y-1">
-                          <p
-                            dir="auto"
-                            className={`text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap break-words ${
-                              isLongBio && !bioExpanded ? 'line-clamp-4' : ''
-                            }`}
-                          >
-                            {renderLinkifiedText(profileBio)}
-                          </p>
-                          {isLongBio && (
-                            <div className="flex flex-wrap items-center gap-3 pt-0.5">
-                              <button
-                                type="button"
-                                onClick={() => setBioExpanded((prev) => !prev)}
-                                className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
-                              >
-                                {bioExpanded
-                                  ? 'Show less'
-                                  : `Read full About (${bioWordCount.toLocaleString()} words)`}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setActiveTab('about')}
-                                className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
-                              >
-                                Open About &amp; Links tab
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {entry.statusMessage && (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          Status: {entry.statusMessage}
-                        </p>
-                      )}
-
-                      {displayedSocialLinks.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          {displayedSocialLinks.slice(0, 5).map((link) => {
-                            const meta = getSocialPlatformMeta(link.platform);
-                            const href = buildSocialHref(link.platform, link.value);
-                            if (href) {
-                              return (
-                                <a
-                                  key={link.id}
-                                  href={href}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title={`${meta.name}: ${link.value}`}
-                                  className="min-h-[32px] px-2.5 py-1 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-[#171F2B] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-emerald-500/50"
-                                >
-                                  <span
-                                    className={`h-4 px-1 rounded text-[9px] font-bold inline-flex items-center justify-center ${meta.badgeColor}`}
-                                  >
-                                    {meta.shortCode}
-                                  </span>
-                                  <span className="truncate max-w-[140px]">
-                                    {link.label || meta.name}
-                                  </span>
-                                  <ExternalLink className="h-3 w-3 text-slate-400 shrink-0" />
-                                </a>
-                              );
-                            }
-                            return (
-                              <button
-                                key={link.id}
-                                type="button"
-                                onClick={() => void handleCopySocialValue(link.id, link.value)}
-                                title={`Copy ${meta.name}: ${link.value}`}
-                                className="min-h-[32px] px-2.5 py-1 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-[#171F2B] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-emerald-500/50 cursor-pointer"
-                              >
-                                <span
-                                  className={`h-4 px-1 rounded text-[9px] font-bold inline-flex items-center justify-center ${meta.badgeColor}`}
-                                >
-                                  {meta.shortCode}
-                                </span>
-                                <span className="truncate max-w-[140px]">
-                                  {link.label || link.value}
-                                </span>
-                                {copiedSocialId === link.id ? (
-                                  <Check className="h-3 w-3 text-emerald-500 shrink-0" />
-                                ) : (
-                                  <Copy className="h-3 w-3 text-slate-400 shrink-0" />
-                                )}
-                              </button>
-                            );
-                          })}
-                          {displayedSocialLinks.length > 5 && (
-                            <button
-                              type="button"
-                              onClick={() => setActiveTab('about')}
-                              className="min-h-[32px] px-2.5 rounded-xl text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
-                            >
-                              +{displayedSocialLinks.length - 5} more
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Stats Row (Zero-pill clean metrics) */}
-                  <div className="mt-4 pt-3.5 border-t border-slate-200 dark:border-slate-800 grid grid-cols-3 gap-3 text-center">
-                    <div>
-                      <p className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                        {metrics.followersCount}
-                      </p>
-                      <p className="text-xs text-slate-600 dark:text-slate-300">Followers</p>
-                    </div>
-                    <div>
-                      <p className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                        {metrics.subscribersCount}
-                      </p>
-                      <p className="text-xs text-slate-600 dark:text-slate-300">Subscribers</p>
-                    </div>
-                    <div>
-                      <p className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                        {metrics.followingCount}
-                      </p>
-                      <p className="text-xs text-slate-600 dark:text-slate-300">Following</p>
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {/* Follow, Subscribe & Message Action Bar */}
-              {!isOwnProfile && (
-                <div className="mt-5 grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  <motion.button
-                    whileTap={{ scale: 0.96 }}
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => void handleToggleFollow()}
-                    className={`min-h-[44px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                      isFollowing
-                        ? 'border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-[#171F2B] text-slate-900 dark:text-white hover:bg-slate-200 dark:hover:bg-slate-800'
-                        : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90'
-                    }`}
-                  >
-                    {isFollowing ? (
-                      <UserCheck className="h-4 w-4 text-emerald-500" />
-                    ) : (
-                      <UserPlus className="h-4 w-4" />
-                    )}
-                    <span>{isFollowing ? 'Following' : 'Follow'}</span>
-                  </motion.button>
-
-                  <motion.button
-                    whileTap={{ scale: 0.96 }}
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => void handleToggleSubscribe()}
-                    className={`min-h-[44px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
-                      isSubscribed
-                        ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                        : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#171F2B] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    {isSubscribed ? (
-                      <Bell className="h-4 w-4 text-emerald-500" />
-                    ) : (
-                      <BellOff className="h-4 w-4" />
-                    )}
-                    <span>{isSubscribed ? 'Subscribed' : 'Subscribe'}</span>
-                  </motion.button>
-
-                  <motion.button
-                    whileTap={{ scale: 0.96 }}
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => void handleMessage()}
-                    className="col-span-2 sm:col-span-1 min-h-[44px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs sm:text-sm font-semibold text-white hover:bg-emerald-500 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <MessageSquare className="h-4 w-4" />
-                    <span>Message</span>
-                  </motion.button>
-                </div>
-              )}
-
-              {/* Voice / Video Call & Privacy Status Row */}
-              {!isOwnProfile && onStartDirectCall && (
-                <div className="mt-2.5 grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={busyAction || !callCheck.allowed || isBlocked}
-                    title={
-                      isBlocked
-                        ? 'Unblock this user to place calls'
-                        : callCheck.allowed
-                        ? 'Voice Call'
-                        : callCheck.reason
-                    }
-                    onClick={() => void handleCall('voice')}
-                    className="min-h-[40px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#171F2B] text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <Phone className="h-3.5 w-3.5 text-emerald-500" />
-                    <span>Voice Call</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyAction || !callCheck.allowed || isBlocked}
-                    title={
-                      isBlocked
-                        ? 'Unblock this user to place video calls'
-                        : callCheck.allowed
-                        ? 'Video Call'
-                        : callCheck.reason
-                    }
-                    onClick={() => void handleCall('video')}
-                    className="min-h-[40px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#171F2B] text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <Video className="h-3.5 w-3.5 text-sky-500" />
-                    <span>Video Call</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Safety Controls: Block / Unblock + Report Profile */}
-              {!isOwnProfile && (onBlockUser || onUnblockUser || onReportUser) && (
-                <div className="mt-2.5 grid grid-cols-2 gap-2">
-                  {(onBlockUser || onUnblockUser) && (
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() => {
-                        setBusyAction(true);
-                        const fn = isBlocked
-                          ? onUnblockUser?.(entry.uid, entry.displayName)
-                          : onBlockUser?.(entry);
-                        void Promise.resolve(fn).finally(() => setBusyAction(false));
-                      }}
-                      className={`min-h-[40px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                        isBlocked
-                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
-                          : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20'
-                      }`}
-                    >
-                      <Ban className="h-3.5 w-3.5" />
-                      <span>{isBlocked ? 'Unblock User' : 'Block User'}</span>
-                    </button>
-                  )}
-                  {onReportUser && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onReportUser({
-                          targetType: 'user',
-                          targetId: entry.uid,
-                          targetTitle: entry.username
-                            ? `${entry.displayName} (@${entry.username})`
-                            : entry.displayName,
-                          targetOwnerId: entry.uid,
-                          targetOwnerName: entry.displayName,
-                        })
-                      }
-                      className="min-h-[40px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#171F2B] text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
-                    >
-                      <Flag className="h-3.5 w-3.5" />
-                      <span>Report Profile</span>
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {/* Profile Feed & Section Tabs */}
-              {canViewFull && !isBlocked && (
-                <div className="mt-6 border-t border-slate-200 dark:border-slate-800 pt-4 space-y-4">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#151D28] flex-1 sm:flex-none sm:min-w-[320px]">
+                    {/* Block & Report Rows */}
+                    {(onBlockUser || onUnblockUser) && (
                       <button
                         type="button"
-                        onClick={() => setActiveTab('posts')}
-                        className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                          activeTab === 'posts'
-                            ? 'bg-white dark:bg-[#202B3A] text-slate-900 dark:text-white shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Feed ({totalUserPostsCount})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('stories')}
-                        className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                          activeTab === 'stories'
-                            ? 'bg-white dark:bg-[#202B3A] text-slate-900 dark:text-white shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Stories ({userStatuses.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('about')}
-                        className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                          activeTab === 'about'
-                            ? 'bg-white dark:bg-[#202B3A] text-slate-900 dark:text-white shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        About &amp; Keys
-                      </button>
-                    </div>
-
-                    {isOwnProfile && onOpenGlobalFeedComposer && activeTab === 'posts' && (
-                      <button
-                        type="button"
+                        disabled={busyAction}
                         onClick={() => {
-                          onClose();
-                          onOpenGlobalFeedComposer();
+                          setBusyAction(true);
+                          const fn = isBlocked
+                            ? onUnblockUser?.(entry.uid, entry.displayName)
+                            : onBlockUser?.(entry);
+                          void Promise.resolve(fn).finally(() => setBusyAction(false));
                         }}
-                        className="min-h-[38px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                        className="w-full px-4 sm:px-5 py-3.5 flex items-center gap-3.5 text-left hover:bg-rose-500/5 cursor-pointer disabled:opacity-50"
                       >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>New Post</span>
+                        <Ban className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0" />
+                        <span className="text-sm font-medium text-rose-600 dark:text-rose-400">
+                          {isBlocked ? `Unblock ${entry.displayName}` : `Block ${entry.displayName}`}
+                        </span>
                       </button>
                     )}
-                  </div>
 
-                  {feedToast && (
-                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                      {feedToast}
-                    </div>
-                  )}
-
-                  {/* TAB 1: User Profile Feed */}
-                  {activeTab === 'posts' && (
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-1.5">
-                          {(
-                            [
-                              { id: 'all', label: 'All Posts' },
-                              { id: 'photos', label: 'Photos' },
-                              { id: 'pinned', label: 'Pinned' },
-                            ] as { id: ProfileFeedFilter; label: string }[]
-                          ).map((f) => (
-                            <button
-                              key={f.id}
-                              type="button"
-                              onClick={() => setFeedFilter(f.id)}
-                              className={`min-h-[32px] px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                                feedFilter === f.id
-                                  ? 'bg-emerald-600 text-white'
-                                  : 'bg-slate-100 dark:bg-[#151D28] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                              }`}
-                            >
-                              {f.label}
-                            </button>
-                          ))}
-                        </div>
-                        <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                          {userFeedPosts.length} post{userFeedPosts.length === 1 ? '' : 's'}
+                    {onReportUser && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onReportUser({
+                            targetType: 'user',
+                            targetId: entry.uid,
+                            targetTitle: entry.username
+                              ? `${entry.displayName} (@${entry.username})`
+                              : entry.displayName,
+                            targetOwnerId: entry.uid,
+                            targetOwnerName: entry.displayName,
+                          })
+                        }
+                        className="w-full px-4 sm:px-5 py-3.5 flex items-center gap-3.5 text-left hover:bg-rose-500/5 cursor-pointer"
+                      >
+                        <Flag className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0" />
+                        <span className="text-sm font-medium text-rose-600 dark:text-rose-400">
+                          Report {entry.displayName}
                         </span>
-                      </div>
-
-                      {userFeedPosts.length === 0 ? (
-                        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0E131B] p-8 text-center space-y-2.5">
-                          <Globe className="h-8 w-8 text-slate-400 mx-auto" />
-                          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                            {feedFilter !== 'all'
-                              ? 'No posts match this filter'
-                              : isOwnProfile
-                              ? 'Share your first post to your profile feed'
-                              : `No visible posts from ${entry.displayName} yet`}
-                          </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                            {isOwnProfile
-                              ? 'Posts you publish to Global Feed appear right here for your followers, friends, or everyone.'
-                              : 'Only public posts and posts shared with your audience list appear here.'}
-                          </p>
-                          {isOwnProfile && onOpenGlobalFeedComposer && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onClose();
-                                onOpenGlobalFeedComposer();
-                              }}
-                              className="mt-1 min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <Plus className="h-4 w-4" />
-                              <span>Create First Post</span>
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="space-y-3.5">
-                          {userFeedPosts.map((post) => {
-                            const canManage = isOwnProfile || isAdmin;
-                            const commentsOpen = Boolean(expandedComments[post.id]);
-                            const hasCoords =
-                              typeof post.locationLat === 'number' &&
-                              typeof post.locationLng === 'number';
-                            const mapUrl = hasCoords
-                              ? buildOsmMapUrl(post.locationLat as number, post.locationLng as number)
-                              : null;
-                            const tx = translatedPosts[post.id];
-                            const showTx = Boolean(tx && !tx.showOriginal);
-                            const reactionCount = Object.values(post.reactions || {}).reduce(
-                              (sum, uids) => sum + (Array.isArray(uids) ? uids.length : 0),
-                              0
-                            );
-
-                            return (
-                              <article
-                                key={post.id}
-                                className={`rounded-2xl border p-4 space-y-3 ${
-                                  post.pinned
-                                    ? 'border-emerald-500/40 bg-emerald-500/[0.03] dark:bg-emerald-500/[0.04]'
-                                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0E131B]'
-                                }`}
-                              >
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    <ProfileAvatar
-                                      avatarDataUrl={entry.avatarDataUrl}
-                                      photoURL={entry.photoURL}
-                                      displayName={entry.displayName}
-                                      className="h-9 w-9 rounded-full border border-slate-200 dark:border-slate-700 shrink-0"
-                                      textClassName="text-xs font-bold"
-                                      iconClassName="h-4 w-4"
-                                      emojiClassName="text-base leading-none"
-                                    />
-                                    <div className="min-w-0">
-                                      <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                                        {entry.displayName}
-                                      </p>
-                                      <p className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5">
-                                        {post.pinned && (
-                                          <>
-                                            <span className="inline-flex items-center gap-0.5 font-semibold text-amber-600 dark:text-amber-400">
-                                              <Pin className="h-3 w-3" />
-                                              Pinned
-                                            </span>
-                                            <span aria-hidden="true">·</span>
-                                          </>
-                                        )}
-                                        <span className="capitalize font-medium text-emerald-600 dark:text-emerald-400">
-                                          {post.audienceType.replace('_', ' ')}
-                                        </span>
-                                        {post.category && post.category !== 'General' && (
-                                          <>
-                                            <span aria-hidden="true">·</span>
-                                            <span className="text-sky-600 dark:text-sky-400">
-                                              {post.category}
-                                            </span>
-                                          </>
-                                        )}
-                                        {post.locationLabel && (
-                                          <>
-                                            <span aria-hidden="true">·</span>
-                                            <span className="inline-flex items-center gap-0.5">
-                                              <MapPin className="h-3 w-3 text-emerald-500" />
-                                              <span>{post.locationLabel}</span>
-                                            </span>
-                                          </>
-                                        )}
-                                        <span aria-hidden="true">·</span>
-                                        <span className="font-mono tabular-nums">
-                                          {formatFeedTime(post)}
-                                        </span>
-                                      </p>
-                                    </div>
-                                  </div>
-
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    {mapUrl && (
-                                      <a
-                                        href={mapUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        title="View location on OpenStreetMap"
-                                        className="min-h-[32px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500/50 inline-flex items-center gap-1"
-                                      >
-                                        <ExternalLink className="h-3 w-3 text-emerald-500" />
-                                        <span>Map</span>
-                                      </a>
-                                    )}
-                                    {canManage && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            void updateGlobalFeedPost(post.id, {
-                                              pinned: !post.pinned,
-                                              recordEdit: false,
-                                            })
-                                          }
-                                          title={post.pinned ? 'Unpin from top' : 'Pin to top'}
-                                          aria-label={post.pinned ? 'Unpin post' : 'Pin post'}
-                                          className={`min-h-[32px] min-w-[32px] rounded-xl border flex items-center justify-center cursor-pointer ${
-                                            post.pinned
-                                              ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                                              : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:text-amber-500'
-                                          }`}
-                                        >
-                                          <Pin className="h-3.5 w-3.5" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => void deleteGlobalFeedPost(post.id)}
-                                          title="Delete post"
-                                          aria-label="Delete post"
-                                          className="min-h-[32px] min-w-[32px] rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-500 flex items-center justify-center cursor-pointer"
-                                        >
-                                          <Trash2 className="h-3.5 w-3.5" />
-                                        </button>
-                                      </>
-                                    )}
-                                  </div>
-                                </div>
-
-                                {post.text && (
-                                  <div className="space-y-1">
-                                    <p
-                                      dir="auto"
-                                      className="text-sm text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words leading-relaxed"
-                                    >
-                                      {showTx ? tx!.text : post.text}
-                                    </p>
-                                    {tx && (
-                                      <p className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-                                        <Languages className="h-3 w-3 shrink-0" />
-                                        <span>
-                                          {showTx
-                                            ? `${t('translatedFrom')} ${tx.detectedLang}`
-                                            : tx.detectedLang}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={() => void handleTranslatePost(post)}
-                                          className="font-semibold underline cursor-pointer"
-                                        >
-                                          {showTx ? t('showOriginal') : t('translate')}
-                                        </button>
-                                      </p>
-                                    )}
-                                  </div>
-                                )}
-
-                                {post.imageDataUrl && (
-                                  <div
-                                    onDoubleClick={() => {
-                                      if (!post.allowReactions) return;
-                                      if (animatedReactionsEnabled) {
-                                        setDoubleTapPostId(post.id);
-                                        window.setTimeout(
-                                          () =>
-                                            setDoubleTapPostId((curr) =>
-                                              curr === post.id ? null : curr
-                                            ),
-                                          720
-                                        );
-                                      }
-                                      void toggleGlobalFeedReaction(post.id, viewerProfile.uid, '❤️');
-                                    }}
-                                    className="relative w-full rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900"
-                                  >
-                                    <DoubleTapHeartBurst visible={doubleTapPostId === post.id} />
-                                    <button
-                                      type="button"
-                                      onClick={() => setLightboxImage(post.imageDataUrl || null)}
-                                      className="block w-full cursor-pointer"
-                                    >
-                                      <img
-                                        src={post.imageDataUrl}
-                                        alt="Profile feed media"
-                                        className="w-full max-h-[340px] object-cover"
-                                      />
-                                    </button>
-                                  </div>
-                                )}
-
-                                {/* Reactions & Actions */}
-                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                                  {post.allowReactions ? (
-                                    <div className="flex flex-col gap-1.5">
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        <AnimatedEmojiReactionsBar
-                                          reactions={post.reactions}
-                                          currentUserId={viewerProfile.uid}
-                                          animationsEnabled={animatedReactionsEnabled}
-                                          onToggleReaction={(emoji) =>
-                                            toggleGlobalFeedReaction(
-                                              post.id,
-                                              viewerProfile.uid,
-                                              emoji
-                                            )
-                                          }
-                                        />
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setReactionPickerPostId((curr) =>
-                                              curr === post.id ? null : post.id
-                                            )
-                                          }
-                                          aria-label="React to post"
-                                          className={`min-h-[30px] px-2.5 rounded-full border text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
-                                            reactionPickerPostId === post.id
-                                              ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131922] text-slate-600 dark:text-slate-300'
-                                          }`}
-                                        >
-                                          <SmilePlus className="h-3.5 w-3.5 text-emerald-500" />
-                                          <span>React</span>
-                                        </button>
-                                      </div>
-                                      <AnimatePresence>
-                                        {reactionPickerPostId === post.id && (
-                                          <AnimatedEmojiPickerTray
-                                            reactions={post.reactions}
-                                            currentUserId={viewerProfile.uid}
-                                            animationsEnabled={animatedReactionsEnabled}
-                                            onSelectEmoji={async (emoji) => {
-                                              setReactionPickerPostId(null);
-                                              await toggleGlobalFeedReaction(
-                                                post.id,
-                                                viewerProfile.uid,
-                                                emoji
-                                              );
-                                            }}
-                                          />
-                                        )}
-                                      </AnimatePresence>
-                                    </div>
-                                  ) : (
-                                    <span className="text-[11px] text-slate-400">Reactions off</span>
-                                  )}
-
-                                  <div className="flex flex-wrap items-center gap-1.5 ml-auto">
-                                    {reactionCount > 0 && (
-                                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mr-1">
-                                        {reactionCount}
-                                      </span>
-                                    )}
-                                    {post.text && (
-                                      <button
-                                        type="button"
-                                        disabled={Boolean(translatingPostIds[post.id])}
-                                        onClick={() => void handleTranslatePost(post)}
-                                        className="min-h-[34px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131922] text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-emerald-500/40 inline-flex items-center gap-1 cursor-pointer"
-                                      >
-                                        <Languages className="h-3.5 w-3.5" />
-                                        <span className="hidden sm:inline">
-                                          {translatingPostIds[post.id]
-                                            ? t('translating')
-                                            : showTx
-                                            ? t('showOriginal')
-                                            : t('translate')}
-                                        </span>
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleShareFeedPost(post)}
-                                      className="min-h-[34px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131922] text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-sky-500/40 inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <Share2 className="h-3.5 w-3.5" />
-                                      <span className="hidden sm:inline">Share</span>
-                                    </button>
-                                    {onForwardToChat && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          onClose();
-                                          onForwardToChat({
-                                            senderName: post.authorName,
-                                            kind: post.imageDataUrl ? 'image' : 'text',
-                                            text: `[Profile Feed · ${post.category || 'General'}]\n${post.text}`,
-                                            mediaDataUrl: post.imageDataUrl,
-                                            mediaName: post.imageDataUrl
-                                              ? `feed-${post.id.slice(0, 8)}.jpg`
-                                              : undefined,
-                                          });
-                                        }}
-                                        className="min-h-[34px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131922] text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-emerald-500/40 inline-flex items-center gap-1 cursor-pointer"
-                                      >
-                                        <Forward className="h-3.5 w-3.5" />
-                                        <span className="hidden sm:inline">Forward</span>
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setExpandedComments((prev) => ({
-                                          ...prev,
-                                          [post.id]: !prev[post.id],
-                                        }))
-                                      }
-                                      className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
-                                        commentsOpen
-                                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131922] text-slate-600 dark:text-slate-300 hover:border-emerald-500/40'
-                                      }`}
-                                    >
-                                      <MessageCircle className="h-3.5 w-3.5" />
-                                      <span>{commentsOpen ? 'Hide' : 'Reply'}</span>
-                                    </button>
-                                  </div>
-                                </div>
-
-                                {commentsOpen && (
-                                  <FeedPostCommentsDrawer
-                                    post={post}
-                                    profile={viewerProfile}
-                                    isAdmin={isAdmin}
-                                    locale={locale}
-                                    peerDirectories={peerDirectories}
-                                    blockedUidSet={blockedUidSet}
-                                    onOpenProfile={(uid) => {
-                                      if (onOpenProfileViewer) {
-                                        onOpenProfileViewer(uid);
-                                      }
-                                    }}
-                                  />
-                                )}
-                              </article>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* TAB 2: Active Status Stories */}
-                  {activeTab === 'stories' && (
-                    <div className="space-y-3">
-                      {userStatuses.length === 0 ? (
-                        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0E131B] p-8 text-center space-y-2">
-                          <Eye className="h-8 w-8 text-slate-400 mx-auto" />
-                          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                            No active stories right now
-                          </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            Temporary text, photo, and video stories appear here while active.
-                          </p>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                              <Eye className="h-4 w-4 text-emerald-500" />
-                              Active Status Updates
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onClose();
-                                onOpenStatusViewer(entry.uid);
-                              }}
-                              className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
-                            >
-                              Watch Full Screen ({userStatuses.length})
-                            </button>
-                          </div>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                            {userStatuses.map((post) => (
-                              <button
-                                key={post.id}
-                                type="button"
-                                onClick={() => {
-                                  onClose();
-                                  onOpenStatusViewer(entry.uid);
-                                }}
-                                className="relative h-36 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900 text-left p-3 flex items-end cursor-pointer hover:ring-2 hover:ring-emerald-500 transition-all"
-                              >
-                                {post.kind === 'image' && post.imageDataUrl && (
-                                  <img
-                                    src={post.imageDataUrl}
-                                    alt="Status thumbnail"
-                                    referrerPolicy="no-referrer"
-                                    className="absolute inset-0 h-full w-full object-cover"
-                                  />
-                                )}
-                                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
-                                <div className="relative z-10 space-y-1">
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
-                                    {post.kind === 'video' ? (
-                                      <Video className="h-3 w-3" />
-                                    ) : post.kind === 'image' ? (
-                                      <ImageIcon className="h-3 w-3" />
-                                    ) : (
-                                      <MessageSquare className="h-3 w-3" />
-                                    )}
-                                    <span>{post.kind}</span>
-                                  </span>
-                                  <p className="text-xs font-medium text-white line-clamp-2">
-                                    {post.text ||
-                                      (post.kind === 'video' ? 'Video status' : 'Photo status')}
-                                  </p>
-                                </div>
-                              </button>
-                            ))}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                  {/* TAB 3: About, History, Social Links, Privacy & Safety Key */}
-                  {activeTab === 'about' && (
-                    <div className="space-y-4">
-                      {/* Full About & Bio (up to 5,000 words) */}
-                      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0E131B] p-4 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
-                            <FileText className="h-4 w-4 text-emerald-500" />
-                            <span>About &amp; Bio</span>
-                          </span>
-                          <div className="flex items-center gap-3">
-                            <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                              {bioWordCount.toLocaleString()} / {MAX_PROFILE_BIO_WORDS.toLocaleString()} words
-                            </span>
-                            {profileBio && (
-                              <button
-                                type="button"
-                                onClick={() => void handleCopyAbout()}
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
-                              >
-                                {copiedAbout ? (
-                                  <Check className="h-3 w-3" />
-                                ) : (
-                                  <Copy className="h-3 w-3" />
-                                )}
-                                <span>{copiedAbout ? 'Copied' : 'Copy'}</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {profileBio ? (
-                          <div
-                            dir="auto"
-                            className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap break-words max-h-[420px] overflow-y-auto pr-1"
-                          >
-                            {renderLinkifiedText(profileBio)}
-                          </div>
-                        ) : (
-                          <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between gap-2">
-                            <span>No About details added yet.</span>
-                            {isOwnProfile && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onClose();
-                                  onOpenEditOwnProfile();
-                                }}
-                                className="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
-                              >
-                                Add About &amp; Links
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Social Media & Messenger Links / Usernames */}
-                      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0E131B] p-4 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
-                            <Link2 className="h-4 w-4 text-emerald-500" />
-                            <span>Social Media &amp; Messenger Links</span>
-                          </span>
-                          <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                            {displayedSocialLinks.length} linked
-                          </span>
-                        </div>
-
-                        {displayedSocialLinks.length === 0 ? (
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            No external social or messenger links added yet.
-                          </p>
-                        ) : (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {displayedSocialLinks.map((link) => {
-                              const meta = getSocialPlatformMeta(link.platform);
-                              const href = buildSocialHref(link.platform, link.value);
-                              return (
-                                <div
-                                  key={link.id}
-                                  className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#131922] px-3 py-2.5 flex items-center justify-between gap-2 min-w-0"
-                                >
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    <span
-                                      className={`h-7 min-w-[28px] px-1.5 rounded-lg text-[10px] font-bold inline-flex items-center justify-center shrink-0 ${meta.badgeColor}`}
-                                    >
-                                      {meta.shortCode}
-                                    </span>
-                                    <div className="min-w-0">
-                                      <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate">
-                                        {link.label ? `${meta.name} · ${link.label}` : meta.name}
-                                      </p>
-                                      <p className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
-                                        {link.value}
-                                      </p>
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleCopySocialValue(link.id, link.value)}
-                                      title="Copy handle or link"
-                                      aria-label={`Copy ${meta.name}`}
-                                      className="min-h-[34px] min-w-[34px] rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-500/40 flex items-center justify-center cursor-pointer"
-                                    >
-                                      {copiedSocialId === link.id ? (
-                                        <Check className="h-3.5 w-3.5 text-emerald-500" />
-                                      ) : (
-                                        <Copy className="h-3.5 w-3.5" />
-                                      )}
-                                    </button>
-                                    {href && (
-                                      <a
-                                        href={href}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        title={`Open ${meta.name}`}
-                                        aria-label={`Open ${meta.name}`}
-                                        className="min-h-[34px] min-w-[34px] rounded-lg bg-emerald-600/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600/20 flex items-center justify-center"
-                                      >
-                                        <ExternalLink className="h-3.5 w-3.5" />
-                                      </a>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Profile Creation Date/Time & Username History */}
-                      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0E131B] p-4 space-y-2.5 text-xs">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
-                          <Calendar className="h-4 w-4 text-emerald-500" />
-                          <span>Profile History &amp; Username Activity</span>
-                        </span>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5 text-slate-600 dark:text-slate-300">
-                          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#131922] px-3 py-2.5">
-                            <p className="text-[11px] text-slate-400">Profile Created</p>
-                            <p className="font-semibold text-slate-800 dark:text-slate-100 mt-0.5">
-                              {profileCreatedFormatted}
-                            </p>
-                          </div>
-                          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#131922] px-3 py-2.5">
-                            <p className="text-[11px] text-slate-400">Username Changes</p>
-                            <p className="font-semibold text-slate-800 dark:text-slate-100 mt-0.5 flex items-center gap-1.5">
-                              <AtSign className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-                              <span>
-                                Changed {usernameChangeCount} time
-                                {usernameChangeCount === 1 ? '' : 's'}
-                              </span>
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Visibility & Call Permissions */}
-                      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0E131B] p-4 space-y-2.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-700 dark:text-slate-200">
-                            Profile Visibility &amp; Permissions
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                            <Users className="h-3 w-3" />
-                            {effectiveVisibility === 'public'
-                              ? 'Public Profile'
-                              : effectiveVisibility === 'private'
-                              ? 'Private Profile'
-                              : 'Selected Contacts'}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-slate-600 dark:text-slate-300">
-                          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#131922] px-3 py-2">
-                            <p className="text-[11px] text-slate-400">Incoming Calls</p>
-                            <p className="font-medium mt-0.5">
-                              {callCheck.allowed ? 'Available for Voice & Video' : callCheck.reason}
-                            </p>
-                          </div>
-                          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#131922] px-3 py-2">
-                            <p className="text-[11px] text-slate-400">Online Status</p>
-                            <p className="font-medium capitalize mt-0.5">
-                              {showPresence ? entry.presence || 'Visible' : 'Hidden by privacy'}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0E131B] p-4 space-y-2">
-                        <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                          <span className="inline-flex items-center gap-1.5">
-                            <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                            <span>Encryption Safety Number</span>
-                          </span>
-                          {(isOwnProfile || entry.showSafetyNumberPublicly !== false) && (
-                            <button
-                              type="button"
-                              onClick={() => void handleCopySafetyNumber()}
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
-                            >
-                              {copiedSafety ? (
-                                <Check className="h-3 w-3" />
-                              ) : (
-                                <Copy className="h-3 w-3" />
-                              )}
-                              <span>{copiedSafety ? 'Copied' : 'Copy'}</span>
-                            </button>
-                          )}
-                        </div>
-                        {isOwnProfile || entry.showSafetyNumberPublicly !== false ? (
-                          <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 break-all tabular-nums leading-relaxed">
-                            {entry.safetyFingerprint}
-                          </p>
-                        ) : (
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                            Hidden on public profile by user privacy settings. Verify inside your
-                            direct E2EE chat.
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {error && (
-                <p role="alert" className="mt-3 text-xs text-rose-600 dark:text-rose-400">
-                  {error}
-                </p>
-              )}
-            </div>
+                      </button>
+                    )}
+                  </>
+                )}
+              </section>
             </div>
           </div>
         )}
@@ -1884,7 +1798,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
       {lightboxImage && (
         <div
           onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-black/92 flex items-center justify-center p-4"
         >
           <button
             type="button"
@@ -1896,7 +1810,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
           </button>
           <img
             src={lightboxImage}
-            alt="Profile post photo"
+            alt="Media preview"
             onClick={(e) => e.stopPropagation()}
             className="max-h-[90dvh] max-w-[94vw] rounded-2xl object-contain shadow-2xl"
           />

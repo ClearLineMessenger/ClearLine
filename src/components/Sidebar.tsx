@@ -479,23 +479,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   return (
-    <aside className="flex h-full w-full flex-col border-r border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0F141B]">
-      {/* Top Bar */}
-      <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b border-slate-200 dark:border-slate-800/80">
+    <aside className="flex h-full w-full flex-col border-r border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#111B21]">
+      {/* WhatsApp-Style Top Header */}
+      <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-[#E9EDEF] dark:border-[#222E35]">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => onOpenProfileViewer(profile.uid)}
             title="View your watchable profile card"
             aria-label="View your profile card"
-            className="h-9 w-9 rounded-xl overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0 flex items-center justify-center hover:ring-2 hover:ring-emerald-500/60 transition-all cursor-pointer"
+            className="h-10 w-10 rounded-full overflow-hidden bg-slate-900 border border-[#D1D7DB] dark:border-[#2A3942] shrink-0 flex items-center justify-center hover:ring-2 hover:ring-[#00A884]/60 transition-all cursor-pointer"
           >
             {hasCustomOrPresetAvatar ? (
               <ProfileAvatar
                 avatarDataUrl={profile.avatarDataUrl}
                 photoURL={profile.photoURL}
                 displayName={profile.displayName}
-                className="h-full w-full rounded-xl"
+                className="h-full w-full rounded-full"
                 textClassName="text-xs font-bold"
                 iconClassName="h-4 w-4"
                 emojiClassName="text-base leading-none"
@@ -509,7 +509,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="h-full w-full object-cover"
               />
             ) : (
-              <Lock className="h-4 w-4 text-emerald-500" />
+              <Lock className="h-4 w-4 text-[#00A884]" />
             )}
           </button>
 
@@ -517,15 +517,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             onClick={onOpenProfile}
             title="Edit User Profile, @username & Wall Cover"
-            className="min-w-0 min-h-[44px] rounded-xl px-2 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors text-left cursor-pointer"
+            className="min-w-0 min-h-[44px] rounded-xl px-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-left cursor-pointer"
           >
-            <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-white truncate">
+            <h1 className="text-[17px] font-bold tracking-tight text-[#111B21] dark:text-[#E9EDEF] truncate">
               ClearLine
             </h1>
-            <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+            <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
               <span>{profile.username ? `@${profile.username}` : profile.displayName}</span>
               <span aria-hidden="true"> · </span>
-              <span className="capitalize">
+              <span className="capitalize text-[#008069] dark:text-[#00A884] font-medium">
                 {profile.onlineVisibility === 'nobody' ? 'hidden' : currentPresence}
               </span>
             </p>
@@ -541,9 +541,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               title={`${t('chooseLanguage')} (${
                 getLocaleOption(locale)?.nativeName || locale
               })`}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-emerald-600 transition-colors cursor-pointer"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 hover:text-[#008069] transition-colors cursor-pointer"
             >
-              <Languages className="h-4 w-4" />
+              <Languages className="h-[19px] w-[19px]" />
             </button>
           )}
           <button
@@ -551,7 +551,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onOpenNewChat}
             aria-label="Start new chat"
             title="Start a new encrypted chat or group"
-            className="min-h-[40px] px-3 flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-500 transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[38px] px-3 flex items-center justify-center gap-1.5 rounded-full bg-[#008069] dark:bg-[#00A884] text-xs font-semibold text-white hover:bg-[#017561] dark:hover:bg-[#06CF9C] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
           >
             <MessageSquarePlus className="h-4 w-4 shrink-0" />
             <span>New</span>
@@ -561,8 +561,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ariaLabel="Main messenger menu"
             title="Pages, Groups, Contacts, Archive & Settings"
             items={mainMenuItems}
-            trigger={<MoreVertical className="h-4 w-4" />}
-            triggerClassName="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            trigger={<MoreVertical className="h-5 w-5" />}
+            triggerClassName="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
           />
         </div>
       </div>
@@ -605,10 +605,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       {/* Top Conversation Search & Filter */}
-      <div className="p-3 space-y-2.5 border-b border-slate-200 dark:border-slate-800/80">
+      <div className="px-3 py-2.5 space-y-2 border-b border-[#E9EDEF] dark:border-[#222E35]">
         <div className="flex items-center gap-1.5">
           <div className="relative flex-1 min-w-0">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="h-4 w-4 text-[#667781] dark:text-[#8696A0] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchQuery}
@@ -621,14 +621,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }}
               placeholder={t('searchConversations')}
               aria-label={t('searchConversations')}
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#131922] pl-10 pr-8 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+              className="w-full min-h-[38px] rounded-full bg-[#F0F2F5] dark:bg-[#202C33] pl-10 pr-8 text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none focus:ring-2 focus:ring-[#008069]/50 dark:focus:ring-[#00A884]/50"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667781] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -640,7 +640,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={() => onOpenUniversalSearch(searchQuery.trim() || undefined)}
               title="Universal Search & Explore Everything (Ctrl/Cmd + K)"
               aria-label="Universal Search and Explore"
-              className="min-h-[40px] px-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 inline-flex items-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer transition-colors"
+              className="min-h-[38px] px-3 rounded-full bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] hover:opacity-90 inline-flex items-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer transition-opacity"
             >
               <Sparkles className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Explore</span>
@@ -648,16 +648,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#131922]">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {(['all', 'unread', 'direct', 'group', 'archived'] as ChatFilter[]).map((tab) => (
             <button
               key={tab}
               type="button"
               onClick={() => setFilter(tab)}
-              className={`min-h-[34px] px-1 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-pointer ${
+              className={`min-h-[32px] px-3 rounded-full text-xs font-medium transition-colors whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
                 filter === tab
-                  ? 'bg-white dark:bg-[#1D2633] text-slate-900 dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] font-semibold'
+                  : 'bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-[#E9EDEF]'
               }`}
             >
               <span className="truncate">
@@ -672,12 +672,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   : t('archivedFilter')}
               </span>
               {tab === 'unread' && unreadChatsCount > 0 && (
-                <span className="font-mono text-[10px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                <span className="font-mono text-[10px] font-bold text-[#008069] dark:text-[#00A884] tabular-nums">
                   {unreadChatsCount}
                 </span>
               )}
               {tab === 'archived' && archivedChatIds.length > 0 && (
-                <span className="font-mono text-[10px] opacity-75 tabular-nums">
+                <span className="font-mono text-[10px] opacity-80 tabular-nums">
                   {archivedChatIds.length}
                 </span>
               )}
@@ -690,7 +690,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={onOpenQuickCall}
-              className="min-h-[38px] px-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[36px] px-2 rounded-full bg-[#E7FCE3] dark:bg-[#0A332C] hover:opacity-90 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-[#008069] dark:text-[#00A884] transition-opacity cursor-pointer whitespace-nowrap"
             >
               <Phone className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">{t('callTab')}</span>
@@ -699,17 +699,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onOpenGlobalFeed}
-            className="min-h-[38px] px-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#131922] hover:border-emerald-500/50 flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[36px] px-2 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#E9EDEF] dark:hover:bg-[#2A3942] flex items-center justify-center gap-1.5 text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF] transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Globe className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+            <Globe className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884] shrink-0" />
             <span className="truncate">{t('globalFeed')}</span>
           </button>
           <button
             type="button"
             onClick={() => onOpenPagesGroups('pages')}
-            className="min-h-[38px] px-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#131922] hover:border-emerald-500/50 flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[36px] px-2 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#E9EDEF] dark:hover:bg-[#2A3942] flex items-center justify-center gap-1.5 text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF] transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Layers className="h-3.5 w-3.5 text-sky-500 shrink-0" />
+            <Layers className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884] shrink-0" />
             <span className="truncate">{t('pagesTab')}</span>
           </button>
           {onOpenMediaEditor && (
@@ -717,12 +717,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               onClick={onOpenMediaEditor}
               title="Open Photo & Video Editor Studio (auto-saved drafts)"
-              className="min-h-[38px] px-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#131922] hover:border-emerald-500/50 flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[36px] px-2 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#E9EDEF] dark:hover:bg-[#2A3942] flex items-center justify-center gap-1.5 text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF] transition-colors cursor-pointer whitespace-nowrap"
             >
               <Sparkles className="h-3.5 w-3.5 text-amber-500 shrink-0" />
               <span className="truncate">Studio</span>
               {draftsCount > 0 && (
-                <span className="rounded-full bg-emerald-600 px-1.5 py-0.2 text-[9px] font-mono font-bold text-white tabular-nums shrink-0">
+                <span className="rounded-full bg-[#25D366] px-1.5 py-0.2 text-[9px] font-mono font-bold text-[#111B21] tabular-nums shrink-0">
                   {draftsCount}
                 </span>
               )}
@@ -732,13 +732,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Collapsible Status Updates Strip */}
-      <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800/80">
+      <div className="px-3 py-2 border-b border-[#E9EDEF] dark:border-[#222E35]">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onToggleStatusStrip}
             aria-expanded={showStatusStrip}
-            className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#667781] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-[#E9EDEF] cursor-pointer"
           >
             <span>{t('statusUpdates')}</span>
             {showStatusStrip ? (
@@ -749,14 +749,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
           <div className="flex items-center gap-2">
             {!showStatusStrip && groupedStatuses.length > 0 && (
-              <span className="font-mono text-[11px] tabular-nums text-emerald-600 dark:text-emerald-400">
+              <span className="font-mono text-[11px] tabular-nums text-[#008069] dark:text-[#00A884]">
                 {groupedStatuses.length} active
               </span>
             )}
             <button
               type="button"
               onClick={onToggleStatusStrip}
-              className="text-[11px] font-medium text-slate-400 hover:text-emerald-500 cursor-pointer"
+              className="text-[11px] font-medium text-[#667781] hover:text-[#008069] dark:hover:text-[#00A884] cursor-pointer"
             >
               {showStatusStrip ? 'Hide' : 'Show'}
             </button>
@@ -773,10 +773,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               aria-label="Add text, photo, or video status"
               className="flex flex-col items-center gap-1 shrink-0 min-w-[56px] min-h-[44px] cursor-pointer group"
             >
-              <div className="h-11 w-11 rounded-full border-2 border-dashed border-emerald-500/70 bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-500/20 transition-colors">
+              <div className="h-11 w-11 rounded-full border-2 border-dashed border-[#00A884]/70 bg-[#00A884]/10 flex items-center justify-center text-[#008069] dark:text-[#00A884] group-hover:bg-[#00A884]/20 transition-colors">
                 <Plus className="h-5 w-5" />
               </div>
-              <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300 truncate max-w-[60px]">
+              <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF] truncate max-w-[60px]">
                 {t('addStatus')}
               </span>
             </motion.button>
@@ -794,8 +794,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   aria-label={`View status updates by ${isMine ? 'you' : group.authorName}`}
                   className="flex flex-col items-center gap-1 shrink-0 min-w-[56px] min-h-[44px] cursor-pointer"
                 >
-                  <div className="relative p-[2px] rounded-full bg-gradient-to-tr from-emerald-500 to-teal-400">
-                    <div className="h-10 w-10 rounded-full bg-white dark:bg-[#0F141B] p-[2px]">
+                  <div className="relative p-[2px] rounded-full bg-gradient-to-tr from-[#25D366] to-[#00A884]">
+                    <div className="h-10 w-10 rounded-full bg-white dark:bg-[#111B21] p-[2px]">
                       <ProfileAvatar
                         avatarDataUrl={isMine ? profile.avatarDataUrl : statusPeer?.avatarDataUrl}
                         photoURL={isMine ? profile.photoURL : statusPeer?.photoURL}
@@ -808,12 +808,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       />
                     </div>
                     {group.count > 1 && (
-                      <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-emerald-600 text-[10px] font-mono font-bold text-white flex items-center justify-center tabular-nums">
+                      <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-[#25D366] text-[10px] font-mono font-bold text-[#111B21] flex items-center justify-center tabular-nums">
                         {group.count}
                       </span>
                     )}
                   </div>
-                  <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300 truncate max-w-[60px]">
+                  <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF] truncate max-w-[60px]">
                     {isMine ? 'My Status' : group.authorName.split(' ')[0]}
                   </span>
                 </motion.button>
@@ -824,7 +824,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Conversation List */}
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/60">
+      <div className="flex-1 overflow-y-auto divide-y divide-[#E9EDEF] dark:divide-[#222E35]">
         {!searchQuery.trim() && filter !== 'archived' && (
           <OnboardingChecklistCard
             uid={profile.uid}
@@ -913,11 +913,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 key={chat.id}
                 className={`group relative flex items-center transition-colors ${
                   isActive
-                    ? 'bg-emerald-500/10 dark:bg-emerald-500/12'
-                    : 'hover:bg-slate-50 dark:hover:bg-[#151C26]'
+                    ? 'bg-[#F0F2F5] dark:bg-[#2A3942]'
+                    : 'hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]'
                 }`}
               >
-                <div className="flex-1 min-w-0 px-4 py-3.5 flex items-center gap-3 min-h-[68px]">
+                <div className="flex-1 min-w-0 px-3.5 sm:px-4 py-3 flex items-center gap-3 min-h-[72px]">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -932,12 +932,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       avatarTargetUid ? `View ${chat.title} profile` : `Open ${chat.title}`
                     }
                     title={avatarTargetUid ? `View ${chat.title}'s profile` : chat.title}
-                    className={`relative h-11 w-11 rounded-full flex items-center justify-center shrink-0 text-sm font-semibold cursor-pointer ${
+                    className={`relative h-12 w-12 rounded-full flex items-center justify-center shrink-0 text-sm font-semibold cursor-pointer ${
                       chat.type === 'self'
-                        ? 'bg-emerald-600/15 text-emerald-600 dark:text-emerald-400'
+                        ? 'bg-[#008069]/15 dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
                         : chat.type === 'group'
-                        ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
-                        : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                        ? 'bg-[#008069]/15 dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
+                        : 'bg-[#DFE5E7] dark:bg-[#2A3942] text-[#54656F] dark:text-[#E9EDEF]'
                     }`}
                   >
                     {chat.type === 'self' && !hasCustomOrPresetAvatar ? (
@@ -951,23 +951,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         }
                         photoURL={chat.type === 'self' ? profile.photoURL : peerEntry?.photoURL}
                         displayName={chat.title}
-                        className="h-11 w-11 rounded-full"
+                        className="h-12 w-12 rounded-full"
                         textClassName="text-sm font-semibold"
                         iconClassName="h-5 w-5"
                         emojiClassName="text-xl leading-none"
-                        fallbackBgClassName="bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                        fallbackBgClassName="bg-[#DFE5E7] dark:bg-[#2A3942] text-[#54656F] dark:text-[#E9EDEF]"
                       />
                     )}
                     {peerPresence === 'online' && (
                       <span
                         aria-label="Online"
-                        className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#0F141B]"
+                        className="absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full bg-[#25D366] ring-2 ring-white dark:ring-[#111B21]"
                       />
                     )}
                     {peerPresence === 'away' && (
                       <span
                         aria-label="Away"
-                        className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-amber-400 ring-2 ring-white dark:ring-[#0F141B]"
+                        className="absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full bg-amber-400 ring-2 ring-white dark:ring-[#111B21]"
                       />
                     )}
                   </button>
@@ -975,64 +975,69 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectChat(chat.id)}
-                    className="min-w-0 flex-1 text-left cursor-pointer"
+                    className="min-w-0 flex-1 text-left cursor-pointer py-0.5"
                   >
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-sm font-semibold text-slate-900 dark:text-white truncate inline-flex items-center gap-1 min-w-0">
-                        {isPinned && (
-                          <Pin className="h-3 w-3 text-emerald-500 shrink-0" aria-label="Pinned chat" />
-                        )}
+                      <span
+                        className={`text-[15px] text-[#111B21] dark:text-[#E9EDEF] truncate inline-flex items-center gap-1.5 min-w-0 ${
+                          unreadCount > 0 ? 'font-bold' : 'font-semibold'
+                        }`}
+                      >
                         <span className="truncate">{chat.title}</span>
-                        {isMuted && (
-                          <BellOff className="h-3 w-3 text-slate-400 shrink-0" aria-label="Muted" />
+                        {chat.type === 'group' && (
+                          <span className="font-mono text-[11px] font-normal text-[#667781] dark:text-[#8696A0] shrink-0">
+                            ({chat.memberUids.length})
+                          </span>
                         )}
                       </span>
-                      <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                      <span
+                        className={`text-[11px] tabular-nums shrink-0 ${
+                          unreadCount > 0
+                            ? 'font-semibold text-[#1FA855] dark:text-[#00A884]'
+                            : 'text-[#667781] dark:text-[#8696A0]'
+                        }`}
+                      >
                         {formatShortTime(timeMs, locale)}
                       </span>
                     </div>
 
-                    <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                      <div className="min-w-0 flex items-center gap-1.5 flex-1">
-                        <Lock className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <span
-                          dir="auto"
-                          className={`truncate ${isClearedPreview ? 'italic opacity-80' : ''}`}
-                        >
-                          {participantSubtitle && searchQuery.trim()
-                            ? `${participantSubtitle} · ${preview}`
-                            : preview}
-                        </span>
-                        {peerPresence && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-[11px] capitalize text-emerald-600 dark:text-emerald-400 shrink-0">
-                              {peerPresence}
-                            </span>
-                          </>
+                    <div className="mt-0.5 flex items-center justify-between gap-2 text-[13px] text-[#667781] dark:text-[#8696A0]">
+                      <span
+                        dir="auto"
+                        className={`truncate flex-1 ${
+                          isClearedPreview
+                            ? 'italic opacity-75'
+                            : unreadCount > 0
+                            ? 'font-medium text-[#111B21] dark:text-[#E9EDEF]'
+                            : ''
+                        }`}
+                      >
+                        {participantSubtitle && searchQuery.trim()
+                          ? `${participantSubtitle} · ${preview}`
+                          : preview}
+                      </span>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isMuted && (
+                          <BellOff className="h-3.5 w-3.5 text-[#8696A0] shrink-0" aria-label="Muted" />
                         )}
-                        {chat.type === 'group' && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono text-[11px] shrink-0">
-                              {chat.memberUids.length}
-                            </span>
-                          </>
+                        {isPinned && (
+                          <Pin className="h-3.5 w-3.5 text-[#8696A0] shrink-0" aria-label="Pinned chat" />
+                        )}
+                        {unreadCount > 0 && (
+                          <span
+                            aria-label={`${unreadCount} unread messages`}
+                            className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#25D366] text-[11px] font-bold text-[#111B21] tabular-nums shrink-0"
+                          >
+                            {unreadCount > 99 ? '99+' : unreadCount}
+                          </span>
                         )}
                       </div>
-                      {unreadCount > 0 && (
-                        <span
-                          aria-label={`${unreadCount} unread messages`}
-                          className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-600 text-[10px] font-mono font-bold text-white tabular-nums shrink-0"
-                        >
-                          {unreadCount > 99 ? '99+' : unreadCount}
-                        </span>
-                      )}
                     </div>
                   </button>
                 </div>
 
-                <div className="mr-2 flex items-center gap-0.5 shrink-0">
+                <div className="mr-1.5 flex items-center gap-0.5 shrink-0">
                   {chat.type !== 'self' && onStartChatCall && (
                     <div className="hidden sm:flex items-center gap-0.5">
                       <button
@@ -1043,7 +1048,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         }}
                         title={`Voice call ${chat.title}`}
                         aria-label={`Voice call ${chat.title}`}
-                        className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/15 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer"
+                        className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/15 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer"
                       >
                         <Phone className="h-4 w-4" />
                       </button>
@@ -1055,7 +1060,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         }}
                         title={`Video call ${chat.title}`}
                         aria-label={`Video call ${chat.title}`}
-                        className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-sky-600 dark:text-sky-400 hover:bg-sky-500/15 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer"
+                        className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-sky-600 dark:text-sky-400 hover:bg-sky-500/15 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer"
                       >
                         <Video className="h-4 w-4" />
                       </button>

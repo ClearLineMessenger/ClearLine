@@ -254,19 +254,19 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
       aria-label="Instant Voice & Video Call"
       className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="w-full sm:max-w-xl h-[92dvh] sm:h-auto sm:max-h-[86dvh] rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#111720] border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full sm:max-w-xl h-[92dvh] sm:h-auto sm:max-h-[86dvh] rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#111B21] border border-[#E9EDEF] dark:border-[#222E35] shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-10 w-10 rounded-xl bg-emerald-600/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <div className="h-10 w-10 rounded-full bg-[#008069]/15 dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884] flex items-center justify-center shrink-0">
               <Phone className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">
-                Instant Call
+              <h2 className="text-base font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                WhatsApp-Style Calls
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                Tap once for private HD voice or video calls
+              <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
+                Tap once for HD voice, video &amp; live screen sharing
               </p>
             </div>
           </div>
@@ -274,44 +274,44 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close call dialer"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Search & Mode Tabs */}
-        <div className="px-4 sm:px-5 pt-3.5 pb-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0 bg-slate-50/70 dark:bg-[#0E141C]/80">
+        <div className="px-4 sm:px-5 pt-3.5 pb-3 border-b border-[#E9EDEF] dark:border-[#222E35] space-y-2.5 shrink-0 bg-white dark:bg-[#111B21]">
           <div className="relative">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="h-4 w-4 text-[#667781] dark:text-[#8696A0] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search name, @username, email, phone, or group..."
-              className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131922] pl-10 pr-9 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+              className="w-full min-h-[44px] rounded-full bg-[#F0F2F5] dark:bg-[#202C33] pl-10 pr-9 text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none focus:ring-2 focus:ring-[#008069]/60 dark:focus:ring-[#00A884]/60"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] flex items-center justify-center text-[#667781] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-200/70 dark:bg-[#151D28]">
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#F0F2F5] dark:bg-[#202C33]">
             <button
               type="button"
               onClick={() => setTab('people')}
-              className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-[36px] rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 tab === 'people'
-                  ? 'bg-white dark:bg-[#202B3A] text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] shadow-xs'
+                  : 'text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white'
               }`}
             >
               People ({callablePeople.length})
@@ -319,10 +319,10 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
             <button
               type="button"
               onClick={() => setTab('rooms')}
-              className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-[36px] rounded-full text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 tab === 'rooms'
-                  ? 'bg-white dark:bg-[#202B3A] text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] shadow-xs'
+                  : 'text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white'
               }`}
             >
               Chats &amp; Groups ({callableRooms.length})
@@ -341,8 +341,8 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
 
         {/* Quick Dial Strip when not searching */}
         {!query.trim() && quickDialTop.length > 0 && tab === 'people' && (
-          <div className="px-4 sm:px-5 py-3 border-b border-slate-100 dark:border-slate-800/80 bg-white dark:bg-[#111720] shrink-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+          <div className="px-4 sm:px-5 py-3 border-b border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#111B21] shrink-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#667781] dark:text-[#8696A0] mb-2">
               Quick Dial
             </p>
             <div className="flex items-center gap-2.5 overflow-x-auto pb-0.5">
@@ -353,7 +353,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                 return (
                   <div
                     key={`quick-${entry.uid}`}
-                    className="shrink-0 w-[132px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#161E29] p-2.5 flex flex-col items-center gap-2"
+                    className="shrink-0 w-[132px] rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5]/75 dark:bg-[#202C33]/80 p-2.5 flex flex-col items-center gap-2"
                   >
                     <div className="relative h-10 w-10 shrink-0">
                       <ProfileAvatar
@@ -367,10 +367,10 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                         fallbackBgClassName="bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
                       />
                       {online && (
-                        <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#161E29]" />
+                        <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-[#25D366] ring-2 ring-white dark:ring-[#202C33]" />
                       )}
                     </div>
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate max-w-full">
+                    <p className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate max-w-full">
                       {entry.displayName.split(' ')[0]}
                     </p>
                     <div className="grid grid-cols-2 gap-1.5 w-full">
@@ -380,7 +380,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                         onClick={() => void handleCallPerson(entry, 'voice')}
                         aria-label={`Voice call ${entry.displayName}`}
                         title={`Voice call ${entry.displayName}`}
-                        className="min-h-[38px] rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                        className="min-h-[38px] rounded-full bg-[#008069] hover:bg-[#017561] dark:bg-[#00A884] dark:hover:bg-[#06CF9C] text-white flex items-center justify-center disabled:opacity-40 cursor-pointer"
                       >
                         <Phone className="h-3.5 w-3.5" />
                       </button>
@@ -390,7 +390,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                         onClick={() => void handleCallPerson(entry, 'video')}
                         aria-label={`Video call ${entry.displayName}`}
                         title={`Video call ${entry.displayName}`}
-                        className="min-h-[38px] rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-300 flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                        className="min-h-[38px] rounded-full bg-[#008069]/12 dark:bg-[#00A884]/20 hover:bg-[#008069]/20 text-[#008069] dark:text-[#00A884] flex items-center justify-center disabled:opacity-40 cursor-pointer"
                       >
                         <Video className="h-3.5 w-3.5" />
                       </button>
@@ -495,7 +495,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                           }}
                           title={`Message ${entry.displayName}`}
                           aria-label={`Message ${entry.displayName}`}
-                          className="min-h-[44px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-500/50 hover:text-emerald-600 cursor-pointer"
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-500/50 hover:text-emerald-600 cursor-pointer"
                         >
                           <MessageSquare className="h-4 w-4" />
                         </button>
@@ -511,10 +511,10 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                               : `Voice call ${entry.displayName}`
                           }
                           aria-label={`Voice call ${entry.displayName}`}
-                          className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                          className="min-h-[44px] min-w-[44px] sm:px-3.5 rounded-full bg-[#008069] hover:bg-[#017561] dark:bg-[#00A884] dark:hover:bg-[#06CF9C] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                         >
                           <Phone className="h-4 w-4 shrink-0" />
-                          <span>Voice</span>
+                          <span className="hidden sm:inline">Voice</span>
                         </button>
                         <button
                           type="button"
@@ -528,10 +528,10 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                               : `Video call ${entry.displayName}`
                           }
                           aria-label={`Video call ${entry.displayName}`}
-                          className="min-h-[44px] px-3 rounded-xl border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                          className="min-h-[44px] min-w-[44px] sm:px-3.5 rounded-full bg-[#008069]/12 dark:bg-[#00A884]/20 hover:bg-[#008069]/20 text-[#008069] dark:text-[#00A884] text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                         >
                           <Video className="h-4 w-4 shrink-0" />
-                          <span>Video</span>
+                          <span className="hidden sm:inline">Video</span>
                         </button>
                       </div>
                     </div>
@@ -541,8 +541,8 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
             </>
           ) : callableRooms.length === 0 ? (
             <div className="px-6 py-12 text-center space-y-2">
-              <Users className="h-8 w-8 text-slate-400 mx-auto" />
-              <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+              <Users className="h-8 w-8 text-[#667781] mx-auto" />
+              <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
                 No active chats or groups match
               </p>
             </div>
@@ -563,7 +563,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
               return (
                 <div
                   key={chat.id}
-                  className="px-4 sm:px-5 py-3 flex items-center justify-between gap-2.5 hover:bg-slate-50 dark:hover:bg-[#161E29] transition-colors"
+                  className="px-4 sm:px-5 py-3 flex items-center justify-between gap-2.5 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] transition-colors"
                 >
                   <button
                     type="button"
@@ -574,7 +574,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                     className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                   >
                     {chat.type === 'group' ? (
-                      <div className="h-11 w-11 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                      <div className="h-11 w-11 rounded-full bg-[#008069]/15 dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884] flex items-center justify-center shrink-0">
                         <Users className="h-5 w-5" />
                       </div>
                     ) : (
@@ -590,11 +590,11 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                       />
                     )}
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                      <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
                         {chat.title}
                       </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate flex items-center gap-1">
-                        <Lock className="h-3 w-3 text-emerald-500 shrink-0" />
+                      <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate flex items-center gap-1">
+                        <Lock className="h-3 w-3 text-[#008069] dark:text-[#00A884] shrink-0" />
                         <span>
                           {chat.type === 'group'
                             ? `Group · ${chat.memberUids.length} members`
@@ -614,7 +614,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                         }}
                         title="View Profile"
                         aria-label={`View ${chat.title} profile`}
-                        className="min-h-[44px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-500/50 cursor-pointer"
+                        className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full border border-[#E9EDEF] dark:border-[#222E35] text-[#54656F] dark:text-[#AEBAC1] hover:border-[#008069]/50 cursor-pointer"
                       >
                         <Eye className="h-4 w-4" />
                       </button>
@@ -632,10 +632,10 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                           : `Voice call ${chat.title}`
                       }
                       aria-label={`Voice call ${chat.title}`}
-                      className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                      className="min-h-[44px] min-w-[44px] sm:px-3.5 rounded-full bg-[#008069] hover:bg-[#017561] dark:bg-[#00A884] dark:hover:bg-[#06CF9C] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer whitespace-nowrap"
                     >
                       <Phone className="h-4 w-4 shrink-0" />
-                      <span>Voice</span>
+                      <span className="hidden sm:inline">Voice</span>
                     </button>
                     <button
                       type="button"
@@ -650,10 +650,10 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                           : `Video call ${chat.title}`
                       }
                       aria-label={`Video call ${chat.title}`}
-                      className="min-h-[44px] px-3 rounded-xl border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                      className="min-h-[44px] min-w-[44px] sm:px-3.5 rounded-full bg-[#008069]/12 dark:bg-[#00A884]/20 hover:bg-[#008069]/20 text-[#008069] dark:text-[#00A884] text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer whitespace-nowrap"
                     >
                       <Video className="h-4 w-4 shrink-0" />
-                      <span>Video</span>
+                      <span className="hidden sm:inline">Video</span>
                     </button>
                   </div>
                 </div>
@@ -664,10 +664,10 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
 
         {/* Footer Diagnostics / Demo AI Call Bar */}
         {onOpenDemoAiCall && (
-          <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0E141C] flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <span className="text-xs text-slate-500 dark:text-slate-400 inline-flex items-center gap-1.5">
-              <Bot className="h-4 w-4 text-emerald-500 shrink-0" />
-              <span>Check mic &amp; camera first:</span>
+          <div className="px-4 sm:px-5 py-3 border-t border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5] dark:bg-[#202C33] flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <span className="text-xs text-[#54656F] dark:text-[#AEBAC1] inline-flex items-center gap-1.5">
+              <Bot className="h-4 w-4 text-[#008069] dark:text-[#00A884] shrink-0" />
+              <span>Check mic, camera &amp; screen share:</span>
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -676,9 +676,9 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                   onClose();
                   onOpenDemoAiCall('voice');
                 }}
-                className="min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131922] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500/40 inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[38px] px-3 rounded-full border border-[#E9EDEF] dark:border-[#2A3942] bg-white dark:bg-[#111B21] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] hover:border-[#008069]/50 inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Phone className="h-3.5 w-3.5 text-emerald-500" />
+                <Phone className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884]" />
                 <span>Voice Test</span>
               </button>
               <button
@@ -687,9 +687,9 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                   onClose();
                   onOpenDemoAiCall('video');
                 }}
-                className="min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131922] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-sky-500/40 inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[38px] px-3 rounded-full border border-[#E9EDEF] dark:border-[#2A3942] bg-white dark:bg-[#111B21] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] hover:border-[#008069]/50 inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Video className="h-3.5 w-3.5 text-sky-500" />
+                <Video className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884]" />
                 <span>Video Test</span>
               </button>
             </div>

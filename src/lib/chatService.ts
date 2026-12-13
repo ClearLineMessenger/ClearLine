@@ -1628,8 +1628,12 @@ export async function createSelfSyncRoom(
   } catch {
     // Cache miss; check server
   }
-  const existing = await getDoc(chatRef);
-  if (existing.exists()) return chatId;
+  try {
+    const existing = await getDoc(chatRef);
+    if (existing.exists()) return chatId;
+  } catch {
+    // Proceed to create if not yet accessible/nonexistent
+  }
 
   const roomKey = await generateRoomKey();
   const wrapped = await wrapRoomKeyForMember(roomKey, myPrivateKey, myPublicKeyJwk);
@@ -2309,12 +2313,14 @@ export async function followOrSubscribeUser(input: {
   const edgeId = `${input.followerUid}_${input.targetEntry.uid}`;
   const ref = doc(db, 'userFollows', edgeId);
   const isPublic = (input.targetEntry.profileVisibility || 'public') === 'public';
+  const safeFollowerName = (input.followerName || '').trim().slice(0, 80) || 'ClearLine User';
+  const safeTargetName = (input.targetEntry.displayName || '').trim().slice(0, 80) || 'ClearLine User';
   try {
-    const existing = await getDoc(ref);
+    const existing = await getDocFromServer(ref).catch(() => getDoc(ref));
     if (existing.exists()) {
       await updateDoc(ref, {
-        followerName: input.followerName.trim().slice(0, 80) || 'ClearLine User',
-        targetName: input.targetEntry.displayName.trim().slice(0, 80) || 'ClearLine User',
+        followerName: safeFollowerName,
+        targetName: safeTargetName,
         subscribed: input.subscribed,
         isPublic,
         updatedAt: serverTimestamp(),
@@ -2323,8 +2329,8 @@ export async function followOrSubscribeUser(input: {
       await setDoc(ref, {
         followerUid: input.followerUid,
         targetUid: input.targetEntry.uid,
-        followerName: input.followerName.trim().slice(0, 80) || 'ClearLine User',
-        targetName: input.targetEntry.displayName.trim().slice(0, 80) || 'ClearLine User',
+        followerName: safeFollowerName,
+        targetName: safeTargetName,
         subscribed: input.subscribed,
         isPublic,
         createdAt: serverTimestamp(),

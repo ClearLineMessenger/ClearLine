@@ -8,11 +8,30 @@ export type MediaFilterPreset =
   | 'cool'
   | 'vintage'
   | 'dramatic'
-  | 'cinema';
+  | 'cinema'
+  | 'emerald'
+  | 'golden'
+  | 'mono-high';
 
 export type MediaFrameStyle = 'none' | 'clean' | 'polaroid' | 'dark';
 
 export type MediaOverlayPosition = 'top' | 'center' | 'bottom';
+
+export type MediaOverlayFont = 'sans' | 'serif' | 'mono';
+
+export interface MediaDrawStroke {
+  color: string;
+  width: number;
+  points: { xPct: number; yPct: number }[];
+}
+
+export interface MediaStickerItem {
+  id: string;
+  emoji: string;
+  xPct: number;
+  yPct: number;
+  sizePx: number;
+}
 
 export interface ImageEditSettings {
   brightness: number; // 50 - 150 (100 default)
@@ -21,6 +40,11 @@ export interface ImageEditSettings {
   warmth: number; // 0 - 100 sepia/warm tint
   blur: number; // 0 - 8 px
   vignette: number; // 0 - 80 %
+  fade?: number; // 0 - 40 % matte film fade
+  zoom?: number; // 100 - 200 %
+  panX?: number; // -50 - 50 %
+  panY?: number; // -50 - 50 %
+  roundedPx?: number; // 0 - 48 px
   rotation: 0 | 90 | 180 | 270;
   flipH: boolean;
   flipV: boolean;
@@ -31,8 +55,12 @@ export interface ImageEditSettings {
   overlayColor: string;
   overlayPos: MediaOverlayPosition;
   overlaySizePx: number;
+  overlayBg?: boolean;
+  overlayFont?: MediaOverlayFont;
+  drawStrokes?: MediaDrawStroke[];
+  stickers?: MediaStickerItem[];
   qualityPct: number; // 45 - 94
-  maxDimPx: 640 | 960 | 1280;
+  maxDimPx: 640 | 960 | 1280 | 1920;
 }
 
 export interface VideoEditSettings {
@@ -49,6 +77,9 @@ export interface VideoEditSettings {
   overlayText: string;
   overlayColor: string;
   overlayPos: MediaOverlayPosition;
+  overlayBg?: boolean;
+  overlayFont?: MediaOverlayFont;
+  stickers?: MediaStickerItem[];
   exportPreset: 'standard' | 'compact';
 }
 
@@ -83,6 +114,11 @@ export const DEFAULT_IMAGE_EDITS: ImageEditSettings = {
   warmth: 0,
   blur: 0,
   vignette: 0,
+  fade: 0,
+  zoom: 100,
+  panX: 0,
+  panY: 0,
+  roundedPx: 0,
   rotation: 0,
   flipH: false,
   flipV: false,
@@ -93,8 +129,12 @@ export const DEFAULT_IMAGE_EDITS: ImageEditSettings = {
   overlayColor: '#ffffff',
   overlayPos: 'bottom',
   overlaySizePx: 26,
-  qualityPct: 82,
-  maxDimPx: 960,
+  overlayBg: true,
+  overlayFont: 'sans',
+  drawStrokes: [],
+  stickers: [],
+  qualityPct: 86,
+  maxDimPx: 1280,
 };
 
 export const DEFAULT_VIDEO_EDITS: VideoEditSettings = {
@@ -111,6 +151,9 @@ export const DEFAULT_VIDEO_EDITS: VideoEditSettings = {
   overlayText: '',
   overlayColor: '#ffffff',
   overlayPos: 'bottom',
+  overlayBg: true,
+  overlayFont: 'sans',
+  stickers: [],
   exportPreset: 'standard',
 };
 
@@ -190,6 +233,7 @@ export function buildFilterCssString(opts: {
   saturate: number;
   warmth?: number;
   blur?: number;
+  fade?: number;
 }): string {
   let presetFilter = '';
   switch (opts.filterPreset) {
@@ -214,13 +258,25 @@ export function buildFilterCssString(opts: {
     case 'cinema':
       presetFilter = 'contrast(1.18) saturate(1.16) sepia(0.14)';
       break;
+    case 'emerald':
+      presetFilter = 'hue-rotate(10deg) saturate(1.22) contrast(1.1) brightness(1.02)';
+      break;
+    case 'golden':
+      presetFilter = 'sepia(0.22) saturate(1.34) brightness(1.08) contrast(1.05)';
+      break;
+    case 'mono-high':
+      presetFilter = 'grayscale(1) contrast(1.52) brightness(1.04)';
+      break;
     default:
       presetFilter = '';
   }
 
+  const fadeContrastPenalty = opts.fade ? Math.max(0, Math.min(40, opts.fade)) * 0.45 : 0;
+  const fadeBrightBoost = opts.fade ? Math.max(0, Math.min(40, opts.fade)) * 0.28 : 0;
+
   const base = [
-    `brightness(${Math.max(40, Math.min(180, opts.brightness)) / 100})`,
-    `contrast(${Math.max(40, Math.min(180, opts.contrast)) / 100})`,
+    `brightness(${Math.max(40, Math.min(180, opts.brightness + fadeBrightBoost)) / 100})`,
+    `contrast(${Math.max(40, Math.min(180, opts.contrast - fadeContrastPenalty)) / 100})`,
     `saturate(${Math.max(0, Math.min(220, opts.saturate)) / 100})`,
     opts.warmth ? `sepia(${Math.max(0, Math.min(100, opts.warmth)) / 100})` : '',
     opts.blur ? `blur(${Math.max(0, Math.min(8, opts.blur))}px)` : '',

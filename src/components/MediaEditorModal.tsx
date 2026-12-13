@@ -5,6 +5,7 @@ import {
   Clock,
   Crop,
   Download,
+  Eye,
   Film,
   FlipHorizontal2,
   FlipVertical2,
@@ -16,19 +17,24 @@ import {
   MapPin,
   MessageSquare,
   Pause,
+  PenTool,
   Play,
   Plus,
+  Redo2,
   RotateCcw,
   RotateCw,
   Scissors,
   Send,
   Sliders,
+  Smile,
   Sparkles,
   Trash2,
   Type,
+  Undo2,
   Upload,
   Volume2,
   VolumeX,
+  Wand2,
   X,
 } from 'lucide-react';
 import type {
@@ -48,9 +54,12 @@ import {
   type ImageEditSettings,
   type MediaAspectPreset,
   type MediaDraftItem,
+  type MediaDrawStroke,
   type MediaFilterPreset,
   type MediaFrameStyle,
+  type MediaOverlayFont,
   type MediaOverlayPosition,
+  type MediaStickerItem,
   type VideoEditSettings,
 } from '../lib/mediaDrafts';
 import { compressImageToFit, dataUrlToBlob, readBlobAsDataUrl } from '../lib/crypto';
@@ -117,12 +126,15 @@ interface MediaEditorModalProps {
 const FILTER_PRESETS: { id: MediaFilterPreset; label: string }[] = [
   { id: 'none', label: 'Original' },
   { id: 'vivid', label: 'Vivid' },
+  { id: 'emerald', label: 'Emerald' },
+  { id: 'golden', label: 'Golden' },
   { id: 'warm', label: 'Warm' },
   { id: 'cool', label: 'Cool' },
-  { id: 'noir', label: 'Noir' },
-  { id: 'vintage', label: 'Vintage' },
-  { id: 'dramatic', label: 'Dramatic' },
   { id: 'cinema', label: 'Cinema' },
+  { id: 'vintage', label: 'Vintage' },
+  { id: 'dramatic', label: 'Drama' },
+  { id: 'noir', label: 'Noir' },
+  { id: 'mono-high', label: 'B&W Hi' },
 ];
 
 const ASPECT_PRESETS: { id: MediaAspectPreset; label: string }[] = [
@@ -138,6 +150,42 @@ const FRAME_PRESETS: { id: MediaFrameStyle; label: string }[] = [
   { id: 'clean', label: 'Clean White' },
   { id: 'polaroid', label: 'Polaroid' },
   { id: 'dark', label: 'Studio Dark' },
+];
+
+const FONT_FAMILIES: { id: MediaOverlayFont; label: string; cssFont: string }[] = [
+  { id: 'sans', label: 'Modern', cssFont: 'Inter, system-ui, sans-serif' },
+  { id: 'serif', label: 'Editorial', cssFont: 'Georgia, Cambria, serif' },
+  { id: 'mono', label: 'Mono', cssFont: '"JetBrains Mono", ui-monospace, monospace' },
+];
+
+const DRAW_COLORS = [
+  '#ffffff',
+  '#10b981',
+  '#fde047',
+  '#38bdf8',
+  '#fb7185',
+  '#f97316',
+  '#a78bfa',
+  '#0f172a',
+];
+
+const STUDIO_STICKERS = [
+  '❤️',
+  '🔥',
+  '✨',
+  '😂',
+  '🎉',
+  '💯',
+  '👍',
+  '🌟',
+  '📍',
+  '🚀',
+  '🎬',
+  '📸',
+  '💎',
+  '🌈',
+  '⚡',
+  '🫶',
 ];
 
 const FEED_CATEGORIES: GlobalFeedCategory[] = [
@@ -175,10 +223,120 @@ function createDraftId(): string {
   return `draft_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function resolveFontCss(font?: MediaOverlayFont): string {
+  return FONT_FAMILIES.find((f) => f.id === font)?.cssFont || 'Inter, system-ui, sans-serif';
+}
+
+function drawCanvasAnnotations(
+  ctx: CanvasRenderingContext2D,
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number,
+  opts: {
+    strokes?: MediaDrawStroke[];
+    stickers?: MediaStickerItem[];
+    overlayText?: string;
+    overlayColor?: string;
+    overlayPos?: MediaOverlayPosition;
+    overlaySizePx?: number;
+    overlayBg?: boolean;
+    overlayFont?: MediaOverlayFont;
+  }
+) {
+  // 1. Freehand strokes
+  if (opts.strokes && opts.strokes.length > 0) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const stroke of opts.strokes) {
+      if (!stroke.points || stroke.points.length === 0) continue;
+      ctx.strokeStyle = stroke.color || '#ffffff';
+      ctx.lineWidth = Math.max(2, (stroke.width / 420) * Math.min(boxW, boxH));
+      ctx.beginPath();
+      stroke.points.forEach((pt, idx) => {
+        const px = boxX + (pt.xPct / 100) * boxW;
+        const py = boxY + (pt.yPct / 100) * boxH;
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      if (stroke.points.length === 1) {
+        const pt = stroke.points[0];
+        ctx.arc(
+          boxX + (pt.xPct / 100) * boxW,
+          boxY + (pt.yPct / 100) * boxH,
+          ctx.lineWidth / 2,
+          0,
+          Math.PI * 2
+        );
+        ctx.fillStyle = stroke.color || '#ffffff';
+        ctx.fill();
+      } else {
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // 2. Emoji Stickers
+  if (opts.stickers && opts.stickers.length > 0) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const st of opts.stickers) {
+      const px = boxX + (st.xPct / 100) * boxW;
+      const py = boxY + (st.yPct / 100) * boxH;
+      const scaledSize = Math.max(18, Math.round((st.sizePx / 420) * Math.min(boxW, boxH)));
+      ctx.font = `${scaledSize}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+      ctx.fillText(st.emoji, px, py);
+    }
+    ctx.restore();
+  }
+
+  // 3. Text overlay / watermark
+  if (opts.overlayText && opts.overlayText.trim()) {
+    const cleanText = opts.overlayText.trim().slice(0, 80);
+    const sizeBase = opts.overlaySizePx ?? 26;
+    const fontSize = Math.max(15, Math.round((sizeBase / 680) * Math.min(boxW, boxH) * 1.4));
+    ctx.save();
+    ctx.font = `700 ${fontSize}px ${resolveFontCss(opts.overlayFont)}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const yPos =
+      opts.overlayPos === 'top'
+        ? boxY + fontSize * 1.35
+        : opts.overlayPos === 'center'
+        ? boxY + boxH / 2
+        : boxY + boxH - fontSize * 1.35;
+
+    if (opts.overlayBg !== false) {
+      const metrics = ctx.measureText(cleanText);
+      const pillW = Math.min(boxW - 24, metrics.width + 28);
+      const pillH = fontSize * 1.58;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.62)';
+      const rx = boxX + boxW / 2 - pillW / 2;
+      const ry = yPos - pillH / 2;
+      ctx.beginPath();
+      ctx.roundRect(rx, ry, pillW, pillH, 10);
+      ctx.fill();
+    } else {
+      ctx.shadowColor = 'rgba(0,0,0,0.75)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 2;
+    }
+
+    ctx.fillStyle = opts.overlayColor || '#ffffff';
+    ctx.fillText(cleanText, boxX + boxW / 2, yPos, boxW - 36);
+    ctx.restore();
+  }
+}
+
 async function renderEditedImageToDataUrl(
   sourceDataUrl: string,
   edits: ImageEditSettings,
-  maxBytesLimit?: number
+  maxBytesLimit?: number,
+  options?: { includeAnnotations?: boolean }
 ): Promise<string> {
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const el = new Image();
@@ -218,7 +376,6 @@ async function renderEditedImageToDataUrl(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('HTML5 Canvas 2D unavailable.');
 
-  // Frame background
   if (edits.frameStyle === 'dark') {
     ctx.fillStyle = '#0f172a';
   } else {
@@ -226,26 +383,34 @@ async function renderEditedImageToDataUrl(
   }
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Content clip
+  // Content clip (with optional rounded corners)
+  const radiusPx = Math.max(0, Math.min(48, edits.roundedPx ?? 0)) * (outContentW / 420);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(padSide, padSide, outContentW, outContentH);
+  if (radiusPx > 0) {
+    ctx.roundRect(padSide, padSide, outContentW, outContentH, radiusPx);
+  } else {
+    ctx.rect(padSide, padSide, outContentW, outContentH);
+  }
   ctx.clip();
 
-  // Transform center for rotation & flip
-  ctx.translate(padSide + outContentW / 2, padSide + outContentH / 2);
-  ctx.rotate((edits.rotation * Math.PI) / 180);
-  ctx.scale(edits.flipH ? -1 : 1, edits.flipV ? -1 : 1);
+  const zoomFactor = Math.max(100, Math.min(200, edits.zoom ?? 100)) / 100;
+  const panOffsetX = ((edits.panX ?? 0) / 100) * outContentW * (zoomFactor - 1 + 0.35);
+  const panOffsetY = ((edits.panY ?? 0) / 100) * outContentH * (zoomFactor - 1 + 0.35);
 
-  const filterStr = buildFilterCssString({
+  ctx.translate(padSide + outContentW / 2 + panOffsetX, padSide + outContentH / 2 + panOffsetY);
+  ctx.rotate((edits.rotation * Math.PI) / 180);
+  ctx.scale((edits.flipH ? -1 : 1) * zoomFactor, (edits.flipV ? -1 : 1) * zoomFactor);
+
+  ctx.filter = buildFilterCssString({
     filterPreset: edits.filterPreset,
     brightness: edits.brightness,
     contrast: edits.contrast,
     saturate: edits.saturate,
     warmth: edits.warmth,
     blur: edits.blur,
+    fade: edits.fade,
   });
-  ctx.filter = filterStr;
 
   const drawW = img.naturalWidth * scale;
   const drawH = img.naturalHeight * scale;
@@ -256,6 +421,13 @@ async function renderEditedImageToDataUrl(
   // Vignette overlay inside content box
   if (edits.vignette > 0) {
     ctx.save();
+    ctx.beginPath();
+    if (radiusPx > 0) {
+      ctx.roundRect(padSide, padSide, outContentW, outContentH, radiusPx);
+    } else {
+      ctx.rect(padSide, padSide, outContentW, outContentH);
+    }
+    ctx.clip();
     const cx = padSide + outContentW / 2;
     const cy = padSide + outContentH / 2;
     const outerR = Math.hypot(outContentW / 2, outContentH / 2);
@@ -267,35 +439,17 @@ async function renderEditedImageToDataUrl(
     ctx.restore();
   }
 
-  // Text overlay / watermark
-  if (edits.overlayText.trim()) {
-    const cleanText = edits.overlayText.trim().slice(0, 80);
-    const fontSize = Math.max(16, Math.round((edits.overlaySizePx / 720) * Math.min(outContentW, outContentH) * 1.4));
-    ctx.save();
-    ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    const yPos =
-      edits.overlayPos === 'top'
-        ? padSide + fontSize * 1.3
-        : edits.overlayPos === 'center'
-        ? padSide + outContentH / 2
-        : padSide + outContentH - fontSize * 1.35;
-
-    const metrics = ctx.measureText(cleanText);
-    const boxW = Math.min(outContentW - 24, metrics.width + 26);
-    const boxH = fontSize * 1.55;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.56)';
-    const rx = padSide + outContentW / 2 - boxW / 2;
-    const ry = yPos - boxH / 2;
-    ctx.beginPath();
-    ctx.roundRect(rx, ry, boxW, boxH, 10);
-    ctx.fill();
-
-    ctx.fillStyle = edits.overlayColor || '#ffffff';
-    ctx.fillText(cleanText, padSide + outContentW / 2, yPos, outContentW - 36);
-    ctx.restore();
+  if (options?.includeAnnotations !== false) {
+    drawCanvasAnnotations(ctx, padSide, padSide, outContentW, outContentH, {
+      strokes: edits.drawStrokes,
+      stickers: edits.stickers,
+      overlayText: edits.overlayText,
+      overlayColor: edits.overlayColor,
+      overlayPos: edits.overlayPos,
+      overlaySizePx: edits.overlaySizePx,
+      overlayBg: edits.overlayBg,
+      overlayFont: edits.overlayFont,
+    });
   }
 
   let dataUrl = canvas.toDataURL('image/jpeg', Math.max(0.45, Math.min(0.95, edits.qualityPct / 100)));
@@ -335,12 +489,26 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
   const [activeDraft, setActiveDraft] = useState<MediaDraftItem | null>(null);
   const [showDraftsList, setShowDraftsList] = useState(false);
 
-  const [activeToolTab, setActiveToolTab] = useState<'adjust' | 'crop' | 'text' | 'publish'>('adjust');
+  const [activeToolTab, setActiveToolTab] = useState<'adjust' | 'crop' | 'draw' | 'text' | 'publish'>('adjust');
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
 
   const [previewDataUrl, setPreviewDataUrl] = useState<string>('');
+  const [compareOriginal, setCompareOriginal] = useState(false);
   const [feedAudience, setFeedAudience] = useState<GlobalFeedAudience>('public');
+
+  // Undo / Redo snapshot stacks for active draft
+  const [undoStack, setUndoStack] = useState<{ imageEdits: ImageEditSettings; videoEdits: VideoEditSettings }[]>([]);
+  const [redoStack, setRedoStack] = useState<{ imageEdits: ImageEditSettings; videoEdits: VideoEditSettings }[]>([]);
+
+  // Interactive Drawing & Sticker stage controls
+  const [penModeActive, setPenModeActive] = useState(false);
+  const [penColor, setPenColor] = useState('#10b981');
+  const [penWidth, setPenWidth] = useState(6);
+  const [liveStrokePoints, setLiveStrokePoints] = useState<{ xPct: number; yPct: number }[] | null>(null);
+  const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
+  const draggingStickerRef = useRef<{ id: string } | null>(null);
+  const stageOverlayRef = useRef<HTMLDivElement | null>(null);
 
   // Video studio playback & export states
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -354,6 +522,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const initializedOpenRef = useRef(false);
 
@@ -370,6 +539,12 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
       initializedOpenRef.current = false;
       setVideoPlaying(false);
       setFeedback(null);
+      setCompareOriginal(false);
+      setPenModeActive(false);
+      setLiveStrokePoints(null);
+      setSelectedStickerId(null);
+      setUndoStack([]);
+      setRedoStack([]);
       return;
     }
     if (initializedOpenRef.current) return;
@@ -379,8 +554,8 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
       const existing = await refreshDraftsList();
       if (initialMedia) {
         const now = Date.now();
-        const defaultQuality = defaultImageQualityPreset === 'saver' ? 70 : 84;
-        const defaultMaxDim = defaultImageQualityPreset === 'saver' ? 640 : 960;
+        const defaultQuality = defaultImageQualityPreset === 'saver' ? 72 : 86;
+        const defaultMaxDim = defaultImageQualityPreset === 'saver' ? 640 : 1280;
         const dur = initialMedia.durationSec || 30;
         const newDraft: MediaDraftItem = {
           id: createDraftId(),
@@ -479,7 +654,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
     };
   }, [isOpen, activeDraft, onDraftsChanged]);
 
-  // Live Canvas preview for image drafts
+  // Live Canvas preview for image drafts (base raster without interactive annotations so drawing & stickers run at 60fps on stage)
   useEffect(() => {
     if (!isOpen || !activeDraft || activeDraft.kind !== 'image') {
       setPreviewDataUrl('');
@@ -487,47 +662,154 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
     }
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void renderEditedImageToDataUrl(activeDraft.sourceDataUrl, activeDraft.imageEdits)
+      void renderEditedImageToDataUrl(activeDraft.sourceDataUrl, activeDraft.imageEdits, undefined, {
+        includeAnnotations: false,
+      })
         .then((url) => {
           if (!cancelled) setPreviewDataUrl(url);
         })
         .catch(() => {
           if (!cancelled) setPreviewDataUrl(activeDraft.sourceDataUrl);
         });
-    }, 80);
+    }, 60);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
   }, [isOpen, activeDraft]);
 
+  const pushHistorySnapshot = useCallback((draftSnapshot: MediaDraftItem) => {
+    setUndoStack((prev) => [
+      ...prev.slice(-24),
+      {
+        imageEdits: draftSnapshot.imageEdits,
+        videoEdits: draftSnapshot.videoEdits,
+      },
+    ]);
+    setRedoStack([]);
+  }, []);
+
   const updateDraft = useCallback((patch: Partial<MediaDraftItem>) => {
     setActiveDraft((prev) => (prev ? { ...prev, ...patch } : prev));
   }, []);
 
-  const updateImageEdits = useCallback((patch: Partial<ImageEditSettings>) => {
-    setActiveDraft((prev) =>
-      prev
-        ? {
-            ...prev,
-            editedDataUrl: undefined,
-            imageEdits: { ...prev.imageEdits, ...patch },
-          }
-        : prev
-    );
-  }, []);
+  const updateImageEdits = useCallback(
+    (patch: Partial<ImageEditSettings>, recordHistory = true) => {
+      setActiveDraft((prev) => {
+        if (!prev) return prev;
+        if (recordHistory) {
+          pushHistorySnapshot(prev);
+        }
+        return {
+          ...prev,
+          editedDataUrl: undefined,
+          imageEdits: { ...prev.imageEdits, ...patch },
+        };
+      });
+    },
+    [pushHistorySnapshot]
+  );
 
-  const updateVideoEdits = useCallback((patch: Partial<VideoEditSettings>) => {
-    setActiveDraft((prev) =>
-      prev
-        ? {
-            ...prev,
-            editedDataUrl: undefined,
-            videoEdits: { ...prev.videoEdits, ...patch },
-          }
-        : prev
-    );
-  }, []);
+  const updateVideoEdits = useCallback(
+    (patch: Partial<VideoEditSettings>, recordHistory = true) => {
+      setActiveDraft((prev) => {
+        if (!prev) return prev;
+        if (recordHistory) {
+          pushHistorySnapshot(prev);
+        }
+        return {
+          ...prev,
+          editedDataUrl: undefined,
+          videoEdits: { ...prev.videoEdits, ...patch },
+        };
+      });
+    },
+    [pushHistorySnapshot]
+  );
+
+  const handleUndo = useCallback(() => {
+    setActiveDraft((prev) => {
+      if (!prev || undoStack.length === 0) return prev;
+      const last = undoStack[undoStack.length - 1];
+      setUndoStack((s) => s.slice(0, -1));
+      setRedoStack((r) => [
+        ...r.slice(-24),
+        { imageEdits: prev.imageEdits, videoEdits: prev.videoEdits },
+      ]);
+      return {
+        ...prev,
+        editedDataUrl: undefined,
+        imageEdits: last.imageEdits,
+        videoEdits: last.videoEdits,
+      };
+    });
+  }, [undoStack]);
+
+  const handleRedo = useCallback(() => {
+    setActiveDraft((prev) => {
+      if (!prev || redoStack.length === 0) return prev;
+      const next = redoStack[redoStack.length - 1];
+      setRedoStack((r) => r.slice(0, -1));
+      setUndoStack((s) => [
+        ...s.slice(-24),
+        { imageEdits: prev.imageEdits, videoEdits: prev.videoEdits },
+      ]);
+      return {
+        ...prev,
+        editedDataUrl: undefined,
+        imageEdits: next.imageEdits,
+        videoEdits: next.videoEdits,
+      };
+    });
+  }, [redoStack]);
+
+  // Keyboard shortcuts (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y, Escape)
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const isInput =
+        target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.tagName === 'SELECT';
+      if (ev.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (isInput) return;
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z') {
+        ev.preventDefault();
+        if (ev.shiftKey) handleRedo();
+        else handleUndo();
+      } else if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'y') {
+        ev.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose, handleUndo, handleRedo]);
+
+  const handleAutoEnhance = () => {
+    if (!activeDraft) return;
+    if (activeDraft.kind === 'image') {
+      updateImageEdits({
+        brightness: 105,
+        contrast: 112,
+        saturate: 118,
+        warmth: 6,
+        vignette: 12,
+        fade: 0,
+        filterPreset: 'vivid',
+      });
+    } else {
+      updateVideoEdits({
+        brightness: 105,
+        contrast: 112,
+        saturate: 116,
+        filterPreset: 'vivid',
+      });
+    }
+    setFeedback({ kind: 'ok', text: 'Applied 1-tap studio auto enhancement!' });
+  };
 
   const handlePickMediaFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -553,9 +835,9 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
       if (isImage) {
         dataUrl = await compressImageToFit(file, {
           maxDataUrlLength: 1400000,
-          maxDim: 1600,
+          maxDim: 1920,
           minDim: 480,
-          initialQuality: 0.9,
+          initialQuality: 0.92,
         });
         mimeType = 'image/jpeg';
       } else {
@@ -574,8 +856,8 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
         mediaSize: file.size,
         imageEdits: {
           ...DEFAULT_IMAGE_EDITS,
-          qualityPct: defaultImageQualityPreset === 'saver' ? 72 : 84,
-          maxDimPx: defaultImageQualityPreset === 'saver' ? 640 : 960,
+          qualityPct: defaultImageQualityPreset === 'saver' ? 72 : 86,
+          maxDimPx: defaultImageQualityPreset === 'saver' ? 640 : 1280,
         },
         videoEdits: { ...DEFAULT_VIDEO_EDITS },
         targetDestination: activeDraft?.targetDestination || initialDestination,
@@ -586,6 +868,8 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
       await saveMediaDraft(draft);
       await refreshDraftsList();
       setActiveDraft(draft);
+      setUndoStack([]);
+      setRedoStack([]);
       setShowDraftsList(false);
       setFeedback({ kind: 'ok', text: 'Loaded into studio & auto-saving changes to Drafts.' });
     } catch (err) {
@@ -605,8 +889,114 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
     const remaining = await refreshDraftsList();
     if (activeDraft?.id === id) {
       setActiveDraft(remaining[0] || null);
+      setUndoStack([]);
+      setRedoStack([]);
     }
   };
+
+  // Interactive Stage Pointer Events (Drawing & Dragging Stickers)
+  const getStagePercentCoords = (clientX: number, clientY: number) => {
+    const el = stageOverlayRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const xPct = Math.max(2, Math.min(98, ((clientX - rect.left) / rect.width) * 100));
+    const yPct = Math.max(2, Math.min(98, ((clientY - rect.top) / rect.height) * 100));
+    return { xPct, yPct };
+  };
+
+  const handleStagePointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
+    if (!activeDraft || compareOriginal) return;
+    if (activeDraft.kind === 'image' && penModeActive && activeToolTab === 'draw') {
+      const pt = getStagePercentCoords(ev.clientX, ev.clientY);
+      if (!pt) return;
+      ev.currentTarget.setPointerCapture(ev.pointerId);
+      setLiveStrokePoints([pt]);
+    }
+  };
+
+  const handleStagePointerMove = (ev: React.PointerEvent<HTMLDivElement>) => {
+    if (draggingStickerRef.current && activeDraft) {
+      const pt = getStagePercentCoords(ev.clientX, ev.clientY);
+      if (!pt) return;
+      const targetId = draggingStickerRef.current.id;
+      if (activeDraft.kind === 'image') {
+        const list = activeDraft.imageEdits.stickers || [];
+        updateImageEdits(
+          {
+            stickers: list.map((s) => (s.id === targetId ? { ...s, xPct: pt.xPct, yPct: pt.yPct } : s)),
+          },
+          false
+        );
+      } else {
+        const list = activeDraft.videoEdits.stickers || [];
+        updateVideoEdits(
+          {
+            stickers: list.map((s) => (s.id === targetId ? { ...s, xPct: pt.xPct, yPct: pt.yPct } : s)),
+          },
+          false
+        );
+      }
+      return;
+    }
+
+    if (liveStrokePoints && penModeActive && activeDraft?.kind === 'image') {
+      const pt = getStagePercentCoords(ev.clientX, ev.clientY);
+      if (!pt) return;
+      setLiveStrokePoints((prev) => (prev ? [...prev, pt] : [pt]));
+    }
+  };
+
+  const handleStagePointerUp = () => {
+    if (draggingStickerRef.current) {
+      draggingStickerRef.current = null;
+      return;
+    }
+    if (liveStrokePoints && activeDraft?.kind === 'image') {
+      const existing = activeDraft.imageEdits.drawStrokes || [];
+      updateImageEdits({
+        drawStrokes: [
+          ...existing,
+          { color: penColor, width: penWidth, points: liveStrokePoints },
+        ],
+      });
+      setLiveStrokePoints(null);
+    }
+  };
+
+  const handleAddSticker = (emoji: string) => {
+    if (!activeDraft) return;
+    const count =
+      (activeDraft.kind === 'image'
+        ? activeDraft.imageEdits.stickers?.length
+        : activeDraft.videoEdits.stickers?.length) || 0;
+    const newSticker: MediaStickerItem = {
+      id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      emoji,
+      xPct: 35 + ((count * 11) % 35),
+      yPct: 35 + ((count * 9) % 35),
+      sizePx: 44,
+    };
+    if (activeDraft.kind === 'image') {
+      updateImageEdits({ stickers: [...(activeDraft.imageEdits.stickers || []), newSticker] });
+    } else {
+      updateVideoEdits({ stickers: [...(activeDraft.videoEdits.stickers || []), newSticker] });
+    }
+    setSelectedStickerId(newSticker.id);
+    setPenModeActive(false);
+  };
+
+  const activeStickers = useMemo(() => {
+    if (!activeDraft) return [];
+    return activeDraft.kind === 'image'
+      ? activeDraft.imageEdits.stickers || []
+      : activeDraft.videoEdits.stickers || [];
+  }, [activeDraft]);
+
+  const selectedSticker = useMemo(
+    () => activeStickers.find((s) => s.id === selectedStickerId) || null,
+    [activeStickers, selectedStickerId]
+  );
 
   // Enforce trim playback boundaries & rate on live video element
   useEffect(() => {
@@ -670,6 +1060,17 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
     }
   };
 
+  const handleScrubTimeline = (ev: React.MouseEvent<HTMLDivElement>) => {
+    const vid = videoRef.current;
+    if (!vid || !activeDraft || activeDraft.kind !== 'video') return;
+    const rect = ev.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    const targetSec = ratio * Math.max(0.5, videoDuration);
+    vid.currentTime = targetSec;
+    setVideoCurrentTime(targetSec);
+  };
+
   const captureCurrentVideoFrameAsPhoto = async (): Promise<string | null> => {
     const vid = videoRef.current;
     if (!vid || !activeDraft) return null;
@@ -695,29 +1096,16 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
     ctx.drawImage(vid, -w / 2, -h / 2, w, h);
     ctx.restore();
 
-    if (activeDraft.videoEdits.overlayText.trim()) {
-      const txt = activeDraft.videoEdits.overlayText.trim().slice(0, 80);
-      ctx.save();
-      ctx.font = '700 22px Inter, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const y =
-        activeDraft.videoEdits.overlayPos === 'top'
-          ? 34
-          : activeDraft.videoEdits.overlayPos === 'center'
-          ? canvas.height / 2
-          : canvas.height - 34;
-      const tw = ctx.measureText(txt).width + 24;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.6)';
-      ctx.beginPath();
-      ctx.roundRect(canvas.width / 2 - tw / 2, y - 18, tw, 36, 8);
-      ctx.fill();
-      ctx.fillStyle = activeDraft.videoEdits.overlayColor || '#ffffff';
-      ctx.fillText(txt, canvas.width / 2, y);
-      ctx.restore();
-    }
+    drawCanvasAnnotations(ctx, 0, 0, canvas.width, canvas.height, {
+      stickers: activeDraft.videoEdits.stickers,
+      overlayText: activeDraft.videoEdits.overlayText,
+      overlayColor: activeDraft.videoEdits.overlayColor,
+      overlayPos: activeDraft.videoEdits.overlayPos,
+      overlayBg: activeDraft.videoEdits.overlayBg,
+      overlayFont: activeDraft.videoEdits.overlayFont,
+    });
 
-    const poster = canvas.toDataURL('image/jpeg', 0.84);
+    const poster = canvas.toDataURL('image/jpeg', 0.86);
     updateDraft({ posterDataUrl: poster });
     return poster;
   };
@@ -759,7 +1147,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
       const endSec = Math.max(startSec + 0.5, Math.min(edits.trimEndSec, rawDur));
       const clipDurationReal = (endSec - startSec) / edits.playbackRate;
 
-      const maxWidth = mode === 'compact' ? 420 : 640;
+      const maxWidth = mode === 'compact' ? 420 : 680;
       const srcW = offVideo.videoWidth || 640;
       const srcH = offVideo.videoHeight || 360;
       const scale = Math.min(1, maxWidth / Math.max(srcW, srcH));
@@ -798,7 +1186,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
       const chunks: Blob[] = [];
       const recorder = new MediaRecorder(stream, {
         mimeType,
-        videoBitsPerSecond: mode === 'compact' ? 160000 : 520000,
+        videoBitsPerSecond: mode === 'compact' ? 160000 : 540000,
         audioBitsPerSecond: mode === 'compact' ? 32000 : 64000,
       });
 
@@ -826,30 +1214,18 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
         ctx.drawImage(offVideo, -drawW / 2, -drawH / 2, drawW, drawH);
         ctx.restore();
 
-        if (edits.overlayText.trim()) {
-          const txt = edits.overlayText.trim().slice(0, 80);
-          ctx.save();
-          ctx.font = `700 ${mode === 'compact' ? 16 : 22}px Inter, system-ui, sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          const y =
-            edits.overlayPos === 'top'
-              ? 28
-              : edits.overlayPos === 'center'
-              ? canvas.height / 2
-              : canvas.height - 28;
-          const tw = ctx.measureText(txt).width + 20;
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
-          ctx.beginPath();
-          ctx.roundRect(canvas.width / 2 - tw / 2, y - 15, tw, 30, 8);
-          ctx.fill();
-          ctx.fillStyle = edits.overlayColor || '#ffffff';
-          ctx.fillText(txt, canvas.width / 2, y);
-          ctx.restore();
-        }
+        drawCanvasAnnotations(ctx, 0, 0, canvas.width, canvas.height, {
+          stickers: edits.stickers,
+          overlayText: edits.overlayText,
+          overlayColor: edits.overlayColor,
+          overlayPos: edits.overlayPos,
+          overlaySizePx: mode === 'compact' ? 20 : 26,
+          overlayBg: edits.overlayBg,
+          overlayFont: edits.overlayFont,
+        });
 
         if (!posterCaptured) {
-          posterCaptured = canvas.toDataURL('image/jpeg', 0.82);
+          posterCaptured = canvas.toDataURL('image/jpeg', 0.84);
         }
       };
 
@@ -928,7 +1304,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
   const handleSaveSnapshotAsPhotoFromVideo = async () => {
     const poster = await captureCurrentVideoFrameAsPhoto();
     if (!poster) {
-      setFeedback({ kind: 'err', text: 'Play or load video preview first to capture frame.' });
+      setFeedback({ kind: 'err', text: 'Load video preview first to capture a frame.' });
       return;
     }
     setFeedback({ kind: 'ok', text: 'Captured poster photo frame & saved to draft!' });
@@ -940,7 +1316,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
       const res = await renderEditedVideoClip();
       setFeedback({
         kind: 'ok',
-        text: `Rendered ${res.durationSec}s edited clip (${Math.round(res.dataUrl.length / 1024)} KB) and auto-saved to Drafts!`,
+        text: `Rendered ${res.durationSec}s edited clip (${Math.round(res.dataUrl.length / 1024)} KB) and saved to Drafts!`,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to render video.';
@@ -958,7 +1334,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
     if (!activeDraft) return;
     try {
       let href = activeDraft.sourceDataUrl;
-      let ext = activeDraft.kind === 'video' ? 'webm' : 'jpg';
+      const ext = activeDraft.kind === 'video' ? 'webm' : 'jpg';
       if (activeDraft.kind === 'image') {
         href = await renderEditedImageToDataUrl(activeDraft.sourceDataUrl, activeDraft.imageEdits);
       } else if (activeDraft.editedDataUrl) {
@@ -1047,6 +1423,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
             activeDraft.videoEdits.rotation !== 0 ||
             activeDraft.videoEdits.flipH ||
             Boolean(activeDraft.videoEdits.overlayText.trim()) ||
+            Boolean(activeDraft.videoEdits.stickers?.length) ||
             activeDraft.videoEdits.mutedAudio ||
             activeDraft.videoEdits.playbackRate !== 1;
 
@@ -1166,7 +1543,8 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
           activeDraft.videoEdits.filterPreset !== 'none' ||
           activeDraft.videoEdits.rotation !== 0 ||
           activeDraft.videoEdits.flipH ||
-          Boolean(activeDraft.videoEdits.overlayText.trim());
+          Boolean(activeDraft.videoEdits.overlayText.trim()) ||
+          Boolean(activeDraft.videoEdits.stickers?.length);
         const res = needsRender
           ? await renderEditedVideoClip(activeDraft.videoEdits.exportPreset)
           : {
@@ -1193,65 +1571,143 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
 
   const videoCssFilter = useMemo(() => {
     if (!activeDraft || activeDraft.kind !== 'video') return 'none';
+    if (compareOriginal) return 'none';
     return buildFilterCssString({
       filterPreset: activeDraft.videoEdits.filterPreset,
       brightness: activeDraft.videoEdits.brightness,
       contrast: activeDraft.videoEdits.contrast,
       saturate: activeDraft.videoEdits.saturate,
     });
-  }, [activeDraft]);
+  }, [activeDraft, compareOriginal]);
 
   if (!isOpen) return null;
+
+  const isImage = activeDraft?.kind === 'image';
+  const currentOverlayText = isImage
+    ? activeDraft?.imageEdits.overlayText || ''
+    : activeDraft?.videoEdits.overlayText || '';
+  const currentOverlayPos = isImage
+    ? activeDraft?.imageEdits.overlayPos || 'bottom'
+    : activeDraft?.videoEdits.overlayPos || 'bottom';
+  const currentOverlayColor = isImage
+    ? activeDraft?.imageEdits.overlayColor || '#ffffff'
+    : activeDraft?.videoEdits.overlayColor || '#ffffff';
+  const currentOverlayBg = isImage
+    ? activeDraft?.imageEdits.overlayBg !== false
+    : activeDraft?.videoEdits.overlayBg !== false;
+  const currentOverlayFont = isImage
+    ? activeDraft?.imageEdits.overlayFont || 'sans'
+    : activeDraft?.videoEdits.overlayFont || 'sans';
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Picture and Video Editor Studio"
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+      aria-label="Photo and Video Studio"
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-1.5 sm:p-4 overflow-y-auto"
     >
-      <div className="w-full max-w-5xl bg-white dark:bg-[#0F151D] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[95dvh] my-auto">
+      <div className="w-full max-w-6xl bg-white dark:bg-[#0D131B] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[96dvh] my-auto">
         {/* Top Studio Bar */}
-        <header className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B1017] flex flex-wrap items-center justify-between gap-2.5">
+        <header className="px-3.5 sm:px-5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090E14] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="h-9 w-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
               <Sparkles className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-white truncate">
-                Photo &amp; Video Editor Studio
+                Photo &amp; Video Studio
               </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
                 {saveStatus === 'saving'
-                  ? 'Auto-saving changes to Drafts...'
+                  ? 'Saving draft...'
                   : saveStatus === 'saved' && lastSavedAt
-                  ? `All edits auto-saved at ${new Date(lastSavedAt).toLocaleTimeString()}`
-                  : 'Edit before uploading · Every change auto-saves to Drafts'}
+                  ? `Saved ${new Date(lastSavedAt).toLocaleTimeString()}`
+                  : 'Auto-saves locally · Export & publish anywhere'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          {/* Quick History & Studio Controls */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeDraft && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={undoStack.length === 0}
+                  title="Undo (Ctrl+Z)"
+                  aria-label="Undo last edit"
+                  className="min-h-[36px] min-w-[36px] px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#141C26] text-slate-700 dark:text-slate-200 disabled:opacity-35 inline-flex items-center justify-center cursor-pointer"
+                >
+                  <Undo2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={redoStack.length === 0}
+                  title="Redo (Ctrl+Shift+Z)"
+                  aria-label="Redo edit"
+                  className="min-h-[36px] min-w-[36px] px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#141C26] text-slate-700 dark:text-slate-200 disabled:opacity-35 inline-flex items-center justify-center cursor-pointer"
+                >
+                  <Redo2 className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleAutoEnhance}
+                  className="min-h-[36px] px-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Auto Enhance</span>
+                  <span className="sm:hidden">Auto</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCompareOriginal((v) => !v)}
+                  className={`min-h-[36px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                    compareOriginal
+                      ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#141C26] text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{compareOriginal ? 'Showing Original' : 'Compare'}</span>
+                </button>
+              </>
+            )}
+
             <button
               type="button"
               onClick={() => setShowDraftsList((v) => !v)}
-              className={`min-h-[36px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`min-h-[36px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 showDraftsList
                   ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#161E29] text-slate-700 dark:text-slate-200'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#141C26] text-slate-700 dark:text-slate-200'
               }`}
             >
               <FolderOpen className="h-3.5 w-3.5" />
-              <span>Drafts ({drafts.length})</span>
+              <span className="font-mono tabular-nums">Drafts ({drafts.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => cameraInputRef.current?.click()}
+              title="Take Photo with Camera"
+              aria-label="Take Photo with Camera"
+              className="min-h-[36px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#141C26] text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Camera</span>
             </button>
 
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>New Photo / Video</span>
+              <span>Import</span>
             </button>
 
             <button
@@ -1267,6 +1723,14 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
             ref={fileInputRef}
             type="file"
             accept="image/*,video/*"
+            onChange={(e) => void handlePickMediaFile(e)}
+            className="hidden"
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
             onChange={(e) => void handlePickMediaFile(e)}
             className="hidden"
           />
@@ -1294,18 +1758,18 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
 
         {/* Drafts Selector Drawer */}
         {showDraftsList && (
-          <div className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#0C1118] px-4 py-3 max-h-56 overflow-y-auto">
+          <div className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#0B1017] px-4 py-3 max-h-56 overflow-y-auto">
             <div className="flex items-center justify-between mb-2">
               <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                 Saved Media Drafts ({drafts.length})
               </p>
               <span className="text-[11px] text-slate-400">
-                Stored offline on your device until published or removed
+                Stored offline on this device until published or deleted
               </span>
             </div>
             {drafts.length === 0 ? (
               <p className="text-xs text-slate-500 py-2">
-                No saved drafts yet. Upload a picture or video to start editing.
+                No saved drafts yet. Import a photo or video to start editing.
               </p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -1316,6 +1780,8 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                       key={d.id}
                       onClick={() => {
                         setActiveDraft(d);
+                        setUndoStack([]);
+                        setRedoStack([]);
                         setShowDraftsList(false);
                       }}
                       className={`p-2 rounded-xl border flex items-center gap-2.5 cursor-pointer transition-colors ${
@@ -1339,7 +1805,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                         <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                           {d.title || 'Untitled Draft'}
                         </p>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono">
                           {d.kind.toUpperCase()} · {d.targetDestination} ·{' '}
                           {new Date(d.updatedAtMs).toLocaleTimeString()}
                         </p>
@@ -1365,32 +1831,40 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
 
         {/* Main Studio Body */}
         {!activeDraft ? (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
+          <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-10 text-center space-y-5">
             <div className="h-16 w-16 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
               <Upload className="h-8 w-8" />
             </div>
             <div className="max-w-md space-y-1.5">
-              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                Edit Pictures &amp; Videos Before Uploading
+              <h3 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white">
+                Pro Photo &amp; Video Studio
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Crop, rotate, apply color filters, add text overlays &amp; frames, trim videos, adjust speed, and auto-save every tweak into Drafts. Publish instantly to Global Posts, Status Stories, or Encrypted Chat.
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+                Crop, zoom, apply cinema color grades, draw freehand, drop stickers, add styled captions, trim &amp; speed up videos — then post straight to Feed, Status, or Chat.
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[42px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
+                className="min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
               >
                 <ImageIcon className="h-4 w-4" />
-                <span>Select Picture or Video</span>
+                <span>Browse Photo or Video</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => cameraInputRef.current?.click()}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-2 cursor-pointer"
+              >
+                <Camera className="h-4 w-4" />
+                <span>Take Camera Photo</span>
               </button>
               {drafts.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setActiveDraft(drafts[0])}
-                  className="min-h-[42px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-2 cursor-pointer"
+                  className="min-h-[44px] px-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-xs font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-2 cursor-pointer"
                 >
                   <FolderOpen className="h-4 w-4" />
                   <span>Resume Latest Draft</span>
@@ -1400,19 +1874,136 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
           </div>
         ) : (
           <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-            {/* Left Canvas / Video Preview Stage */}
-            <div className="flex-1 min-h-[260px] lg:min-h-0 bg-slate-950 flex flex-col items-center justify-center p-3 sm:p-5 relative overflow-hidden">
+            {/* Left Darkroom Stage */}
+            <div className="flex-1 min-h-[260px] lg:min-h-0 bg-[#080C12] flex flex-col items-center justify-center p-3 sm:p-5 relative overflow-hidden">
+              {compareOriginal && (
+                <div className="absolute top-3 left-3 z-20 px-2.5 py-1 rounded-md bg-amber-500 text-slate-950 text-[11px] font-bold tracking-wide">
+                  ORIGINAL
+                </div>
+              )}
+
               {activeDraft.kind === 'image' ? (
-                <div className="relative flex items-center justify-center max-h-[54vh] lg:max-h-[68vh] w-full">
-                  <img
-                    src={previewDataUrl || activeDraft.sourceDataUrl}
-                    alt={activeDraft.title}
-                    className="max-h-[52vh] lg:max-h-[64vh] max-w-full rounded-xl object-contain shadow-2xl"
-                  />
+                <div className="relative flex items-center justify-center max-h-[48vh] lg:max-h-[68vh] w-full">
+                  <div
+                    ref={stageOverlayRef}
+                    onPointerDown={handleStagePointerDown}
+                    onPointerMove={handleStagePointerMove}
+                    onPointerUp={handleStagePointerUp}
+                    onPointerCancel={handleStagePointerUp}
+                    className={`relative inline-flex items-center justify-center select-none ${
+                      penModeActive && activeToolTab === 'draw' && !compareOriginal
+                        ? 'cursor-crosshair touch-none'
+                        : ''
+                    }`}
+                  >
+                    <img
+                      src={
+                        compareOriginal
+                          ? activeDraft.sourceDataUrl
+                          : previewDataUrl || activeDraft.sourceDataUrl
+                      }
+                      alt={activeDraft.title}
+                      draggable={false}
+                      className="max-h-[46vh] lg:max-h-[64vh] max-w-full rounded-xl object-contain shadow-2xl"
+                    />
+
+                    {/* Rule-of-thirds overlay on Crop tab */}
+                    {activeToolTab === 'crop' && !compareOriginal && (
+                      <div className="pointer-events-none absolute inset-0 rounded-xl border border-white/30">
+                        <div className="absolute inset-y-0 left-1/3 w-px bg-white/25" />
+                        <div className="absolute inset-y-0 left-2/3 w-px bg-white/25" />
+                        <div className="absolute inset-x-0 top-1/3 h-px bg-white/25" />
+                        <div className="absolute inset-x-0 top-2/3 h-px bg-white/25" />
+                      </div>
+                    )}
+
+                    {/* Interactive Freehand Drawing & Sticker Layer (hidden during Compare Original) */}
+                    {!compareOriginal && (
+                      <>
+                        <svg
+                          viewBox="0 0 100 100"
+                          preserveAspectRatio="none"
+                          className="pointer-events-none absolute inset-0 h-full w-full rounded-xl"
+                        >
+                          {(activeDraft.imageEdits.drawStrokes || []).map((stroke, idx) => (
+                            <polyline
+                              key={idx}
+                              fill="none"
+                              stroke={stroke.color}
+                              strokeWidth={Math.max(0.4, stroke.width * 0.2)}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              points={stroke.points.map((p) => `${p.xPct},${p.yPct}`).join(' ')}
+                            />
+                          ))}
+                          {liveStrokePoints && (
+                            <polyline
+                              fill="none"
+                              stroke={penColor}
+                              strokeWidth={Math.max(0.4, penWidth * 0.2)}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              points={liveStrokePoints.map((p) => `${p.xPct},${p.yPct}`).join(' ')}
+                            />
+                          )}
+                        </svg>
+
+                        {activeStickers.map((st) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onPointerDown={(ev) => {
+                              ev.stopPropagation();
+                              setSelectedStickerId(st.id);
+                              draggingStickerRef.current = { id: st.id };
+                            }}
+                            style={{
+                              left: `${st.xPct}%`,
+                              top: `${st.yPct}%`,
+                              fontSize: `${Math.max(20, Math.round(st.sizePx * 0.72))}px`,
+                            }}
+                            className={`absolute -translate-x-1/2 -translate-y-1/2 leading-none cursor-grab active:cursor-grabbing select-none touch-none ${
+                              selectedStickerId === st.id
+                                ? 'ring-2 ring-emerald-400 rounded-lg bg-black/25 px-1'
+                                : ''
+                            }`}
+                          >
+                            {st.emoji}
+                          </button>
+                        ))}
+
+                        {currentOverlayText.trim() && (
+                          <div
+                            className={`pointer-events-none absolute left-1/2 -translate-x-1/2 px-3 py-1 rounded-lg text-sm font-bold max-w-[90%] truncate ${
+                              currentOverlayBg ? 'bg-slate-950/65 shadow-sm' : 'drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]'
+                            } ${
+                              currentOverlayPos === 'top'
+                                ? 'top-3'
+                                : currentOverlayPos === 'center'
+                                ? 'top-1/2 -translate-y-1/2'
+                                : 'bottom-3'
+                            }`}
+                            style={{
+                              color: currentOverlayColor,
+                              fontFamily: resolveFontCss(currentOverlayFont),
+                            }}
+                          >
+                            {currentOverlayText}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
               ) : (
-                <div className="relative w-full max-w-xl flex flex-col items-center gap-3">
-                  <div className="relative w-full rounded-xl overflow-hidden bg-black flex items-center justify-center max-h-[46vh]">
+                <div className="relative w-full max-w-2xl flex flex-col items-center gap-3">
+                  <div
+                    ref={stageOverlayRef}
+                    onPointerMove={handleStagePointerMove}
+                    onPointerUp={handleStagePointerUp}
+                    onPointerCancel={handleStagePointerUp}
+                    className="relative w-full rounded-xl overflow-hidden bg-black flex items-center justify-center max-h-[44vh]"
+                  >
                     <video
                       ref={videoRef}
                       src={activeDraft.sourceDataUrl}
@@ -1422,68 +2013,128 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                       onEnded={() => setVideoPlaying(false)}
                       style={{
                         filter: videoCssFilter,
-                        transform: `rotate(${activeDraft.videoEdits.rotation}deg) scaleX(${
-                          activeDraft.videoEdits.flipH ? -1 : 1
-                        })`,
+                        transform: compareOriginal
+                          ? 'none'
+                          : `rotate(${activeDraft.videoEdits.rotation}deg) scaleX(${
+                              activeDraft.videoEdits.flipH ? -1 : 1
+                            })`,
                       }}
-                      className="max-h-[44vh] w-full object-contain transition-transform"
+                      className="max-h-[42vh] w-full object-contain transition-transform"
                     />
-                    {activeDraft.videoEdits.overlayText.trim() && (
+                    {!compareOriginal &&
+                      activeStickers.map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onPointerDown={(ev) => {
+                            ev.stopPropagation();
+                            setSelectedStickerId(st.id);
+                            draggingStickerRef.current = { id: st.id };
+                          }}
+                          style={{
+                            left: `${st.xPct}%`,
+                            top: `${st.yPct}%`,
+                            fontSize: `${Math.max(20, Math.round(st.sizePx * 0.72))}px`,
+                          }}
+                          className={`absolute -translate-x-1/2 -translate-y-1/2 leading-none cursor-grab active:cursor-grabbing select-none touch-none ${
+                            selectedStickerId === st.id
+                              ? 'ring-2 ring-emerald-400 rounded-lg bg-black/25 px-1'
+                              : ''
+                          }`}
+                        >
+                          {st.emoji}
+                        </button>
+                      ))}
+                    {!compareOriginal && currentOverlayText.trim() && (
                       <div
-                        className={`pointer-events-none absolute left-1/2 -translate-x-1/2 px-3 py-1 rounded-lg bg-slate-950/60 text-sm font-bold shadow-sm ${
-                          activeDraft.videoEdits.overlayPos === 'top'
+                        className={`pointer-events-none absolute left-1/2 -translate-x-1/2 px-3 py-1 rounded-lg text-sm font-bold max-w-[90%] truncate ${
+                          currentOverlayBg ? 'bg-slate-950/65 shadow-sm' : 'drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]'
+                        } ${
+                          currentOverlayPos === 'top'
                             ? 'top-3'
-                            : activeDraft.videoEdits.overlayPos === 'center'
+                            : currentOverlayPos === 'center'
                             ? 'top-1/2 -translate-y-1/2'
                             : 'bottom-3'
                         }`}
-                        style={{ color: activeDraft.videoEdits.overlayColor || '#ffffff' }}
+                        style={{
+                          color: currentOverlayColor,
+                          fontFamily: resolveFontCss(currentOverlayFont),
+                        }}
                       >
-                        {activeDraft.videoEdits.overlayText}
+                        {currentOverlayText}
                       </div>
                     )}
                   </div>
 
-                  {/* Video Playback Bar */}
-                  <div className="w-full flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-2 text-white">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={togglePlayVideo}
-                        className="h-8 w-8 rounded-lg bg-emerald-600 hover:bg-emerald-500 flex items-center justify-center cursor-pointer"
-                        aria-label={videoPlaying ? 'Pause video preview' : 'Play video preview'}
-                      >
-                        {videoPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                      </button>
-                      <span className="text-[11px] font-mono tabular-nums text-slate-300">
-                        {formatSec(videoCurrentTime)} / {formatSec(videoDuration)}
-                      </span>
+                  {/* Visual Video Scrubber & Trim Range Bar */}
+                  <div className="w-full space-y-2 bg-slate-900/95 border border-slate-800 rounded-xl px-3 py-2.5 text-white">
+                    <div
+                      onClick={handleScrubTimeline}
+                      title="Click anywhere on timeline to seek"
+                      className="relative h-5 rounded-lg bg-slate-800 cursor-pointer overflow-hidden flex items-center"
+                    >
+                      {/* Active trim range highlight */}
+                      <div
+                        style={{
+                          left: `${(activeDraft.videoEdits.trimStartSec / Math.max(0.5, videoDuration)) * 100}%`,
+                          width: `${Math.max(
+                            2,
+                            ((activeDraft.videoEdits.trimEndSec - activeDraft.videoEdits.trimStartSec) /
+                              Math.max(0.5, videoDuration)) *
+                              100
+                          )}%`,
+                        }}
+                        className="absolute inset-y-0 bg-emerald-500/30 border-x-2 border-emerald-400"
+                      />
+                      {/* Playhead */}
+                      <div
+                        style={{
+                          left: `${Math.min(99, (videoCurrentTime / Math.max(0.5, videoDuration)) * 100)}%`,
+                        }}
+                        className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_6px_rgba(255,255,255,0.9)]"
+                      />
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateVideoEdits({ mutedAudio: !activeDraft.videoEdits.mutedAudio })
-                        }
-                        className="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        {activeDraft.videoEdits.mutedAudio ? (
-                          <VolumeX className="h-3.5 w-3.5 text-amber-400" />
-                        ) : (
-                          <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
-                        )}
-                        <span>{activeDraft.videoEdits.mutedAudio ? 'Muted' : 'Audio'}</span>
-                      </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={togglePlayVideo}
+                          className="h-9 w-9 rounded-lg bg-emerald-600 hover:bg-emerald-500 flex items-center justify-center cursor-pointer"
+                          aria-label={videoPlaying ? 'Pause video preview' : 'Play video preview'}
+                        >
+                          {videoPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                        </button>
+                        <span className="text-[11px] font-mono tabular-nums text-slate-300">
+                          {formatSec(videoCurrentTime)} / {formatSec(videoDuration)}
+                        </span>
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveSnapshotAsPhotoFromVideo()}
-                        className="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Camera className="h-3.5 w-3.5 text-sky-400" />
-                        <span>Grab Frame</span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateVideoEdits({ mutedAudio: !activeDraft.videoEdits.mutedAudio })
+                          }
+                          className="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {activeDraft.videoEdits.mutedAudio ? (
+                            <VolumeX className="h-3.5 w-3.5 text-amber-400" />
+                          ) : (
+                            <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+                          )}
+                          <span>{activeDraft.videoEdits.mutedAudio ? 'Muted' : 'Audio'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveSnapshotAsPhotoFromVideo()}
+                          className="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Camera className="h-3.5 w-3.5 text-sky-400" />
+                          <span>Grab Frame</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1491,7 +2142,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
 
               {/* Bottom Stage Quick Metadata */}
               <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-[11px] text-slate-400">
-                <span className="font-mono">
+                <span className="font-mono tabular-nums">
                   {activeDraft.kind === 'image'
                     ? `${Math.round((previewDataUrl || activeDraft.sourceDataUrl).length / 1024)} KB JPEG`
                     : `${Math.round(
@@ -1511,18 +2162,19 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
             </div>
 
             {/* Right Controls & Instant Publish Rail */}
-            <div className="w-full lg:w-[400px] border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 flex flex-col bg-white dark:bg-[#121923] max-h-[50vh] lg:max-h-none">
-              {/* Tool Tabs */}
-              <div className="grid grid-cols-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0D131B] shrink-0">
+            <div className="w-full lg:w-[420px] border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 flex flex-col bg-white dark:bg-[#111822] max-h-[50vh] lg:max-h-none">
+              {/* 5 Crisp Studio Tool Tabs */}
+              <div className="grid grid-cols-5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B1017] shrink-0">
                 {[
-                  { id: 'adjust', label: 'Filters', icon: Sliders },
+                  { id: 'adjust', label: 'Look', icon: Sliders },
                   {
                     id: 'crop',
                     label: activeDraft.kind === 'video' ? 'Trim' : 'Crop',
                     icon: activeDraft.kind === 'video' ? Scissors : Crop,
                   },
+                  { id: 'draw', label: 'Draw', icon: PenTool },
                   { id: 'text', label: 'Text', icon: Type },
-                  { id: 'publish', label: 'Publish', icon: Send },
+                  { id: 'publish', label: 'Share', icon: Send },
                 ].map((tab) => {
                   const Icon = tab.icon;
                   const active = activeToolTab === tab.id;
@@ -1530,14 +2182,17 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                     <button
                       key={tab.id}
                       type="button"
-                      onClick={() => setActiveToolTab(tab.id as typeof activeToolTab)}
-                      className={`min-h-[42px] flex items-center justify-center gap-1.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
+                      onClick={() => {
+                        setActiveToolTab(tab.id as typeof activeToolTab);
+                        if (tab.id !== 'draw') setPenModeActive(false);
+                      }}
+                      className={`min-h-[44px] px-1 flex items-center justify-center gap-1 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         active
-                          ? 'border-emerald-500 text-emerald-600 dark:text-emerald-400 bg-white dark:bg-[#121923]'
+                          ? 'border-emerald-500 text-emerald-600 dark:text-emerald-400 bg-white dark:bg-[#111822]'
                           : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                       }`}
                     >
-                      <Icon className="h-3.5 w-3.5" />
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
                       <span>{tab.label}</span>
                     </button>
                   );
@@ -1551,14 +2206,17 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                          Color Filter Preset
+                          Color Looks &amp; Filters
                         </span>
                         <button
                           type="button"
                           onClick={() =>
                             activeDraft.kind === 'image'
                               ? updateImageEdits({ ...DEFAULT_IMAGE_EDITS })
-                              : updateVideoEdits({ ...DEFAULT_VIDEO_EDITS, trimEndSec: Math.min(30, videoDuration) })
+                              : updateVideoEdits({
+                                  ...DEFAULT_VIDEO_EDITS,
+                                  trimEndSec: Math.min(30, videoDuration),
+                                })
                           }
                           className="text-[11px] text-slate-500 hover:text-emerald-500 inline-flex items-center gap-1 cursor-pointer"
                         >
@@ -1566,13 +2224,21 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                           Reset All
                         </button>
                       </div>
-                      <div className="grid grid-cols-4 gap-1.5">
+
+                      {/* Visual Filter Swatches */}
+                      <div className="grid grid-cols-4 gap-2">
                         {FILTER_PRESETS.map((preset) => {
                           const currentPreset =
                             activeDraft.kind === 'image'
                               ? activeDraft.imageEdits.filterPreset
                               : activeDraft.videoEdits.filterPreset;
                           const selected = currentPreset === preset.id;
+                          const swatchFilter = buildFilterCssString({
+                            filterPreset: preset.id,
+                            brightness: 100,
+                            contrast: 100,
+                            saturate: 100,
+                          });
                           return (
                             <button
                               key={preset.id}
@@ -1582,13 +2248,36 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                                   ? updateImageEdits({ filterPreset: preset.id })
                                   : updateVideoEdits({ filterPreset: preset.id })
                               }
-                              className={`min-h-[34px] px-2 rounded-lg border text-[11px] font-medium cursor-pointer ${
+                              className={`rounded-xl overflow-hidden border text-center transition-all cursor-pointer ${
                                 selected
-                                  ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
-                                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                  ? 'border-emerald-500 ring-1 ring-emerald-500 bg-emerald-500/10'
+                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B1017]'
                               }`}
                             >
-                              {preset.label}
+                              <div className="h-10 w-full overflow-hidden bg-slate-800">
+                                {activeDraft.kind === 'image' ? (
+                                  <img
+                                    src={activeDraft.sourceDataUrl}
+                                    alt=""
+                                    style={{ filter: swatchFilter }}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div
+                                    style={{ filter: swatchFilter }}
+                                    className="h-full w-full bg-gradient-to-br from-emerald-500 via-sky-500 to-amber-500"
+                                  />
+                                )}
+                              </div>
+                              <div
+                                className={`py-1 text-[10px] truncate px-1 ${
+                                  selected
+                                    ? 'font-bold text-emerald-700 dark:text-emerald-300'
+                                    : 'font-medium text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                {preset.label}
+                              </div>
                             </button>
                           );
                         })}
@@ -1608,8 +2297,8 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                               : activeDraft.videoEdits.brightness,
                           onChange: (val: number) =>
                             activeDraft.kind === 'image'
-                              ? updateImageEdits({ brightness: val })
-                              : updateVideoEdits({ brightness: val }),
+                              ? updateImageEdits({ brightness: val }, false)
+                              : updateVideoEdits({ brightness: val }, false),
                         },
                         {
                           label: 'Contrast',
@@ -1621,8 +2310,8 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                               : activeDraft.videoEdits.contrast,
                           onChange: (val: number) =>
                             activeDraft.kind === 'image'
-                              ? updateImageEdits({ contrast: val })
-                              : updateVideoEdits({ contrast: val }),
+                              ? updateImageEdits({ contrast: val }, false)
+                              : updateVideoEdits({ contrast: val }, false),
                         },
                         {
                           label: 'Saturation',
@@ -1634,8 +2323,8 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                               : activeDraft.videoEdits.saturate,
                           onChange: (val: number) =>
                             activeDraft.kind === 'image'
-                              ? updateImageEdits({ saturate: val })
-                              : updateVideoEdits({ saturate: val }),
+                              ? updateImageEdits({ saturate: val }, false)
+                              : updateVideoEdits({ saturate: val }, false),
                         },
                       ].map((slider) => (
                         <label key={slider.label} className="block space-y-1">
@@ -1674,7 +2363,26 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                               min={0}
                               max={100}
                               value={activeDraft.imageEdits.warmth}
-                              onChange={(e) => updateImageEdits({ warmth: Number(e.target.value) })}
+                              onChange={(e) => updateImageEdits({ warmth: Number(e.target.value) }, false)}
+                              className="w-full accent-emerald-600 cursor-pointer"
+                            />
+                          </label>
+
+                          <label className="block space-y-1">
+                            <div className="flex justify-between text-[11px]">
+                              <span className="font-medium text-slate-600 dark:text-slate-300">
+                                Matte Film Fade
+                              </span>
+                              <span className="font-mono tabular-nums text-slate-400">
+                                {activeDraft.imageEdits.fade ?? 0}%
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={40}
+                              value={activeDraft.imageEdits.fade ?? 0}
+                              onChange={(e) => updateImageEdits({ fade: Number(e.target.value) }, false)}
                               className="w-full accent-emerald-600 cursor-pointer"
                             />
                           </label>
@@ -1693,7 +2401,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                               min={0}
                               max={80}
                               value={activeDraft.imageEdits.vignette}
-                              onChange={(e) => updateImageEdits({ vignette: Number(e.target.value) })}
+                              onChange={(e) => updateImageEdits({ vignette: Number(e.target.value) }, false)}
                               className="w-full accent-emerald-600 cursor-pointer"
                             />
                           </label>
@@ -1712,7 +2420,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                               min={0}
                               max={8}
                               value={activeDraft.imageEdits.blur}
-                              onChange={(e) => updateImageEdits({ blur: Number(e.target.value) })}
+                              onChange={(e) => updateImageEdits({ blur: Number(e.target.value) }, false)}
                               className="w-full accent-emerald-600 cursor-pointer"
                             />
                           </label>
@@ -1749,7 +2457,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                               updateVideoEdits({ rotation: next });
                             }
                           }}
-                          className="min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <RotateCw className="h-3.5 w-3.5" />
                           Rotate 90°
@@ -1761,7 +2469,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                               ? updateImageEdits({ flipH: !activeDraft.imageEdits.flipH })
                               : updateVideoEdits({ flipH: !activeDraft.videoEdits.flipH })
                           }
-                          className="min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <FlipHorizontal2 className="h-3.5 w-3.5" />
                           Flip H
@@ -1770,7 +2478,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                           <button
                             type="button"
                             onClick={() => updateImageEdits({ flipV: !activeDraft.imageEdits.flipV })}
-                            className="min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <FlipVertical2 className="h-3.5 w-3.5" />
                             Flip V
@@ -1778,8 +2486,10 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => updateVideoEdits({ mutedAudio: !activeDraft.videoEdits.mutedAudio })}
-                            className="min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            onClick={() =>
+                              updateVideoEdits({ mutedAudio: !activeDraft.videoEdits.mutedAudio })
+                            }
+                            className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             {activeDraft.videoEdits.mutedAudio ? (
                               <VolumeX className="h-3.5 w-3.5" />
@@ -1804,7 +2514,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                                 key={ap.id}
                                 type="button"
                                 onClick={() => updateImageEdits({ aspect: ap.id })}
-                                className={`min-h-[34px] rounded-lg border text-[11px] font-medium cursor-pointer ${
+                                className={`min-h-[36px] rounded-lg border text-[11px] font-medium cursor-pointer ${
                                   activeDraft.imageEdits.aspect === ap.id
                                     ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
                                     : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
@@ -1814,6 +2524,83 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                               </button>
                             ))}
                           </div>
+                        </div>
+
+                        {/* Zoom & Framing Controls */}
+                        <div className="space-y-2.5 pt-1 border-t border-slate-200 dark:border-slate-800">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                              Zoom &amp; Framing
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => updateImageEdits({ zoom: 100, panX: 0, panY: 0, roundedPx: 0 })}
+                              className="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                            >
+                              Reset Framing
+                            </button>
+                          </div>
+
+                          <label className="block space-y-1">
+                            <div className="flex justify-between text-[11px]">
+                              <span>Zoom</span>
+                              <span className="font-mono tabular-nums">{activeDraft.imageEdits.zoom ?? 100}%</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={100}
+                              max={200}
+                              value={activeDraft.imageEdits.zoom ?? 100}
+                              onChange={(e) => updateImageEdits({ zoom: Number(e.target.value) }, false)}
+                              className="w-full accent-emerald-600 cursor-pointer"
+                            />
+                          </label>
+
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <label className="block space-y-1">
+                              <div className="flex justify-between text-[11px]">
+                                <span>Pan Horizontal</span>
+                                <span className="font-mono tabular-nums">{activeDraft.imageEdits.panX ?? 0}%</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={-45}
+                                max={45}
+                                value={activeDraft.imageEdits.panX ?? 0}
+                                onChange={(e) => updateImageEdits({ panX: Number(e.target.value) }, false)}
+                                className="w-full accent-emerald-600 cursor-pointer"
+                              />
+                            </label>
+                            <label className="block space-y-1">
+                              <div className="flex justify-between text-[11px]">
+                                <span>Pan Vertical</span>
+                                <span className="font-mono tabular-nums">{activeDraft.imageEdits.panY ?? 0}%</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={-45}
+                                max={45}
+                                value={activeDraft.imageEdits.panY ?? 0}
+                                onChange={(e) => updateImageEdits({ panY: Number(e.target.value) }, false)}
+                                className="w-full accent-emerald-600 cursor-pointer"
+                              />
+                            </label>
+                          </div>
+
+                          <label className="block space-y-1">
+                            <div className="flex justify-between text-[11px]">
+                              <span>Corner Rounding</span>
+                              <span className="font-mono tabular-nums">{activeDraft.imageEdits.roundedPx ?? 0}px</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={48}
+                              value={activeDraft.imageEdits.roundedPx ?? 0}
+                              onChange={(e) => updateImageEdits({ roundedPx: Number(e.target.value) }, false)}
+                              className="w-full accent-emerald-600 cursor-pointer"
+                            />
+                          </label>
                         </div>
 
                         <div className="space-y-2">
@@ -1854,7 +2641,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                               max={94}
                               value={activeDraft.imageEdits.qualityPct}
                               onChange={(e) =>
-                                updateImageEdits({ qualityPct: Number(e.target.value) })
+                                updateImageEdits({ qualityPct: Number(e.target.value) }, false)
                               }
                               className="w-full accent-emerald-600 cursor-pointer"
                             />
@@ -1865,18 +2652,18 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                               Resolution
                             </span>
                             <div className="flex gap-1">
-                              {([640, 960, 1280] as const).map((dim) => (
+                              {([640, 960, 1280, 1920] as const).map((dim) => (
                                 <button
                                   key={dim}
                                   type="button"
                                   onClick={() => updateImageEdits({ maxDimPx: dim })}
-                                  className={`px-2 py-1 rounded-md border text-[11px] cursor-pointer ${
+                                  className={`px-2 py-1 rounded-md border text-[11px] font-mono cursor-pointer ${
                                     activeDraft.imageEdits.maxDimPx === dim
                                       ? 'border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-semibold'
                                       : 'border-slate-200 dark:border-slate-700 text-slate-500'
                                   }`}
                                 >
-                                  {dim}px
+                                  {dim}
                                 </button>
                               ))}
                             </div>
@@ -1887,33 +2674,28 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                       <>
                         {/* Video Trim & Speed */}
                         <div className="space-y-2.5">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-semibold text-slate-700 dark:text-slate-200">
-                              Trim Clip ({formatSec(activeDraft.videoEdits.trimEndSec - activeDraft.videoEdits.trimStartSec)})
+                          <div className="flex items-center justify-between text-xs gap-2">
+                            <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+                              Clip Length ({formatSec(activeDraft.videoEdits.trimEndSec - activeDraft.videoEdits.trimStartSec)})
                             </span>
                             <div className="flex gap-1">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateVideoEdits({
-                                    trimEndSec: Math.min(videoDuration, activeDraft.videoEdits.trimStartSec + 30),
-                                  })
-                                }
-                                className="px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 text-[10px] font-medium cursor-pointer"
-                              >
-                                ≤ 30s
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateVideoEdits({
-                                    trimEndSec: Math.min(videoDuration, activeDraft.videoEdits.trimStartSec + 60),
-                                  })
-                                }
-                                className="px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 text-[10px] font-medium cursor-pointer"
-                              >
-                                ≤ 60s
-                              </button>
+                              {[5, 15, 30, 60].map((secPreset) => (
+                                <button
+                                  key={secPreset}
+                                  type="button"
+                                  onClick={() =>
+                                    updateVideoEdits({
+                                      trimEndSec: Math.min(
+                                        videoDuration,
+                                        activeDraft.videoEdits.trimStartSec + secPreset
+                                      ),
+                                    })
+                                  }
+                                  className="px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 text-[10px] font-mono font-medium cursor-pointer hover:border-emerald-500"
+                                >
+                                  {secPreset}s
+                                </button>
+                              ))}
                             </div>
                           </div>
 
@@ -1932,7 +2714,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                               value={activeDraft.videoEdits.trimStartSec}
                               onChange={(e) => {
                                 const v = Number(e.target.value);
-                                updateVideoEdits({ trimStartSec: v });
+                                updateVideoEdits({ trimStartSec: v }, false);
                                 if (videoRef.current) videoRef.current.currentTime = v;
                               }}
                               className="w-full accent-emerald-600 cursor-pointer"
@@ -1953,7 +2735,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                               step={0.5}
                               value={activeDraft.videoEdits.trimEndSec}
                               onChange={(e) =>
-                                updateVideoEdits({ trimEndSec: Number(e.target.value) })
+                                updateVideoEdits({ trimEndSec: Number(e.target.value) }, false)
                               }
                               className="w-full accent-emerald-600 cursor-pointer"
                             />
@@ -1970,7 +2752,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                                 key={rate}
                                 type="button"
                                 onClick={() => updateVideoEdits({ playbackRate: rate })}
-                                className={`min-h-[32px] rounded-lg border text-[11px] font-mono cursor-pointer ${
+                                className={`min-h-[34px] rounded-lg border text-[11px] font-mono cursor-pointer ${
                                   activeDraft.videoEdits.playbackRate === rate
                                     ? 'border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-semibold'
                                     : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
@@ -1990,7 +2772,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                             <button
                               type="button"
                               onClick={() => updateVideoEdits({ exportPreset: 'standard' })}
-                              className={`min-h-[34px] rounded-lg border text-[11px] font-medium cursor-pointer ${
+                              className={`min-h-[36px] rounded-lg border text-[11px] font-medium cursor-pointer ${
                                 activeDraft.videoEdits.exportPreset === 'standard'
                                   ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
                                   : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
@@ -2001,7 +2783,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                             <button
                               type="button"
                               onClick={() => updateVideoEdits({ exportPreset: 'compact' })}
-                              className={`min-h-[34px] rounded-lg border text-[11px] font-medium cursor-pointer ${
+                              className={`min-h-[36px] rounded-lg border text-[11px] font-medium cursor-pointer ${
                                 activeDraft.videoEdits.exportPreset === 'compact'
                                   ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
                                   : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
@@ -2016,17 +2798,17 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                           type="button"
                           disabled={renderingVideo}
                           onClick={() => void handleRenderVideoPreviewClick()}
-                          className="w-full min-h-[38px] rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                          className="w-full min-h-[40px] rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                         >
                           {renderingVideo ? (
                             <>
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              <span>Rendering Video ({renderProgress}%)...</span>
+                              <span>Rendering Clip ({renderProgress}%)...</span>
                             </>
                           ) : (
                             <>
                               <Film className="h-3.5 w-3.5" />
-                              <span>Render &amp; Save Edited Clip to Draft</span>
+                              <span>Render &amp; Save Edited Clip</span>
                             </>
                           )}
                         </button>
@@ -2035,8 +2817,198 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                   </>
                 )}
 
+                {activeToolTab === 'draw' && (
+                  <div className="space-y-4">
+                    {/* Freehand Pen Tool (Images) */}
+                    {activeDraft.kind === 'image' && (
+                      <div className="space-y-2.5 pb-3 border-b border-slate-200 dark:border-slate-800">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            Freehand Draw on Photo
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPenModeActive((v) => !v)}
+                            className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                              penModeActive
+                                ? 'bg-emerald-600 text-white'
+                                : 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            <PenTool className="h-3.5 w-3.5" />
+                            <span>{penModeActive ? 'Drawing Active' : 'Enable Pen'}</span>
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {DRAW_COLORS.map((clr) => (
+                            <button
+                              key={clr}
+                              type="button"
+                              onClick={() => {
+                                setPenColor(clr);
+                                setPenModeActive(true);
+                              }}
+                              aria-label={`Pen color ${clr}`}
+                              style={{ backgroundColor: clr }}
+                              className={`h-7 w-7 rounded-full border-2 cursor-pointer ${
+                                penColor === clr
+                                  ? 'border-emerald-500 scale-110'
+                                  : 'border-slate-300 dark:border-slate-700'
+                              }`}
+                            />
+                          ))}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            {[3, 6, 12].map((w) => (
+                              <button
+                                key={w}
+                                type="button"
+                                onClick={() => {
+                                  setPenWidth(w);
+                                  setPenModeActive(true);
+                                }}
+                                className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-medium cursor-pointer ${
+                                  penWidth === w
+                                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
+                                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                {w === 3 ? 'Fine' : w === 6 ? 'Medium' : 'Bold'}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={!(activeDraft.imageEdits.drawStrokes || []).length}
+                              onClick={() =>
+                                updateImageEdits({
+                                  drawStrokes: (activeDraft.imageEdits.drawStrokes || []).slice(0, -1),
+                                })
+                              }
+                              className="min-h-[30px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] disabled:opacity-40 cursor-pointer"
+                            >
+                              Undo Stroke
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!(activeDraft.imageEdits.drawStrokes || []).length}
+                              onClick={() => updateImageEdits({ drawStrokes: [] })}
+                              className="min-h-[30px] px-2.5 rounded-lg border border-rose-500/30 text-rose-600 dark:text-rose-400 text-[11px] disabled:opacity-40 cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Emoji Stickers */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">
+                          <Smile className="h-3.5 w-3.5 text-emerald-500" />
+                          Tap to Add Stickers (Drag on stage)
+                        </span>
+                        {activeStickers.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (activeDraft.kind === 'image') updateImageEdits({ stickers: [] });
+                              else updateVideoEdits({ stickers: [] });
+                              setSelectedStickerId(null);
+                            }}
+                            className="text-[11px] text-rose-500 hover:underline cursor-pointer"
+                          >
+                            Remove All
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-8 gap-1.5">
+                        {STUDIO_STICKERS.map((em) => (
+                          <button
+                            key={em}
+                            type="button"
+                            onClick={() => handleAddSticker(em)}
+                            className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-emerald-500 hover:bg-emerald-500/10 text-lg flex items-center justify-center cursor-pointer"
+                          >
+                            {em}
+                          </button>
+                        ))}
+                      </div>
+
+                      {selectedSticker && (
+                        <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#0B1017] border border-slate-200 dark:border-slate-800 space-y-2">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium text-slate-700 dark:text-slate-200">
+                              Selected Sticker: {selectedSticker.emoji}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (activeDraft.kind === 'image') {
+                                  updateImageEdits({
+                                    stickers: activeStickers.filter((s) => s.id !== selectedSticker.id),
+                                  });
+                                } else {
+                                  updateVideoEdits({
+                                    stickers: activeStickers.filter((s) => s.id !== selectedSticker.id),
+                                  });
+                                }
+                                setSelectedStickerId(null);
+                              }}
+                              className="text-[11px] text-rose-500 hover:underline cursor-pointer"
+                            >
+                              Delete Sticker
+                            </button>
+                          </div>
+                          <label className="block space-y-1">
+                            <div className="flex justify-between text-[11px]">
+                              <span>Sticker Size</span>
+                              <span className="font-mono tabular-nums">{selectedSticker.sizePx}px</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={24}
+                              max={96}
+                              value={selectedSticker.sizePx}
+                              onChange={(e) => {
+                                const sz = Number(e.target.value);
+                                if (activeDraft.kind === 'image') {
+                                  updateImageEdits(
+                                    {
+                                      stickers: activeStickers.map((s) =>
+                                        s.id === selectedSticker.id ? { ...s, sizePx: sz } : s
+                                      ),
+                                    },
+                                    false
+                                  );
+                                } else {
+                                  updateVideoEdits(
+                                    {
+                                      stickers: activeStickers.map((s) =>
+                                        s.id === selectedSticker.id ? { ...s, sizePx: sz } : s
+                                      ),
+                                    },
+                                    false
+                                  );
+                                }
+                              }}
+                              className="w-full accent-emerald-600 cursor-pointer"
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {activeToolTab === 'text' && (
-                  <div className="space-y-3">
+                  <div className="space-y-3.5">
                     <label className="block space-y-1">
                       <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                         Overlay Text / Watermark
@@ -2044,51 +3016,89 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                       <input
                         type="text"
                         maxLength={80}
-                        placeholder="Add sticker title or watermark..."
-                        value={
-                          activeDraft.kind === 'image'
-                            ? activeDraft.imageEdits.overlayText
-                            : activeDraft.videoEdits.overlayText
-                        }
+                        placeholder="Add headline, date stamp, or watermark..."
+                        value={currentOverlayText}
                         onChange={(e) =>
                           activeDraft.kind === 'image'
-                            ? updateImageEdits({ overlayText: e.target.value })
-                            : updateVideoEdits({ overlayText: e.target.value })
+                            ? updateImageEdits({ overlayText: e.target.value }, false)
+                            : updateVideoEdits({ overlayText: e.target.value }, false)
                         }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F14] text-xs text-slate-900 dark:text-white"
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F14] text-xs text-slate-900 dark:text-white"
                       />
                     </label>
+
+                    <div className="space-y-1.5">
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Font Style
+                      </span>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {FONT_FAMILIES.map((fn) => (
+                          <button
+                            key={fn.id}
+                            type="button"
+                            onClick={() =>
+                              activeDraft.kind === 'image'
+                                ? updateImageEdits({ overlayFont: fn.id })
+                                : updateVideoEdits({ overlayFont: fn.id })
+                            }
+                            style={{ fontFamily: fn.cssFont }}
+                            className={`min-h-[34px] rounded-lg border text-xs cursor-pointer ${
+                              currentOverlayFont === fn.id
+                                ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {fn.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
 
                     <div className="space-y-1.5">
                       <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                         Position
                       </span>
                       <div className="grid grid-cols-3 gap-1.5">
-                        {(['top', 'center', 'bottom'] as MediaOverlayPosition[]).map((pos) => {
-                          const currentPos =
-                            activeDraft.kind === 'image'
-                              ? activeDraft.imageEdits.overlayPos
-                              : activeDraft.videoEdits.overlayPos;
-                          return (
-                            <button
-                              key={pos}
-                              type="button"
-                              onClick={() =>
-                                activeDraft.kind === 'image'
-                                  ? updateImageEdits({ overlayPos: pos })
-                                  : updateVideoEdits({ overlayPos: pos })
-                              }
-                              className={`min-h-[34px] rounded-lg border text-xs capitalize cursor-pointer ${
-                                currentPos === pos
-                                  ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
-                                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                              }`}
-                            >
-                              {pos}
-                            </button>
-                          );
-                        })}
+                        {(['top', 'center', 'bottom'] as MediaOverlayPosition[]).map((pos) => (
+                          <button
+                            key={pos}
+                            type="button"
+                            onClick={() =>
+                              activeDraft.kind === 'image'
+                                ? updateImageEdits({ overlayPos: pos })
+                                : updateVideoEdits({ overlayPos: pos })
+                            }
+                            className={`min-h-[34px] rounded-lg border text-xs capitalize cursor-pointer ${
+                              currentOverlayPos === pos
+                                ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {pos}
+                          </button>
+                        ))}
                       </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Background Box
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          activeDraft.kind === 'image'
+                            ? updateImageEdits({ overlayBg: !currentOverlayBg })
+                            : updateVideoEdits({ overlayBg: !currentOverlayBg })
+                        }
+                        className={`min-h-[32px] px-3 rounded-lg border text-xs font-medium cursor-pointer ${
+                          currentOverlayBg
+                            ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {currentOverlayBg ? 'Backdrop On' : 'Clean Shadow'}
+                      </button>
                     </div>
 
                     <div className="space-y-1.5">
@@ -2096,32 +3106,24 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                         Text Color
                       </span>
                       <div className="flex flex-wrap gap-2">
-                        {['#ffffff', '#fde047', '#34d399', '#38bdf8', '#fb7185', '#0f172a'].map(
-                          (clr) => {
-                            const currentClr =
+                        {DRAW_COLORS.map((clr) => (
+                          <button
+                            key={clr}
+                            type="button"
+                            onClick={() =>
                               activeDraft.kind === 'image'
-                                ? activeDraft.imageEdits.overlayColor
-                                : activeDraft.videoEdits.overlayColor;
-                            return (
-                              <button
-                                key={clr}
-                                type="button"
-                                onClick={() =>
-                                  activeDraft.kind === 'image'
-                                    ? updateImageEdits({ overlayColor: clr })
-                                    : updateVideoEdits({ overlayColor: clr })
-                                }
-                                aria-label={`Text color ${clr}`}
-                                style={{ backgroundColor: clr }}
-                                className={`h-7 w-7 rounded-full border-2 cursor-pointer ${
-                                  currentClr === clr
-                                    ? 'border-emerald-500 scale-110'
-                                    : 'border-slate-300 dark:border-slate-700'
-                                }`}
-                              />
-                            );
-                          }
-                        )}
+                                ? updateImageEdits({ overlayColor: clr })
+                                : updateVideoEdits({ overlayColor: clr })
+                            }
+                            aria-label={`Text color ${clr}`}
+                            style={{ backgroundColor: clr }}
+                            className={`h-7 w-7 rounded-full border-2 cursor-pointer ${
+                              currentOverlayColor === clr
+                                ? 'border-emerald-500 scale-110'
+                                : 'border-slate-300 dark:border-slate-700'
+                            }`}
+                          />
+                        ))}
                       </div>
                     </div>
 
@@ -2141,7 +3143,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                           max={48}
                           value={activeDraft.imageEdits.overlaySizePx}
                           onChange={(e) =>
-                            updateImageEdits({ overlaySizePx: Number(e.target.value) })
+                            updateImageEdits({ overlaySizePx: Number(e.target.value) }, false)
                           }
                           className="w-full accent-emerald-600 cursor-pointer"
                         />
@@ -2215,13 +3217,13 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                                   targetDestination: dest.id as DraftTargetDestination,
                                 })
                               }
-                              className={`min-h-[38px] px-2 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                              className={`min-h-[38px] px-2 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
                                 selected
                                   ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                                   : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                               }`}
                             >
-                              <Icon className="h-3.5 w-3.5" />
+                              <Icon className="h-3.5 w-3.5 shrink-0" />
                               <span>{dest.label}</span>
                             </button>
                           );
@@ -2310,7 +3312,7 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
               </div>
 
               {/* Sticky Footer Action Bar */}
-              <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B1017] space-y-2 shrink-0">
+              <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090E14] space-y-2 shrink-0">
                 {onApplyToActiveComposer && (
                   <button
                     type="button"
@@ -2328,12 +3330,12 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                     type="button"
                     disabled={publishing || renderingVideo}
                     onClick={() => void handlePublish('post')}
-                    className="min-h-[40px] px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="min-h-[42px] px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-50"
                   >
                     {publishing && activeDraft.targetDestination === 'post' ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <Globe2 className="h-3.5 w-3.5" />
+                      <Globe2 className="h-3.5 w-3.5 shrink-0" />
                     )}
                     <span>Post Now</span>
                   </button>
@@ -2342,12 +3344,12 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                     type="button"
                     disabled={publishing || renderingVideo}
                     onClick={() => void handlePublish('status')}
-                    className="min-h-[40px] px-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="min-h-[42px] px-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-50"
                   >
                     {publishing && activeDraft.targetDestination === 'status' ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <Clock className="h-3.5 w-3.5" />
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
                     )}
                     <span>Status</span>
                   </button>
@@ -2356,12 +3358,12 @@ export const MediaEditorModal: React.FC<MediaEditorModalProps> = ({
                     type="button"
                     disabled={publishing || renderingVideo || chats.length === 0}
                     onClick={() => void handlePublish('chat')}
-                    className="min-h-[40px] px-2 rounded-xl bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="min-h-[42px] px-2 rounded-xl bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-50"
                   >
                     {publishing && activeDraft.targetDestination === 'chat' ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <Send className="h-3.5 w-3.5" />
+                      <Send className="h-3.5 w-3.5 shrink-0" />
                     )}
                     <span>Chat</span>
                   </button>

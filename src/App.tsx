@@ -3305,29 +3305,45 @@ function ClearLineApp() {
           </p>
         </div>
       )}
-      <VoiceCallOverlay
-        activeCall={voiceCall.activeCall}
-        incomingCall={voiceCall.incomingCall}
-        audioLevel={voiceCall.audioLevel}
-        callError={voiceCall.callError}
-        localStream={voiceCall.localStream}
-        remoteStream={voiceCall.remoteStream}
-        videoEffects={voiceCall.videoEffects}
-        audioPrefs={voiceCall.audioPrefs}
-        callQualityStats={voiceCall.callQualityStats}
-        onClearError={voiceCall.clearCallError}
-        onAnswer={() => void voiceCall.answerIncomingCall()}
-        onDecline={() => void voiceCall.declineIncomingCall()}
-        onEnd={() => void voiceCall.endActiveCall()}
-        onToggleMute={voiceCall.toggleMute}
-        onToggleHold={voiceCall.toggleHold}
-        onToggleSpeaker={voiceCall.toggleSpeaker}
-        onToggleVideo={voiceCall.toggleVideo}
-        onSwitchCamera={() => void voiceCall.switchCamera()}
-        onUpdateVideoEffects={voiceCall.updateVideoEffects}
-        onUpdateAudioPrefs={(prefs) => void voiceCall.updateAudioPrefs(prefs)}
-        onReconnect={() => void voiceCall.reconnectCall()}
-      />
+      {(() => {
+        const callPeerUid = voiceCall.activeCall
+          ? voiceCall.activeCall.direction === 'incoming' &&
+            voiceCall.activeCall.callerId !== firebaseUser.uid
+            ? voiceCall.activeCall.callerId
+            : chats
+                .find((c) => c.id === voiceCall.activeCall?.chatId)
+                ?.memberUids.find((u) => u !== firebaseUser.uid)
+          : voiceCall.incomingCall?.callerId;
+        const callPeerEntry = callPeerUid ? peerDirectories[callPeerUid] : undefined;
+        return (
+          <VoiceCallOverlay
+            activeCall={voiceCall.activeCall}
+            incomingCall={voiceCall.incomingCall}
+            audioLevel={voiceCall.audioLevel}
+            callError={voiceCall.callError}
+            localStream={voiceCall.localStream}
+            remoteStream={voiceCall.remoteStream}
+            peerAvatarDataUrl={callPeerEntry?.avatarDataUrl}
+            peerPhotoURL={callPeerEntry?.photoURL}
+            videoEffects={voiceCall.videoEffects}
+            audioPrefs={voiceCall.audioPrefs}
+            callQualityStats={voiceCall.callQualityStats}
+            onClearError={voiceCall.clearCallError}
+            onAnswer={() => void voiceCall.answerIncomingCall()}
+            onDecline={() => void voiceCall.declineIncomingCall()}
+            onEnd={() => void voiceCall.endActiveCall()}
+            onToggleMute={voiceCall.toggleMute}
+            onToggleHold={voiceCall.toggleHold}
+            onToggleSpeaker={voiceCall.toggleSpeaker}
+            onToggleVideo={voiceCall.toggleVideo}
+            onToggleScreenShare={() => void voiceCall.toggleScreenShare()}
+            onSwitchCamera={() => void voiceCall.switchCamera()}
+            onUpdateVideoEffects={voiceCall.updateVideoEffects}
+            onUpdateAudioPrefs={(prefs) => void voiceCall.updateAudioPrefs(prefs)}
+            onReconnect={() => void voiceCall.reconnectCall()}
+          />
+        );
+      })()}
 
       {peerPermissionNotice && (
         <div

@@ -198,10 +198,10 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
       />
 
       <div
-        className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 border ${
+        className={`flex items-center gap-2.5 rounded-2xl px-2 py-1.5 ${
           isMine
-            ? 'bg-emerald-700/50 border-emerald-400/30 text-white'
-            : 'bg-slate-100 dark:bg-[#0E131B] border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
+            ? 'bg-black/[0.06] dark:bg-black/25 text-[#111B21] dark:text-[#E9EDEF]'
+            : 'bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-[#E9EDEF]'
         }`}
       >
         <button
@@ -211,10 +211,10 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
             void togglePlay();
           }}
           aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
-          className={`min-h-[42px] min-w-[42px] rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+          className={`h-10 w-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95 ${
             isMine
-              ? 'bg-white text-emerald-700 hover:bg-emerald-50'
-              : 'bg-emerald-600 text-white hover:bg-emerald-500'
+              ? 'bg-[#008069] dark:bg-[#00A884] text-white hover:opacity-90'
+              : 'bg-[#008069] dark:bg-[#00A884] text-white hover:opacity-90'
           }`}
         >
           {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 ml-0.5" />}
@@ -234,7 +234,7 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
             aria-valuemax={Math.round(duration)}
             aria-valuenow={Math.round(currentTime)}
             tabIndex={0}
-            className="flex items-center gap-0.5 h-6 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400 rounded"
+            className="flex items-center gap-[3px] h-6 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#00A884] rounded"
           >
             {WAVEFORM_BARS.map((pct, idx) => {
               const barRatio = (idx + 1) / WAVEFORM_BARS.length;
@@ -246,10 +246,10 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
                   className={`flex-1 rounded-full transition-colors ${
                     active
                       ? isMine
-                        ? 'bg-white'
-                        : 'bg-emerald-500'
+                        ? 'bg-[#008069] dark:bg-[#53BDEB]'
+                        : 'bg-[#008069] dark:bg-[#00A884]'
                       : isMine
-                      ? 'bg-emerald-300/40'
+                      ? 'bg-black/20 dark:bg-white/30'
                       : 'bg-slate-300 dark:bg-slate-600'
                   }`}
                 />
@@ -259,9 +259,11 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
 
           <div className="flex items-center justify-between text-[11px] font-mono tabular-nums opacity-90">
             <span>
-              {formatAudioSeconds(currentTime)} / {formatAudioSeconds(duration)}
+              {isPlaying || currentTime > 0
+                ? formatAudioSeconds(currentTime)
+                : formatAudioSeconds(duration)}
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={(e) => {
@@ -269,9 +271,9 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
                   handleCycleSpeed();
                 }}
                 aria-label={`Change playback speed (currently ${speed}x)`}
-                className={`min-h-[28px] px-2 rounded-md font-semibold cursor-pointer ${
+                className={`min-h-[24px] px-2 rounded-full text-[10px] font-bold cursor-pointer ${
                   isMine
-                    ? 'bg-white/20 hover:bg-white/30 text-white'
+                    ? 'bg-black/10 hover:bg-black/15 dark:bg-white/20 dark:hover:bg-white/30 text-[#111B21] dark:text-white'
                     : 'bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700'
                 }`}
               >
@@ -283,7 +285,7 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
                 onClick={(e) => e.stopPropagation()}
                 aria-label="Download voice note"
                 title="Download"
-                className="min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-md opacity-85 hover:opacity-100"
+                className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded-full opacity-80 hover:opacity-100"
               >
                 <Download className="h-3.5 w-3.5" />
               </a>
@@ -292,8 +294,8 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
         </div>
       </div>
 
-      {/* On-Demand AI Transcription Row */}
-      <div className="flex items-center justify-between gap-2 text-[11px]">
+      {/* On-Demand Voice Transcription Row */}
+      <div className="flex items-center justify-between gap-2 text-[11px] px-0.5">
         <button
           type="button"
           disabled={transcribing}
@@ -303,8 +305,8 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
           }}
           className={`inline-flex items-center gap-1 font-medium cursor-pointer disabled:opacity-60 ${
             isMine
-              ? 'text-emerald-100 hover:text-white'
-              : 'text-emerald-600 dark:text-emerald-400 hover:underline'
+              ? 'text-[#008069] dark:text-[#7CE7D3] hover:underline'
+              : 'text-[#008069] dark:text-[#00A884] hover:underline'
           }`}
         >
           {transcribing ? (
@@ -312,7 +314,7 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
           ) : (
             <FileText className="h-3 w-3" />
           )}
-          <span>{transcribing ? 'Transcribing...' : transcript ? 'Re-transcribe' : 'Transcribe to text'}</span>
+          <span>{transcribing ? 'Transcribing...' : transcript ? 'Re-transcribe' : 'Transcribe'}</span>
         </button>
       </div>
 
@@ -321,8 +323,8 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
           dir="auto"
           className={`rounded-lg px-2.5 py-1.5 text-xs leading-relaxed ${
             isMine
-              ? 'bg-emerald-700/60 text-emerald-50 border border-emerald-400/25'
-              : 'bg-slate-100 dark:bg-[#0E131B] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+              ? 'bg-black/[0.06] dark:bg-black/25 text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/15'
+              : 'bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-[#E9EDEF] border border-[#E9EDEF] dark:border-[#222E35]'
           }`}
         >
           {transcript}
@@ -332,7 +334,7 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
       {transcribeError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-lg bg-rose-500/15 px-2.5 py-1 text-[11px] text-rose-100 dark:text-rose-300"
+          className="flex items-center justify-between gap-2 rounded-lg bg-rose-500/15 px-2.5 py-1 text-[11px] text-rose-700 dark:text-rose-300"
         >
           <span className="truncate">{transcribeError}</span>
           <button

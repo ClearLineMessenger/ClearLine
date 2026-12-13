@@ -220,10 +220,12 @@ export function resolveChatWallpaperStyle(
       };
     default:
       return {
-        backgroundStyle: {},
+        backgroundStyle: {
+          backgroundColor: isDark ? '#0B141A' : '#EFEAE2',
+        },
         dimLayerStyle: {},
         hasCustomWallpaper: false,
-        presetLabel: 'Clean Default',
+        presetLabel: 'WhatsApp Default',
       };
   }
 }
