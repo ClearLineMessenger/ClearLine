@@ -126,7 +126,7 @@ service cloud.firestore {
 
     function isValidUserPrivateProfile(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'biometricEnabled', 'pushEnabled', 'themePreference', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'locale', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'biometricEnabled', 'biometricCredentialId', 'pushEnabled', 'typingIndicatorsEnabled', 'readReceiptsEnabled', 'phoneNumber', 'onlineVisibility', 'onlineVisibleUids', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'archivedChatIds', 'customContactLists', 'themePreference', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'locale', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'biometricEnabled', 'biometricCredentialId', 'pushEnabled', 'typingIndicatorsEnabled', 'readReceiptsEnabled', 'phoneNumber', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'archivedChatIds', 'customContactLists', 'themePreference', 'createdAt', 'updatedAt']) &&
         data.uid is string && data.uid == userId && isValidId(data.uid) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
@@ -146,8 +146,10 @@ service cloud.firestore {
         (!('typingIndicatorsEnabled' in data) || data.typingIndicatorsEnabled is bool) &&
         (!('readReceiptsEnabled' in data) || data.readReceiptsEnabled is bool) &&
         (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 32)) &&
-        (!('onlineVisibility' in data) || data.onlineVisibility in ['everyone', 'contacts', 'nobody', 'specific']) &&
+        (!('onlineVisibility' in data) || data.onlineVisibility in ['everyone', 'contacts', 'except', 'nobody', 'specific']) &&
         (!('onlineVisibleUids' in data) || isValidStringArray(data.onlineVisibleUids, 100)) &&
+        (!('onlineExceptUids' in data) || isValidStringArray(data.onlineExceptUids, 100)) &&
+        (!('onlineShareMode' in data) || data.onlineShareMode in ['everyone', 'same_as_last_seen']) &&
         (!('profileVisibility' in data) || data.profileVisibility in ['public', 'private', 'specific']) &&
         (!('profileVisibleUids' in data) || isValidStringArray(data.profileVisibleUids, 100)) &&
         (!('allowSearchByUsername' in data) || data.allowSearchByUsername is bool) &&
@@ -224,7 +226,7 @@ service cloud.firestore {
 
     function isValidUserDirectoryEntry(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'publicKeyJwk', 'safetyFingerprint', 'presence', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'publicKeyJwk', 'safetyFingerprint', 'presence', 'onlineVisibility', 'onlineVisibleUids', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'publicKeyJwk', 'safetyFingerprint', 'presence', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'verifiedBadge', 'accountStatus', 'moderationNote', 'updatedAt']) &&
         data.uid is string && data.uid == userId && isValidId(data.uid) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         (!('username' in data) || isValidUsername(data.username)) &&
@@ -239,8 +241,10 @@ service cloud.firestore {
         data.publicKeyJwk is map && data.publicKeyJwk.keys().size() <= 12 &&
         data.safetyFingerprint is string && data.safetyFingerprint.size() >= 8 && data.safetyFingerprint.size() <= 128 &&
         data.presence in ['online', 'away', 'offline'] &&
-        (!('onlineVisibility' in data) || data.onlineVisibility in ['everyone', 'contacts', 'nobody', 'specific']) &&
+        (!('onlineVisibility' in data) || data.onlineVisibility in ['everyone', 'contacts', 'except', 'nobody', 'specific']) &&
         (!('onlineVisibleUids' in data) || isValidStringArray(data.onlineVisibleUids, 100)) &&
+        (!('onlineExceptUids' in data) || isValidStringArray(data.onlineExceptUids, 100)) &&
+        (!('onlineShareMode' in data) || data.onlineShareMode in ['everyone', 'same_as_last_seen']) &&
         (!('profileVisibility' in data) || data.profileVisibility in ['public', 'private', 'specific']) &&
         (!('profileVisibleUids' in data) || isValidStringArray(data.profileVisibleUids, 100)) &&
         (!('allowSearchByUsername' in data) || data.allowSearchByUsername is bool) &&
@@ -252,6 +256,9 @@ service cloud.firestore {
         (!('statusVisibility' in data) || data.statusVisibility in ['everyone', 'contacts', 'specific', 'nobody']) &&
         (!('statusVisibleUids' in data) || isValidStringArray(data.statusVisibleUids, 100)) &&
         (!('showSafetyNumberPublicly' in data) || data.showSafetyNumberPublicly is bool) &&
+        (!('verifiedBadge' in data) || data.verifiedBadge is bool) &&
+        (!('accountStatus' in data) || data.accountStatus in ['active', 'restricted', 'suspended']) &&
+        (!('moderationNote' in data) || (data.moderationNote is string && data.moderationNote.size() <= 300)) &&
         data.updatedAt is timestamp;
     }
 
@@ -437,11 +444,14 @@ service cloud.firestore {
 
     function isValidAdminRecord(data, adminUid) {
       return data.keys().hasAll(['uid', 'displayName', 'grantedBy', 'createdAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'grantedBy', 'role', 'teamTitle', 'createdAt', 'updatedAt']) &&
         data.uid is string && data.uid == adminUid && isValidId(data.uid) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         data.grantedBy is string && isValidId(data.grantedBy) &&
-        data.createdAt is timestamp;
+        (!('role' in data) || data.role in ['super_admin', 'moderator', 'support', 'operator']) &&
+        (!('teamTitle' in data) || (data.teamTitle is string && data.teamTitle.size() <= 60)) &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     function isValidWorkspaceSettings(data) {
@@ -878,7 +888,7 @@ service cloud.firestore {
         (!('profileCreatedAtMs' in existing()) || !('profileCreatedAtMs' in incoming()) || incoming().profileCreatedAtMs == existing().profileCreatedAtMs) &&
         (!('usernameChangeCount' in existing()) || !('usernameChangeCount' in incoming()) || incoming().usernameChangeCount >= existing().usernameChangeCount) &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'locale', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'biometricEnabled', 'biometricCredentialId', 'pushEnabled', 'typingIndicatorsEnabled', 'readReceiptsEnabled', 'phoneNumber', 'onlineVisibility', 'onlineVisibleUids', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'archivedChatIds', 'customContactLists', 'themePreference', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'locale', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'biometricEnabled', 'biometricCredentialId', 'pushEnabled', 'typingIndicatorsEnabled', 'readReceiptsEnabled', 'phoneNumber', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'archivedChatIds', 'customContactLists', 'themePreference', 'updatedAt']);
       allow delete: if false;
 
       // Saved E2EE contacts
@@ -1013,17 +1023,27 @@ service cloud.firestore {
     // 2. Public Key Directory (Zero PII)
     match /userDirectory/{userId} {
       allow get: if isValidId(userId) && isSignedIn();
-      allow list: if isSignedIn() && (existing().profileVisibility == 'public' || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().profileVisibility == 'public' || isAdmin());
       allow create: if isValidId(userId) && isVerifiedUser() && isOwner(userId) &&
         isValidUserDirectoryEntry(incoming(), userId) &&
+        !('verifiedBadge' in incoming()) &&
+        !('accountStatus' in incoming()) &&
+        !('moderationNote' in incoming()) &&
         incoming().updatedAt == request.time;
-      allow update: if isValidId(userId) && isVerifiedUser() && isOwner(userId) &&
+      allow update: if isValidId(userId) && isVerifiedUser() &&
         isValidUserDirectoryEntry(incoming(), userId) &&
         incoming().uid == existing().uid &&
-        (!('profileCreatedAtMs' in existing()) || !('profileCreatedAtMs' in incoming()) || incoming().profileCreatedAtMs == existing().profileCreatedAtMs) &&
-        (!('usernameChangeCount' in existing()) || !('usernameChangeCount' in incoming()) || incoming().usernameChangeCount >= existing().usernameChangeCount) &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'publicKeyJwk', 'safetyFingerprint', 'presence', 'onlineVisibility', 'onlineVisibleUids', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'updatedAt']);
+        incoming().updatedAt == request.time && (
+          (isOwner(userId) &&
+           (!('profileCreatedAtMs' in existing()) || !('profileCreatedAtMs' in incoming()) || incoming().profileCreatedAtMs == existing().profileCreatedAtMs) &&
+           (!('usernameChangeCount' in existing()) || !('usernameChangeCount' in incoming()) || incoming().usernameChangeCount >= existing().usernameChangeCount) &&
+           (!('verifiedBadge' in existing()) ? !('verifiedBadge' in incoming()) : incoming().verifiedBadge == existing().verifiedBadge) &&
+           (!('accountStatus' in existing()) ? !('accountStatus' in incoming()) : incoming().accountStatus == existing().accountStatus) &&
+           (!('moderationNote' in existing()) ? !('moderationNote' in incoming()) : incoming().moderationNote == existing().moderationNote) &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'publicKeyJwk', 'safetyFingerprint', 'presence', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'updatedAt'])) ||
+          (isAdmin() &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['verifiedBadge', 'accountStatus', 'moderationNote', 'updatedAt']))
+        );
       allow delete: if false;
     }
 
@@ -1105,12 +1125,19 @@ service cloud.firestore {
     // 4. Admin Role Grants, Workspace Settings, Announcements & Audit Logs
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && isSignedIn() && (request.auth.uid == adminUid || isAdmin());
-      allow list: if isBootstrappedAdmin();
+      allow list: if isAdmin();
       allow create: if isValidId(adminUid) && isAdmin() &&
         isValidAdminRecord(incoming(), adminUid) &&
         incoming().grantedBy == request.auth.uid &&
-        incoming().createdAt == request.time;
-      allow update: if false;
+        incoming().createdAt == request.time &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+      allow update: if isValidId(adminUid) && isAdmin() &&
+        isValidAdminRecord(incoming(), adminUid) &&
+        incoming().uid == existing().uid &&
+        incoming().grantedBy == existing().grantedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'teamTitle', 'displayName', 'updatedAt']);
       allow delete: if isValidId(adminUid) && isAdmin() && adminUid != request.auth.uid;
     }
 
@@ -1131,7 +1158,7 @@ service cloud.firestore {
 
     match /systemAnnouncements/{announcementId} {
       allow get: if isValidId(announcementId) && isSignedIn() && (existing().published == true || isAdmin());
-      allow list: if isSignedIn() && existing().published == true;
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
       allow create: if isValidId(announcementId) && isAdmin() &&
         isValidSystemAnnouncement(incoming()) &&
         incoming().authorId == request.auth.uid &&
@@ -1146,7 +1173,7 @@ service cloud.firestore {
 
     match /auditLogs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
-      allow list: if isBootstrappedAdmin();
+      allow list: if isAdmin();
       allow create: if isValidId(logId) && isAdmin() &&
         isValidAdminAuditLog(incoming()) &&
         incoming().actorId == request.auth.uid &&
@@ -1398,7 +1425,7 @@ service cloud.firestore {
         request.auth.uid in existing().get('allowedUids', []) ||
         isAdmin()
       );
-      allow list: if isSignedIn() && existing().active == true;
+      allow list: if isSignedIn() && (existing().active == true || isAdmin());
       allow create: if isValidId(statusId) && isVerifiedUser() &&
         isValidStatusPost(incoming()) &&
         incoming().authorId == request.auth.uid &&
@@ -1445,7 +1472,7 @@ service cloud.firestore {
     match /pages/{pageId} {
       allow get: if isValidId(pageId) && isSignedIn();
       allow list: if isSignedIn() &&
-        (existing().visibility == 'public' || existing().ownerId == request.auth.uid || request.auth.uid in existing().memberUids);
+        (existing().visibility == 'public' || existing().ownerId == request.auth.uid || request.auth.uid in existing().memberUids || isAdmin());
       allow create: if isValidId(pageId) && isVerifiedUser() &&
         isValidCommunityPage(incoming()) &&
         incoming().ownerId == request.auth.uid &&
@@ -1638,7 +1665,7 @@ service cloud.firestore {
     match /communityGroups/{groupId} {
       allow get: if isValidId(groupId) && isSignedIn();
       allow list: if isSignedIn() &&
-        (existing().visibility == 'public' || existing().ownerId == request.auth.uid || request.auth.uid in existing().memberUids);
+        (existing().visibility == 'public' || existing().ownerId == request.auth.uid || request.auth.uid in existing().memberUids || isAdmin());
       allow create: if isValidId(groupId) && isVerifiedUser() &&
         isValidCommunityGroup(incoming()) &&
         incoming().ownerId == request.auth.uid &&
@@ -1857,7 +1884,8 @@ service cloud.firestore {
       allow list: if isSignedIn() && (
         existing().audienceType == 'public' ||
         existing().authorId == request.auth.uid ||
-        request.auth.uid in existing().allowedUids
+        request.auth.uid in existing().allowedUids ||
+        isAdmin()
       );
       allow create: if isValidId(postId) && isVerifiedUser() &&
         isValidGlobalFeedPost(incoming()) &&
@@ -1933,7 +1961,7 @@ service cloud.firestore {
     // 11. User Support Tickets (Questions, Feedback, Feature Requests, Bug Reports)
     match /supportTickets/{ticketId} {
       allow get: if isValidId(ticketId) && isSignedIn() && (existing().authorId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().authorId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().authorId == request.auth.uid || isAdmin());
       allow create: if isValidId(ticketId) && isVerifiedUser() &&
         isValidSupportTicket(incoming()) &&
         incoming().authorId == request.auth.uid &&
@@ -1964,7 +1992,7 @@ service cloud.firestore {
     // 12. Safety & Moderation Reports (Posts, Profiles, Pages, Groups, Statuses)
     match /reports/{reportId} {
       allow get: if isValidId(reportId) && isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().reporterId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
       allow create: if isValidId(reportId) && isVerifiedUser() &&
         isValidContentReport(incoming()) &&
         incoming().reporterId == request.auth.uid &&

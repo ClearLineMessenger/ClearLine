@@ -32,9 +32,12 @@ export function resolveEffectivePresence(
   return entry.presence;
 }
 
-export function canViewerSeeOnlineStatus(
+export function canViewerSeeLastSeen(
   entry:
-    | Pick<UserDirectoryEntry, 'uid' | 'presence' | 'onlineVisibility' | 'onlineVisibleUids'>
+    | Pick<
+        UserDirectoryEntry,
+        'uid' | 'presence' | 'onlineVisibility' | 'onlineVisibleUids' | 'onlineExceptUids'
+      >
     | null
     | undefined,
   viewerUid: string,
@@ -47,15 +50,51 @@ export function canViewerSeeOnlineStatus(
   if (vis === 'contacts') {
     return Boolean(options?.isSavedContact);
   }
+  if (vis === 'except') {
+    if (!options?.isSavedContact) return false;
+    return !(Array.isArray(entry.onlineExceptUids) && entry.onlineExceptUids.includes(viewerUid));
+  }
   if (vis === 'specific') {
     return Array.isArray(entry.onlineVisibleUids) && entry.onlineVisibleUids.includes(viewerUid);
   }
   return true;
 }
 
+export function canViewerSeeOnlineStatus(
+  entry:
+    | Pick<
+        UserDirectoryEntry,
+        | 'uid'
+        | 'presence'
+        | 'onlineVisibility'
+        | 'onlineVisibleUids'
+        | 'onlineExceptUids'
+        | 'onlineShareMode'
+      >
+    | null
+    | undefined,
+  viewerUid: string,
+  options?: { isSavedContact?: boolean }
+): boolean {
+  if (!entry) return false;
+  if (entry.uid === viewerUid) return true;
+  if (entry.onlineShareMode === 'everyone') {
+    return true;
+  }
+  return canViewerSeeLastSeen(entry, viewerUid, options);
+}
+
 export function formatPeerLastSeenLabel(
   entry:
-    | (Pick<UserDirectoryEntry, 'uid' | 'presence' | 'onlineVisibility' | 'onlineVisibleUids'> & {
+    | (Pick<
+        UserDirectoryEntry,
+        | 'uid'
+        | 'presence'
+        | 'onlineVisibility'
+        | 'onlineVisibleUids'
+        | 'onlineExceptUids'
+        | 'onlineShareMode'
+      > & {
         updatedAt?: { toMillis?: () => number; seconds?: number } | number | null;
       })
     | null
@@ -65,15 +104,16 @@ export function formatPeerLastSeenLabel(
   nowMs = Date.now(),
   options?: { isSavedContact?: boolean }
 ): string {
-  if (!entry || !canViewerSeeOnlineStatus(entry, viewerUid, options)) {
-    return '';
-  }
+  if (!entry) return '';
   const effectivePresence = resolveEffectivePresence(entry, nowMs);
-  if (effectivePresence === 'online') {
-    return 'online';
+  if (effectivePresence === 'online' || effectivePresence === 'away') {
+    if (!canViewerSeeOnlineStatus(entry, viewerUid, options)) {
+      return '';
+    }
+    return effectivePresence;
   }
-  if (effectivePresence === 'away') {
-    return 'away';
+  if (!canViewerSeeLastSeen(entry, viewerUid, options)) {
+    return '';
   }
   const seenMs = extractTimestampMillis(entry.updatedAt);
   if (!seenMs || seenMs <= 0) {

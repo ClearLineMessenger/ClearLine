@@ -45,6 +45,7 @@ import type {
   CallPermission,
   GroupInvitePermission,
   MessagePermission,
+  OnlineShareMode,
   OnlineVisibility,
   ProfileVisibility,
   SocialProfileLink,
@@ -75,6 +76,8 @@ interface UserProfileModalProps {
     presence: UserPresence;
     onlineVisibility: OnlineVisibility;
     onlineVisibleUids: string[];
+    onlineExceptUids: string[];
+    onlineShareMode: OnlineShareMode;
     profileVisibility: ProfileVisibility;
     profileVisibleUids: string[];
     allowSearchByUsername: boolean;
@@ -124,6 +127,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   );
   const [onlineVisibleUids, setOnlineVisibleUids] = useState<string[]>(
     profile.onlineVisibleUids || []
+  );
+  const [onlineExceptUids, setOnlineExceptUids] = useState<string[]>(
+    profile.onlineExceptUids || []
+  );
+  const [onlineShareMode, setOnlineShareMode] = useState<OnlineShareMode>(
+    profile.onlineShareMode === 'everyone' ? 'everyone' : 'same_as_last_seen'
   );
   const [profileVisibility, setProfileVisibility] = useState<ProfileVisibility>(
     profile.profileVisibility || 'public'
@@ -192,6 +201,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     setPresence(currentPresence);
     setOnlineVisibility(profile.onlineVisibility || 'everyone');
     setOnlineVisibleUids(profile.onlineVisibleUids || []);
+    setOnlineExceptUids(profile.onlineExceptUids || []);
+    setOnlineShareMode(
+      profile.onlineShareMode === 'everyone' ? 'everyone' : 'same_as_last_seen'
+    );
     setProfileVisibility(profile.profileVisibility || 'public');
     setProfileVisibleUids(profile.profileVisibleUids || []);
     setAllowSearchByUsername(profile.allowSearchByUsername !== false);
@@ -335,6 +348,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     );
   };
 
+  const toggleExceptOnlineUid = (uid: string) => {
+    setOnlineExceptUids((prev) =>
+      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
+    );
+  };
+
   const toggleProfileUid = (uid: string) => {
     setProfileVisibleUids((prev) =>
       prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
@@ -410,6 +429,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         presence,
         onlineVisibility,
         onlineVisibleUids,
+        onlineExceptUids,
+        onlineShareMode,
         profileVisibility,
         profileVisibleUids,
         allowSearchByUsername,
@@ -1012,11 +1033,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33]">
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 p-1 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33]">
                       {(
                         [
                           ['everyone', 'Everyone'],
                           ['contacts', 'My Contacts'],
+                          ['except', 'Except...'],
                           ['specific', 'Selected'],
                           ['nobody', 'Nobody'],
                         ] as [OnlineVisibility, string][]
@@ -1040,10 +1062,88 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                         ? 'Anyone messaging or viewing your profile can see your live online state and last seen time.'
                         : onlineVisibility === 'contacts'
                         ? 'Only people saved in your contacts list can see when you are online or last seen.'
+                        : onlineVisibility === 'except'
+                        ? 'All saved contacts except the people excluded below can see your last seen time.'
                         : onlineVisibility === 'specific'
                         ? 'Only the contacts checked below can see your online indicator and last seen time.'
-                        : 'Your online status and last seen timestamp are hidden from everyone.'}
+                        : 'Your last seen timestamp is hidden from everyone.'}
                     </p>
+
+                    <div className="pt-1 space-y-1.5">
+                      <span className="block text-[11px] font-semibold text-[#667781] dark:text-[#8696A0]">
+                        Who can see when I&apos;m online
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33]">
+                        {(
+                          [
+                            ['everyone', 'Everyone'],
+                            ['same_as_last_seen', 'Same as last seen'],
+                          ] as [OnlineShareMode, string][]
+                        ).map(([mode, label]) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => setOnlineShareMode(mode)}
+                            className={`min-h-[36px] px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                              onlineShareMode === mode
+                                ? 'bg-white dark:bg-[#111B21] text-[#008069] dark:text-[#00A884] shadow-xs'
+                                : 'text-[#667781] dark:text-[#8696A0]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {onlineVisibility === 'except' && (
+                      <div className="rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-3 space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                            Excluded Contacts ({onlineExceptUids.length})
+                          </span>
+                          {savedContacts.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOnlineExceptUids(
+                                  onlineExceptUids.length === savedContacts.length
+                                    ? []
+                                    : savedContacts.map((c) => c.contactUid)
+                                )
+                              }
+                              className="text-[#008069] dark:text-[#00A884] font-semibold hover:underline cursor-pointer"
+                            >
+                              {onlineExceptUids.length === savedContacts.length
+                                ? 'Clear all'
+                                : 'Exclude all'}
+                            </button>
+                          )}
+                        </div>
+                        {savedContacts.length === 0 ? (
+                          <p className="text-xs text-[#667781]">Save contacts first to exclude people.</p>
+                        ) : (
+                          <div className="max-h-32 overflow-y-auto divide-y divide-[#E9EDEF] dark:divide-[#222E35]">
+                            {savedContacts.map((c) => (
+                              <label
+                                key={c.contactUid}
+                                className="flex items-center justify-between gap-3 py-2 text-xs cursor-pointer"
+                              >
+                                <span className="text-[#111B21] dark:text-[#E9EDEF] truncate font-medium">
+                                  {c.displayName}
+                                </span>
+                                <input
+                                  type="checkbox"
+                                  checked={onlineExceptUids.includes(c.contactUid)}
+                                  onChange={() => toggleExceptOnlineUid(c.contactUid)}
+                                  className="h-4 w-4 accent-[#008069] rounded cursor-pointer shrink-0"
+                                />
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {onlineVisibility === 'specific' && (
                       <div className="rounded-xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-3 space-y-2">

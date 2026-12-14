@@ -2,7 +2,8 @@ import type { Timestamp } from 'firebase/firestore';
 
 export type ThemePreference = 'dark' | 'light';
 export type UserPresence = 'online' | 'away' | 'offline';
-export type OnlineVisibility = 'everyone' | 'contacts' | 'nobody' | 'specific';
+export type OnlineVisibility = 'everyone' | 'contacts' | 'except' | 'nobody' | 'specific';
+export type OnlineShareMode = 'everyone' | 'same_as_last_seen';
 export type ProfileVisibility = 'public' | 'private' | 'specific';
 export type MessagePermission = 'everyone' | 'contacts' | 'followers';
 export type CallPermission = 'everyone' | 'contacts' | 'nobody';
@@ -77,6 +78,8 @@ export interface UserPrivateProfile {
   phoneNumber?: string;
   onlineVisibility?: OnlineVisibility;
   onlineVisibleUids?: string[];
+  onlineExceptUids?: string[];
+  onlineShareMode?: OnlineShareMode;
   profileVisibility?: ProfileVisibility;
   profileVisibleUids?: string[];
   allowSearchByUsername?: boolean;
@@ -112,6 +115,8 @@ export interface UserDirectoryEntry {
   presence: UserPresence;
   onlineVisibility?: OnlineVisibility;
   onlineVisibleUids?: string[];
+  onlineExceptUids?: string[];
+  onlineShareMode?: OnlineShareMode;
   profileVisibility?: ProfileVisibility;
   profileVisibleUids?: string[];
   allowSearchByUsername?: boolean;
@@ -123,8 +128,13 @@ export interface UserDirectoryEntry {
   statusVisibility?: StatusVisibility;
   statusVisibleUids?: string[];
   showSafetyNumberPublicly?: boolean;
+  verifiedBadge?: boolean;
+  accountStatus?: AccountModerationStatus;
+  moderationNote?: string;
   updatedAt: Timestamp;
 }
+
+export type AccountModerationStatus = 'active' | 'restricted' | 'suspended';
 
 export interface FollowEdge {
   id: string;
@@ -300,6 +310,16 @@ export interface VoiceCallSession {
   updatedAt: Timestamp;
 }
 
+export interface CallLogEntry {
+  id: string;
+  chatId: string;
+  peerUid?: string;
+  title: string;
+  mode: CallMode;
+  direction: 'outgoing' | 'incoming' | 'missed';
+  timestampMs: number;
+}
+
 export type ChatWallpaperPatternId =
   | 'default'
   | 'whatsapp-doodle'
@@ -417,12 +437,17 @@ export interface SystemAnnouncement {
   createdAt: Timestamp | null;
 }
 
+export type AdminRole = 'super_admin' | 'moderator' | 'support' | 'operator';
+
 export interface AdminRecord {
   id: string;
   uid: string;
   displayName: string;
   grantedBy: string;
+  role?: AdminRole;
+  teamTitle?: string;
   createdAt: Timestamp | null;
+  updatedAt?: Timestamp | null;
 }
 
 export interface AdminAuditLog {

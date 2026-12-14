@@ -82,10 +82,17 @@
         },
         "onlineVisibility": {
           "type": "string",
-          "enum": ["everyone", "contacts", "nobody", "specific"]
+          "enum": ["everyone", "contacts", "except", "nobody", "specific"]
         },
         "onlineVisibleUids": {
           "type": "array"
+        },
+        "onlineExceptUids": {
+          "type": "array"
+        },
+        "onlineShareMode": {
+          "type": "string",
+          "enum": ["everyone", "same_as_last_seen"]
         },
         "profileVisibility": {
           "type": "string",
@@ -255,10 +262,17 @@
         },
         "onlineVisibility": {
           "type": "string",
-          "enum": ["everyone", "contacts", "nobody", "specific"]
+          "enum": ["everyone", "contacts", "except", "nobody", "specific"]
         },
         "onlineVisibleUids": {
           "type": "array"
+        },
+        "onlineExceptUids": {
+          "type": "array"
+        },
+        "onlineShareMode": {
+          "type": "string",
+          "enum": ["everyone", "same_as_last_seen"]
         },
         "profileVisibility": {
           "type": "string",
@@ -297,6 +311,17 @@
         },
         "showSafetyNumberPublicly": {
           "type": "boolean"
+        },
+        "verifiedBadge": {
+          "type": "boolean"
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["active", "restricted", "suspended"]
+        },
+        "moderationNote": {
+          "type": "string",
+          "maxLength": 300
         },
         "updatedAt": {
           "type": "string",
@@ -803,7 +828,19 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "moderator", "support", "operator"]
+        },
+        "teamTitle": {
+          "type": "string",
+          "maxLength": 60
+        },
         "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
           "type": "string",
           "format": "date-time"
         }

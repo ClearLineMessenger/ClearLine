@@ -34,6 +34,7 @@ import {
   VIDEO_FILTERS,
   type VideoEffectsOptions,
 } from '../lib/videoEffects';
+import { AnimatedPresenceBadge } from './PresenceIndicator';
 import { ProfileAvatar } from './ProfileMediaVisuals';
 import type { VoiceCallSession } from '../types/chat';
 
@@ -326,7 +327,13 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
               emojiClassName="text-base leading-none"
               fallbackBgClassName="bg-emerald-800 text-white"
             />
-            <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-300 ring-2 ring-[#008069]" />
+            <AnimatedPresenceBadge
+              presence="online"
+              isWatching={hasRemoteVideo || activeCall.isScreenSharing}
+              size="sm"
+              ringClassName="ring-[#008069]"
+              className="absolute -bottom-0.5 -right-0.5"
+            />
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-xs font-bold truncate">
@@ -561,6 +568,13 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                       iconClassName="h-10 w-10"
                       emojiClassName="text-4xl leading-none"
                       fallbackBgClassName="bg-[#1F2C34] text-white"
+                    />
+                    <AnimatedPresenceBadge
+                      presence="online"
+                      isWatching={activeCall.status === 'active'}
+                      size="lg"
+                      ringClassName="ring-[#060B10]"
+                      className="absolute bottom-1 right-1"
                     />
                   </div>
                   <p className="text-xl font-bold text-white">{activeCall.chatTitle}</p>

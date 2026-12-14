@@ -243,5 +243,32 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
     emailVerified: true,
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 17,
+    name: 'Non-Admin Self-Verification & Account Status Override',
+    operation: 'update',
+    path: '/userDirectory/userA',
+    actorUid: 'userA',
+    emailVerified: true,
+    payload: {
+      verifiedBadge: true,
+      accountStatus: 'active',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 18,
+    name: 'Non-Admin Team Role Escalation',
+    operation: 'create',
+    path: '/admins/userB',
+    actorUid: 'userB',
+    emailVerified: true,
+    payload: {
+      uid: 'userB',
+      displayName: 'Bob',
+      grantedBy: 'userB',
+      role: 'super_admin',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
 ];
-

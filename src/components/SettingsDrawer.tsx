@@ -167,6 +167,8 @@ interface SettingsDrawerProps {
         UserPrivateProfile,
         | 'onlineVisibility'
         | 'onlineVisibleUids'
+        | 'onlineExceptUids'
+        | 'onlineShareMode'
         | 'readReceiptsEnabled'
         | 'typingIndicatorsEnabled'
         | 'statusVisibility'
@@ -778,6 +780,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                               ? 'Hidden from everyone'
                               : profile.onlineVisibility === 'contacts'
                               ? 'Visible only to your saved contacts'
+                              : profile.onlineVisibility === 'except'
+                              ? `Contacts except ${(profile.onlineExceptUids || []).length} excluded`
                               : profile.onlineVisibility === 'specific'
                               ? `Visible only to ${(profile.onlineVisibleUids || []).length} selected contact${(profile.onlineVisibleUids || []).length === 1 ? '' : 's'}`
                               : 'Visible to everyone'}
@@ -802,8 +806,37 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         >
                           <option value="everyone">Everyone</option>
                           <option value="contacts">My Contacts</option>
+                          <option value="except">Contacts Except...</option>
                           <option value="specific">Selected Contacts</option>
                           <option value="nobody">Nobody</option>
+                        </select>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3 pt-1">
+                        <span className="text-xs text-slate-500 dark:text-slate-400">
+                          Who can see when I&apos;m online
+                        </span>
+                        <select
+                          disabled={privacyBusy}
+                          value={
+                            profile.onlineShareMode === 'everyone' ? 'everyone' : 'same_as_last_seen'
+                          }
+                          aria-label="Who can see when I am online"
+                          onChange={async (e) => {
+                            setPrivacyBusy(true);
+                            try {
+                              await onUpdatePrivacyPrefs({
+                                onlineShareMode: e.target.value as UserPrivateProfile['onlineShareMode'],
+                              });
+                              setStatusMsg('Updated online visibility mode.');
+                            } finally {
+                              setPrivacyBusy(false);
+                            }
+                          }}
+                          className="min-h-[34px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131922] px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 shrink-0"
+                        >
+                          <option value="everyone">Everyone</option>
+                          <option value="same_as_last_seen">Same as last seen</option>
                         </select>
                       </div>
 

@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { motion } from 'motion/react';
 import {
   Activity,
   AlertTriangle,
@@ -10,14 +9,12 @@ import {
   Bookmark,
   BookUser,
   CalendarClock,
-  ChevronDown,
-  ChevronUp,
+  Camera,
   Clock,
   Compass,
   Eraser,
   Eye,
   FilePlus2,
-  Globe,
   HelpCircle,
   Languages,
   Layers,
@@ -29,6 +26,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  Radio,
   Search,
   Settings,
   Shield,
@@ -36,6 +34,7 @@ import {
   Sparkles,
   Trash2,
   User as UserIcon,
+  UserRound,
   Users,
   Video,
   WifiOff,
@@ -43,7 +42,7 @@ import {
 } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
 import { LanguagePicker } from './LanguagePicker';
-import { OnboardingChecklistCard } from './OnboardingChecklistCard';
+import { AnimatedPresenceBadge, AnimatedPresenceStatus } from './PresenceIndicator';
 import {
   canViewerSeeOnlineStatus,
   formatPeerLastSeenLabel,
@@ -54,6 +53,7 @@ import { getLocaleOption } from '../lib/locales';
 import { useTranslation } from '../lib/i18n';
 import { resolveAvatarAppearance } from '../lib/profileVisuals';
 import { ProfileAvatar } from './ProfileMediaVisuals';
+import { SegmentedStoryRing } from './UpdatesHubPanel';
 import type {
   CallMode,
   ChatCustomization,
@@ -65,6 +65,7 @@ import type {
 } from '../types/chat';
 
 export type ChatFilter = 'all' | 'unread' | 'direct' | 'group' | 'archived';
+export type PrimaryMainTab = 'chats' | 'updates' | 'communities' | 'calls' | 'you';
 
 interface SidebarProps {
   profile: UserPrivateProfile;
@@ -105,8 +106,8 @@ interface SidebarProps {
     tab?: 'pages' | 'groups' | 'create',
     createKind?: 'page' | 'group'
   ) => void;
-  showStatusStrip: boolean;
-  onToggleStatusStrip: () => void;
+  mainTab?: PrimaryMainTab;
+  onSelectMainTab?: (tab: PrimaryMainTab) => void;
   pendingScheduledCount?: number;
   onOpenGlobalFeed: () => void;
   onOpenScheduledMessages: () => void;
@@ -126,9 +127,6 @@ interface SidebarProps {
   unresolvedIssuesCount?: number;
   onOpenDiagnostics?: () => void;
   unreadCounts?: Record<string, number>;
-  hasKeyBackup?: boolean;
-  onOpenKeyBackup?: () => void;
-  onOpenProfileSetup?: () => void;
   onEnableBrowserNotifications?: () => Promise<void>;
   allowStatuses?: boolean;
 }
@@ -170,7 +168,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   savedContactUidSet,
   nowMs,
   activeChatId,
-  onOpenProfileSetup,
   statusPosts,
   onSelectChat,
   onOpenNewChat,
@@ -190,13 +187,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onStartDirectCall,
   onOpenAdmin,
   onOpenPagesGroups,
-  showStatusStrip,
-  onToggleStatusStrip,
+  mainTab = 'chats',
+  onSelectMainTab,
   pendingScheduledCount = 0,
   onOpenGlobalFeed,
   onOpenScheduledMessages,
   onOpenSupport,
-  onOpenDemoAiCall,
   isOnline,
   pendingOutboxCount,
   onFlushOutbox,
@@ -211,8 +207,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   unresolvedIssuesCount = 0,
   onOpenDiagnostics,
   unreadCounts,
-  hasKeyBackup = false,
-  onOpenKeyBackup,
   onEnableBrowserNotifications,
   allowStatuses = true,
 }) => {
@@ -262,48 +256,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [searchQuery, profile.uid]);
 
-  const { myStatusGroup, otherStatusGroups, totalUnseenAuthors } = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        authorId: string;
-        authorName: string;
-        count: number;
-        latestMs: number;
-        hasUnseen: boolean;
-        totalViews: number;
-      }
-    >();
+  const { totalUnseenAuthors, totalStatusAuthors, statusSummaryByAuthor } = useMemo(() => {
+    const authors = new Set<string>();
+    const unseenAuthors = new Set<string>();
+    const summary = new Map<string, { total: number; unseen: number }>();
     statusPosts.forEach((post) => {
-      const ms = post.createdAt?.toMillis?.() ?? 0;
-      const isMine = post.authorId === profile.uid;
-      const isUnseen = !isMine && !(post.viewedBy || []).includes(profile.uid);
-      const viewsCount = (post.viewedBy || []).filter((uid) => uid !== post.authorId).length;
-      const existing = map.get(post.authorId);
-      if (existing) {
-        existing.count += 1;
-        existing.latestMs = Math.max(existing.latestMs, ms);
-        existing.hasUnseen = existing.hasUnseen || isUnseen;
-        existing.totalViews += viewsCount;
-      } else {
-        map.set(post.authorId, {
-          authorId: post.authorId,
-          authorName: post.authorName,
-          count: 1,
-          latestMs: ms,
-          hasUnseen: isUnseen,
-          totalViews: viewsCount,
-        });
+      authors.add(post.authorId);
+      const isUnseen =
+        post.authorId !== profile.uid && !(post.viewedBy || []).includes(profile.uid);
+      if (isUnseen) {
+        unseenAuthors.add(post.authorId);
       }
+      const prev = summary.get(post.authorId) || { total: 0, unseen: 0 };
+      prev.total += 1;
+      if (isUnseen) prev.unseen += 1;
+      summary.set(post.authorId, prev);
     });
-    const own = map.get(profile.uid) || null;
-    if (own) map.delete(profile.uid);
-    const others = Array.from(map.values()).sort((a, b) => {
-      if (a.hasUnseen !== b.hasUnseen) return a.hasUnseen ? -1 : 1;
-      return b.latestMs - a.latestMs;
-    });
-    const unseenCount = others.filter((g) => g.hasUnseen).length;
-    return { myStatusGroup: own, otherStatusGroups: others, totalUnseenAuthors: unseenCount };
+    return {
+      totalUnseenAuthors: unseenAuthors.size,
+      totalStatusAuthors: authors.size,
+      statusSummaryByAuthor: summary,
+    };
   }, [statusPosts, profile.uid]);
 
   const filteredChats = useMemo(() => {
@@ -378,6 +351,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: <MessageSquarePlus className="h-4 w-4 text-emerald-500" />,
       onSelect: onOpenNewChat,
     },
+    ...(allowStatuses
+      ? [
+          {
+            id: 'status-updates',
+            label: t('statusUpdates'),
+            sublabel:
+              totalStatusAuthors > 0
+                ? `${totalStatusAuthors} active contact stor${totalStatusAuthors === 1 ? 'y' : 'ies'}`
+                : 'View text, photo & video stories',
+            icon: <Radio className="h-4 w-4 text-[#00A884]" />,
+            badgeText: totalUnseenAuthors > 0 ? String(totalUnseenAuthors) : undefined,
+            onSelect: () => onOpenStatusViewer(''),
+          } as ActionMenuItem,
+          {
+            id: 'new-status',
+            label: 'Post Status',
+            sublabel: 'Share text, photo, or short video',
+            icon: <Plus className="h-4 w-4 text-amber-500" />,
+            onSelect: onOpenStatusComposer,
+          } as ActionMenuItem,
+        ]
+      : []),
+    ...(onOpenMediaEditor
+      ? [
+          {
+            id: 'media-studio',
+            label: 'Photo & Video Studio',
+            sublabel: 'Edit filters, trim & save drafts',
+            icon: <Sparkles className="h-4 w-4 text-amber-500" />,
+            badgeText: draftsCount > 0 ? String(draftsCount) : undefined,
+            onSelect: onOpenMediaEditor,
+          } as ActionMenuItem,
+        ]
+      : []),
     {
       id: 'new-group',
       label: 'Create Group',
@@ -393,20 +400,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       onSelect: () => onOpenPagesGroups('create', 'page'),
     },
     {
-      id: 'new-status',
-      label: 'Post Status',
-      sublabel: 'Share text, photo, or short video',
-      icon: <Plus className="h-4 w-4 text-amber-500" />,
-      onSelect: onOpenStatusComposer,
-    },
-    {
-      id: 'global-feed',
-      label: 'Global Feed',
-      sublabel: 'Nearby news, friends & public updates',
-      icon: <Globe className="h-4 w-4 text-emerald-500" />,
-      onSelect: onOpenGlobalFeed,
-    },
-    {
       id: 'pages-groups',
       label: 'Pages & Groups',
       sublabel: 'Browse public & private spaces',
@@ -420,6 +413,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: <Compass className="h-4 w-4 text-sky-500" />,
       onSelect: onOpenDiscover,
     },
+    ...(onOpenUniversalSearch
+      ? [
+          {
+            id: 'universal-search',
+            label: 'Explore Everything',
+            sublabel: 'Search messages, posts, pages & places',
+            icon: <Search className="h-4 w-4 text-emerald-500" />,
+            onSelect: () => onOpenUniversalSearch(searchQuery.trim() || undefined),
+          } as ActionMenuItem,
+        ]
+      : []),
     {
       id: 'contacts',
       label: 'Contacts & Phone Sync',
@@ -449,18 +453,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       sublabel: 'Safety code check & backup',
       icon: <ShieldCheck className="h-4 w-4 text-emerald-500" />,
       onSelect: onOpenSafety,
-    },
-    {
-      id: 'toggle-status-strip',
-      label: 'Status Bar',
-      sublabel: showStatusStrip ? 'Shown above your chats' : 'Hidden from chat list',
-      icon: showStatusStrip ? (
-        <ChevronUp className="h-4 w-4 text-slate-500" />
-      ) : (
-        <ChevronDown className="h-4 w-4 text-slate-500" />
-      ),
-      toggleValue: showStatusStrip,
-      onSelect: onToggleStatusStrip,
     },
     ...(isAdmin
       ? [
@@ -517,7 +509,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   return (
-    <aside className="flex h-full w-full flex-col border-r border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#111B21]">
+    <aside className="relative flex h-full w-full flex-col border-r border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#111B21]">
       {/* Top Header */}
       <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-[#E9EDEF] dark:border-[#222E35]">
         <div className="flex items-center gap-2 min-w-0">
@@ -526,29 +518,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => onOpenProfileViewer(profile.uid)}
             title="View your watchable profile card"
             aria-label="View your profile card"
-            className="h-10 w-10 rounded-full overflow-hidden bg-slate-900 border border-[#D1D7DB] dark:border-[#2A3942] shrink-0 flex items-center justify-center hover:ring-2 hover:ring-[#00A884]/60 transition-all cursor-pointer"
+            className="relative h-10 w-10 rounded-full bg-slate-900 border border-[#D1D7DB] dark:border-[#2A3942] shrink-0 flex items-center justify-center hover:ring-2 hover:ring-[#00A884]/60 transition-all cursor-pointer"
           >
-            {hasCustomOrPresetAvatar ? (
-              <ProfileAvatar
-                avatarDataUrl={profile.avatarDataUrl}
-                photoURL={profile.photoURL}
-                displayName={profile.displayName}
-                className="h-full w-full rounded-full"
-                textClassName="text-xs font-bold"
-                iconClassName="h-4 w-4"
-                emojiClassName="text-base leading-none"
-              />
-            ) : !logoError ? (
-              <img
-                src="/src/assets/images/clearline_brand_mark_1795954727793.jpg"
-                alt="ClearLine logo"
-                referrerPolicy="no-referrer"
-                onError={() => setLogoError(true)}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <Lock className="h-4 w-4 text-[#00A884]" />
-            )}
+            <div className="h-full w-full rounded-full overflow-hidden flex items-center justify-center">
+              {hasCustomOrPresetAvatar ? (
+                <ProfileAvatar
+                  avatarDataUrl={profile.avatarDataUrl}
+                  photoURL={profile.photoURL}
+                  displayName={profile.displayName}
+                  className="h-full w-full rounded-full"
+                  textClassName="text-xs font-bold"
+                  iconClassName="h-4 w-4"
+                  emojiClassName="text-base leading-none"
+                />
+              ) : !logoError ? (
+                <img
+                  src="/src/assets/images/clearline_brand_mark_1795954727793.jpg"
+                  alt="ClearLine logo"
+                  referrerPolicy="no-referrer"
+                  onError={() => setLogoError(true)}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <Lock className="h-4 w-4 text-[#00A884]" />
+              )}
+            </div>
+            <AnimatedPresenceBadge
+              presence={profile.onlineVisibility === 'nobody' ? 'hidden' : currentPresence}
+              size="xs"
+              showOffline
+              ringClassName="ring-[#F0F2F5] dark:ring-[#202C33]"
+              className="absolute -bottom-0.5 -right-0.5"
+            />
           </button>
 
           <button
@@ -560,17 +561,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <h1 className="text-[17px] font-bold tracking-tight text-[#111B21] dark:text-[#E9EDEF] truncate">
               ClearLine
             </h1>
-            <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
-              <span>{profile.username ? `@${profile.username}` : profile.displayName}</span>
-              <span aria-hidden="true"> · </span>
-              <span className="capitalize text-[#008069] dark:text-[#00A884] font-medium">
-                {profile.onlineVisibility === 'nobody' ? 'hidden' : currentPresence}
+            <div className="text-xs text-[#667781] dark:text-[#8696A0] truncate flex items-center gap-1.5">
+              <span className="truncate">
+                {profile.username ? `@${profile.username}` : profile.displayName}
               </span>
-            </p>
+              <span aria-hidden="true">·</span>
+              <AnimatedPresenceStatus
+                presence={profile.onlineVisibility === 'nobody' ? 'hidden' : currentPresence}
+                statusLabel={profile.onlineVisibility === 'nobody' ? 'hidden' : currentPresence}
+                className="text-[11px]"
+              />
+            </div>
           </button>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {allowStatuses && (
+            <button
+              type="button"
+              onClick={onOpenStatusComposer}
+              aria-label="Post photo or video status"
+              title="Quick Status Camera"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 hover:text-[#008069] transition-colors cursor-pointer"
+            >
+              <Camera className="h-[19px] w-[19px]" />
+            </button>
+          )}
           {onChangeLocale && (
             <button
               type="button"
@@ -589,20 +605,107 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onOpenNewChat}
             aria-label="Start new chat"
             title="Start a new encrypted chat or group"
-            className="min-h-[38px] px-3 flex items-center justify-center gap-1.5 rounded-full bg-[#008069] dark:bg-[#00A884] text-xs font-semibold text-white hover:bg-[#017561] dark:hover:bg-[#06CF9C] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+            className="hidden md:inline-flex min-h-[38px] px-3 items-center justify-center gap-1.5 rounded-full bg-[#008069] dark:bg-[#00A884] text-xs font-semibold text-white hover:bg-[#017561] dark:hover:bg-[#06CF9C] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
           >
             <MessageSquarePlus className="h-4 w-4 shrink-0" />
             <span>New</span>
           </button>
 
           <ActionMenu
-            ariaLabel="Main messenger menu"
-            title="Pages, Groups, Contacts, Archive & Settings"
+            ariaLabel="More pages, status, studio and settings"
+            title="Status, Pages, Studio, Contacts & Settings"
             items={mainMenuItems}
             trigger={<MoreVertical className="h-5 w-5" />}
             triggerClassName="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
           />
         </div>
+      </div>
+
+      {/* Desktop Primary 5-Tab Switcher: Chats · Updates · Communities · Calls · You */}
+      <div className="hidden md:grid grid-cols-5 gap-1 px-2 py-2 border-b border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] shrink-0">
+        <button
+          type="button"
+          onClick={() => onSelectMainTab?.('chats')}
+          title={t('chatsTab')}
+          className={`min-h-[36px] px-1.5 rounded-xl text-[11px] font-semibold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer relative ${
+            mainTab === 'chats'
+              ? 'bg-[#D8FDD2] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] shadow-xs'
+              : 'text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-[#E9EDEF] hover:bg-black/5 dark:hover:bg-white/5'
+          }`}
+        >
+          <div className="relative">
+            <MessageSquare className="h-4 w-4 shrink-0" />
+            {unreadChatsCount > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#25D366] text-[#111B21] text-[9px] font-mono font-bold inline-flex items-center justify-center tabular-nums">
+                {unreadChatsCount > 99 ? '99+' : unreadChatsCount}
+              </span>
+            )}
+          </div>
+          <span className="truncate max-w-full">{t('chatsTab')}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => (onSelectMainTab ? onSelectMainTab('updates') : onOpenStatusViewer(''))}
+          title={t('updatesTab')}
+          className={`min-h-[36px] px-1.5 rounded-xl text-[11px] font-semibold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer relative ${
+            mainTab === 'updates'
+              ? 'bg-[#D8FDD2] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] shadow-xs'
+              : 'text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-[#E9EDEF] hover:bg-black/5 dark:hover:bg-white/5'
+          }`}
+        >
+          <div className="relative">
+            <Radio className="h-4 w-4 shrink-0" />
+            {totalUnseenAuthors > 0 && (
+              <span className="absolute -top-0.5 -right-1 h-2 w-2 rounded-full bg-[#25D366] ring-2 ring-[#F7F8FA] dark:ring-[#182229]" />
+            )}
+          </div>
+          <span className="truncate max-w-full">{t('updatesTab')}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            onSelectMainTab ? onSelectMainTab('communities') : onOpenPagesGroups('groups')
+          }
+          title={t('communitiesTab')}
+          className={`min-h-[36px] px-1.5 rounded-xl text-[11px] font-semibold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+            mainTab === 'communities'
+              ? 'bg-[#D8FDD2] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] shadow-xs'
+              : 'text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-[#E9EDEF] hover:bg-black/5 dark:hover:bg-white/5'
+          }`}
+        >
+          <Users className="h-4 w-4 shrink-0" />
+          <span className="truncate max-w-full">{t('communitiesTab')}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => (onSelectMainTab ? onSelectMainTab('calls') : onOpenQuickCall?.())}
+          title={t('callsTab')}
+          className={`min-h-[36px] px-1.5 rounded-xl text-[11px] font-semibold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+            mainTab === 'calls'
+              ? 'bg-[#D8FDD2] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] shadow-xs'
+              : 'text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-[#E9EDEF] hover:bg-black/5 dark:hover:bg-white/5'
+          }`}
+        >
+          <Phone className="h-4 w-4 shrink-0" />
+          <span className="truncate max-w-full">{t('callsTab')}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => (onSelectMainTab ? onSelectMainTab('you') : onOpenSettings())}
+          title={t('youTab')}
+          className={`min-h-[36px] px-1.5 rounded-xl text-[11px] font-semibold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+            mainTab === 'you'
+              ? 'bg-[#D8FDD2] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] shadow-xs'
+              : 'text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-[#E9EDEF] hover:bg-black/5 dark:hover:bg-white/5'
+          }`}
+        >
+          <UserRound className="h-4 w-4 shrink-0" />
+          <span className="truncate max-w-full">{t('youTab')}</span>
+        </button>
       </div>
 
       {/* Maintenance Notice */}
@@ -644,44 +747,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Top Conversation Search & Filter */}
       <div className="px-3 py-2.5 space-y-2 border-b border-[#E9EDEF] dark:border-[#222E35]">
-        <div className="flex items-center gap-1.5">
-          <div className="relative flex-1 min-w-0">
-            <Search className="h-4 w-4 text-[#667781] dark:text-[#8696A0] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape' && searchQuery) {
-                  e.preventDefault();
-                  setSearchQuery('');
-                }
-              }}
-              placeholder={t('searchConversations')}
-              aria-label={t('searchConversations')}
-              className="w-full min-h-[38px] rounded-full bg-[#F0F2F5] dark:bg-[#202C33] pl-10 pr-8 text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none focus:ring-2 focus:ring-[#008069]/50 dark:focus:ring-[#00A884]/50"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667781] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-          {onOpenUniversalSearch && (
+        <div className="relative">
+          <Search className="h-4 w-4 text-[#667781] dark:text-[#8696A0] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && searchQuery) {
+                e.preventDefault();
+                setSearchQuery('');
+              }
+            }}
+            placeholder={t('searchConversations')}
+            aria-label={t('searchConversations')}
+            className="w-full min-h-[38px] rounded-full bg-[#F0F2F5] dark:bg-[#202C33] pl-10 pr-8 text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none focus:ring-2 focus:ring-[#008069]/50 dark:focus:ring-[#00A884]/50"
+          />
+          {searchQuery && (
             <button
               type="button"
-              onClick={() => onOpenUniversalSearch(searchQuery.trim() || undefined)}
-              title="Universal Search & Explore Everything (Ctrl/Cmd + K)"
-              aria-label="Universal Search and Explore"
-              className="min-h-[38px] px-3 rounded-full bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] hover:opacity-90 inline-flex items-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer transition-opacity"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667781] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white cursor-pointer"
             >
-              <Sparkles className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Explore</span>
+              <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
@@ -722,215 +811,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           ))}
         </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-          {onOpenQuickCall && (
-            <button
-              type="button"
-              onClick={onOpenQuickCall}
-              className="min-h-[36px] px-2 rounded-full bg-[#E7FCE3] dark:bg-[#0A332C] hover:opacity-90 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-[#008069] dark:text-[#00A884] transition-opacity cursor-pointer whitespace-nowrap"
-            >
-              <Phone className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{t('callTab')}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onOpenGlobalFeed}
-            className="min-h-[36px] px-2 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#E9EDEF] dark:hover:bg-[#2A3942] flex items-center justify-center gap-1.5 text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Globe className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884] shrink-0" />
-            <span className="truncate">{t('globalFeed')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onOpenPagesGroups('pages')}
-            className="min-h-[36px] px-2 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#E9EDEF] dark:hover:bg-[#2A3942] flex items-center justify-center gap-1.5 text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Layers className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884] shrink-0" />
-            <span className="truncate">{t('pagesTab')}</span>
-          </button>
-          {onOpenMediaEditor && (
-            <button
-              type="button"
-              onClick={onOpenMediaEditor}
-              title="Open Photo & Video Editor Studio (auto-saved drafts)"
-              className="min-h-[36px] px-2 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#E9EDEF] dark:hover:bg-[#2A3942] flex items-center justify-center gap-1.5 text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-amber-500 shrink-0" />
-              <span className="truncate">Studio</span>
-              {draftsCount > 0 && (
-                <span className="rounded-full bg-[#25D366] px-1.5 py-0.2 text-[9px] font-mono font-bold text-[#111B21] tabular-nums shrink-0">
-                  {draftsCount}
-                </span>
-              )}
-            </button>
-          )}
-        </div>
       </div>
-
-      {/* Collapsible Status Updates Strip */}
-      {allowStatuses && (
-      <div className="px-3 py-2 border-b border-[#E9EDEF] dark:border-[#222E35]">
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onToggleStatusStrip}
-            aria-expanded={showStatusStrip}
-            className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#667781] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-[#E9EDEF] cursor-pointer"
-          >
-            <span>{t('statusUpdates')}</span>
-            {totalUnseenAuthors > 0 && (
-              <span className="h-2 w-2 rounded-full bg-[#25D366] shrink-0" aria-hidden="true" />
-            )}
-            {showStatusStrip ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
-          </button>
-          <div className="flex items-center gap-2.5">
-            {(myStatusGroup || otherStatusGroups.length > 0) && (
-              <button
-                type="button"
-                onClick={() => onOpenStatusViewer('')}
-                className="text-[11px] font-semibold text-[#008069] dark:text-[#00A884] hover:underline cursor-pointer"
-              >
-                {!showStatusStrip && otherStatusGroups.length > 0
-                  ? `Updates (${otherStatusGroups.length + (myStatusGroup ? 1 : 0)})`
-                  : 'All Updates'}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onToggleStatusStrip}
-              className="text-[11px] font-medium text-[#667781] hover:text-[#008069] dark:hover:text-[#00A884] cursor-pointer"
-            >
-              {showStatusStrip ? 'Hide' : 'Show'}
-            </button>
-          </div>
-        </div>
-
-        {showStatusStrip && (
-          <div className="mt-2 flex items-center gap-3 overflow-x-auto pb-0.5">
-            {/* My Status Tile (View own stories if present, quick + badge to add) */}
-            <div className="flex flex-col items-center gap-1 shrink-0 min-w-[56px]">
-              <div className="relative">
-                <motion.button
-                  whileHover={{ scale: 1.04 }}
-                  whileTap={{ scale: 0.94 }}
-                  type="button"
-                  onClick={() =>
-                    myStatusGroup ? onOpenStatusViewer(profile.uid) : onOpenStatusComposer()
-                  }
-                  aria-label={
-                    myStatusGroup
-                      ? `View my ${myStatusGroup.count} active status updates`
-                      : 'Add text, photo, or video status'
-                  }
-                  className="cursor-pointer block rounded-full focus:outline-none"
-                >
-                  <div
-                    className={`p-[2px] rounded-full ${
-                      myStatusGroup
-                        ? 'bg-gradient-to-tr from-[#25D366] to-[#00A884]'
-                        : 'border-2 border-dashed border-[#00A884]/60 bg-[#00A884]/5'
-                    }`}
-                  >
-                    <div className="h-10 w-10 rounded-full bg-white dark:bg-[#111B21] p-[2px]">
-                      <ProfileAvatar
-                        avatarDataUrl={profile.avatarDataUrl}
-                        photoURL={profile.photoURL}
-                        displayName={profile.displayName}
-                        className="h-full w-full rounded-full"
-                        textClassName="text-xs font-semibold"
-                        iconClassName="h-4 w-4"
-                        emojiClassName="text-base leading-none"
-                        fallbackBgClassName="bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
-                      />
-                    </div>
-                  </div>
-                </motion.button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenStatusComposer();
-                  }}
-                  aria-label="Add new status update"
-                  title="Add new status"
-                  className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-full bg-[#25D366] text-[#111B21] border-2 border-white dark:border-[#111B21] flex items-center justify-center shadow-xs hover:scale-105 transition-transform cursor-pointer"
-                >
-                  <Plus className="h-3 w-3 stroke-[2.75]" />
-                </button>
-              </div>
-              <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF] truncate max-w-[60px]">
-                {myStatusGroup ? 'My status' : t('addStatus')}
-              </span>
-            </div>
-
-            {otherStatusGroups.map((group) => {
-              const statusPeer = peerDirectories[group.authorId];
-              return (
-                <motion.button
-                  key={group.authorId}
-                  whileHover={{ scale: 1.04 }}
-                  whileTap={{ scale: 0.94 }}
-                  type="button"
-                  onClick={() => onOpenStatusViewer(group.authorId)}
-                  aria-label={`View ${group.hasUnseen ? 'unseen ' : ''}status updates by ${group.authorName}`}
-                  className="flex flex-col items-center gap-1 shrink-0 min-w-[56px] min-h-[44px] cursor-pointer"
-                >
-                  <div
-                    className={`relative p-[2px] rounded-full ${
-                      group.hasUnseen
-                        ? 'bg-gradient-to-tr from-[#25D366] to-[#00A884]'
-                        : 'bg-[#8696A0]/55 dark:bg-[#8696A0]/40'
-                    }`}
-                  >
-                    <div className="h-10 w-10 rounded-full bg-white dark:bg-[#111B21] p-[2px]">
-                      <ProfileAvatar
-                        avatarDataUrl={statusPeer?.avatarDataUrl}
-                        photoURL={statusPeer?.photoURL}
-                        displayName={group.authorName}
-                        className="h-full w-full rounded-full"
-                        textClassName="text-xs font-semibold"
-                        iconClassName="h-4 w-4"
-                        emojiClassName="text-base leading-none"
-                        fallbackBgClassName="bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
-                      />
-                    </div>
-                    {group.count > 1 && (
-                      <span
-                        className={`absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full text-[10px] font-mono font-bold flex items-center justify-center tabular-nums ${
-                          group.hasUnseen
-                            ? 'bg-[#25D366] text-[#111B21]'
-                            : 'bg-slate-500 text-white'
-                        }`}
-                      >
-                        {group.count}
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className={`text-[11px] truncate max-w-[60px] ${
-                      group.hasUnseen
-                        ? 'font-semibold text-[#111B21] dark:text-[#E9EDEF]'
-                        : 'font-normal text-[#667781] dark:text-[#8696A0]'
-                    }`}
-                  >
-                    {group.authorName.split(' ')[0]}
-                  </span>
-                </motion.button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-      )}
 
       {/* Conversation List */}
-      <div className="flex-1 overflow-y-auto divide-y divide-[#E9EDEF] dark:divide-[#222E35]">
+      <div className="flex-1 overflow-y-auto divide-y divide-[#E9EDEF] dark:divide-[#222E35] pb-20 md:pb-2">
         {onEnableBrowserNotifications &&
           !notifPromptDismissed &&
           typeof Notification !== 'undefined' &&
@@ -981,21 +865,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </div>
           )}
-        {!searchQuery.trim() && filter !== 'archived' && (
-          <OnboardingChecklistCard
-            uid={profile.uid}
-            hasProfileDetails={Boolean(
-              profile.avatarDataUrl || profile.coverDataUrl || profile.bio?.trim()
-            )}
-            hasKeyBackup={hasKeyBackup}
-            hasPeerChat={chats.some((c) => c.type !== 'self')}
-            onOpenProfileSetup={onOpenProfileSetup || onOpenProfile}
-            onOpenKeyBackup={onOpenKeyBackup}
-            onOpenNewChat={onOpenNewChat}
-            onOpenDemoAiCall={onOpenDemoAiCall}
-            onOpenPagesGroups={onOpenPagesGroups}
-            onOpenMediaEditor={onOpenMediaEditor}
-          />
+        {filter === 'all' && !searchQuery.trim() && totalArchiveCount > 0 && (
+          <button
+            type="button"
+            onClick={() =>
+              archivedChatIds.length > 0 ? setFilter('archived') : onOpenArchivedVault()
+            }
+            className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] transition-colors text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <span className="h-9 w-9 rounded-full flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1] shrink-0">
+                <Archive className="h-5 w-5" />
+              </span>
+              <span className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                Archived
+              </span>
+            </div>
+            <span className="text-xs font-semibold text-[#008069] dark:text-[#00A884] tabular-nums shrink-0">
+              {totalArchiveCount}
+            </span>
+          </button>
         )}
         {filteredChats.length === 0 ? (
           <div className="px-6 py-12 text-center">
@@ -1074,6 +963,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
             const avatarTargetUid =
               chat.type === 'direct' ? peerUid : chat.type === 'self' ? profile.uid : undefined;
             const unreadCount = unreadCounts?.[chat.id] || 0;
+            const authorStatus =
+              avatarTargetUid && allowStatuses
+                ? statusSummaryByAuthor.get(avatarTargetUid)
+                : undefined;
+            const hasActiveStatusRing = Boolean(authorStatus && authorStatus.total > 0);
+            const hasDisappearingTimer = (chat.disappearingTimerSec ?? 0) > 0;
+
+            const avatarVisual =
+              chat.type === 'self' && !hasCustomOrPresetAvatar ? (
+                <Bookmark className="h-5 w-5" />
+              ) : chat.type === 'group' ? (
+                <Users className="h-5 w-5" />
+              ) : (
+                <ProfileAvatar
+                  avatarDataUrl={
+                    chat.type === 'self' ? profile.avatarDataUrl : peerEntry?.avatarDataUrl
+                  }
+                  photoURL={chat.type === 'self' ? profile.photoURL : peerEntry?.photoURL}
+                  displayName={chat.title}
+                  className={hasActiveStatusRing ? 'h-11 w-11 rounded-full' : 'h-12 w-12 rounded-full'}
+                  textClassName="text-sm font-semibold"
+                  iconClassName="h-5 w-5"
+                  emojiClassName="text-xl leading-none"
+                  fallbackBgClassName="bg-[#DFE5E7] dark:bg-[#2A3942] text-[#54656F] dark:text-[#E9EDEF]"
+                />
+              );
 
             return (
               <div
@@ -1088,7 +1003,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={(e) => {
-                      if (avatarTargetUid) {
+                      if (hasActiveStatusRing && avatarTargetUid) {
+                        e.stopPropagation();
+                        onOpenStatusViewer(avatarTargetUid);
+                      } else if (avatarTargetUid) {
                         e.stopPropagation();
                         onOpenProfileViewer(avatarTargetUid);
                       } else {
@@ -1096,50 +1014,57 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       }
                     }}
                     aria-label={
-                      avatarTargetUid ? `View ${chat.title} profile` : `Open ${chat.title}`
+                      hasActiveStatusRing
+                        ? `Watch ${chat.title} status update`
+                        : avatarTargetUid
+                        ? `View ${chat.title} profile`
+                        : `Open ${chat.title}`
                     }
                     title={
-                      avatarTargetUid
+                      hasActiveStatusRing
+                        ? `${chat.title} · Tap to view status`
+                        : avatarTargetUid
                         ? `${chat.title}${peerStatusTooltip ? ` · ${peerStatusTooltip}` : ''}`
                         : chat.title
                     }
                     className={`relative h-12 w-12 rounded-full flex items-center justify-center shrink-0 text-sm font-semibold cursor-pointer ${
-                      chat.type === 'self'
+                      hasActiveStatusRing
+                        ? ''
+                        : chat.type === 'self'
                         ? 'bg-[#008069]/15 dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
                         : chat.type === 'group'
                         ? 'bg-[#008069]/15 dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
                         : 'bg-[#DFE5E7] dark:bg-[#2A3942] text-[#54656F] dark:text-[#E9EDEF]'
                     }`}
                   >
-                    {chat.type === 'self' && !hasCustomOrPresetAvatar ? (
-                      <Bookmark className="h-5 w-5" />
-                    ) : chat.type === 'group' ? (
-                      <Users className="h-5 w-5" />
+                    {hasActiveStatusRing && authorStatus ? (
+                      <SegmentedStoryRing
+                        totalSegments={authorStatus.total}
+                        unseenSegments={authorStatus.unseen}
+                        sizePx={52}
+                      >
+                        {avatarVisual}
+                      </SegmentedStoryRing>
                     ) : (
-                      <ProfileAvatar
-                        avatarDataUrl={
-                          chat.type === 'self' ? profile.avatarDataUrl : peerEntry?.avatarDataUrl
-                        }
-                        photoURL={chat.type === 'self' ? profile.photoURL : peerEntry?.photoURL}
-                        displayName={chat.title}
-                        className="h-12 w-12 rounded-full"
-                        textClassName="text-sm font-semibold"
-                        iconClassName="h-5 w-5"
-                        emojiClassName="text-xl leading-none"
-                        fallbackBgClassName="bg-[#DFE5E7] dark:bg-[#2A3942] text-[#54656F] dark:text-[#E9EDEF]"
+                      avatarVisual
+                    )}
+                    {peerPresence && (
+                      <AnimatedPresenceBadge
+                        presence={peerPresence}
+                        size="md"
+                        showOffline
+                        ringClassName="ring-white dark:ring-[#111B21]"
+                        className="absolute bottom-0 right-0"
                       />
                     )}
-                    {peerPresence === 'online' && (
+                    {hasDisappearingTimer && (
                       <span
-                        aria-label="Online"
-                        className="absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full bg-[#25D366] ring-2 ring-white dark:ring-[#111B21]"
-                      />
-                    )}
-                    {peerPresence === 'away' && (
-                      <span
-                        aria-label="Away"
-                        className="absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full bg-amber-400 ring-2 ring-white dark:ring-[#111B21]"
-                      />
+                        title="Disappearing messages active"
+                        aria-label="Disappearing messages active"
+                        className="absolute -bottom-0.5 -left-0.5 h-5 w-5 rounded-full bg-white dark:bg-[#111B21] border border-[#D1D7DB] dark:border-[#2A3942] text-[#54656F] dark:text-[#AEBAC1] flex items-center justify-center shadow-xs"
+                      >
+                        <Clock className="h-3 w-3" />
+                      </span>
                     )}
                   </button>
 
@@ -1475,6 +1400,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
       </div>
+
+      {/* Mobile Emerald New Chat FAB */}
+      <button
+        type="button"
+        onClick={onOpenNewChat}
+        aria-label="Start new chat"
+        title="New chat"
+        className="md:hidden absolute bottom-4 right-4 z-20 h-14 w-14 rounded-2xl bg-[#25D366] hover:bg-[#1FA855] text-[#111B21] shadow-lg flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
+      >
+        <MessageSquarePlus className="h-6 w-6 stroke-[2.25]" />
+      </button>
 
       {onChangeLocale && (
         <LanguagePicker

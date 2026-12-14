@@ -42,6 +42,8 @@ import {
   SOCIAL_PLATFORMS,
 } from './profileVisuals';
 import type {
+  AccountModerationStatus,
+  AdminRole,
   AnnouncementCategory,
   BlockedUser,
   CallPermission,
@@ -75,6 +77,7 @@ import type {
   MessageKind,
   MessagePermission,
   OfflineOutboxItem,
+  OnlineShareMode,
   OnlineVisibility,
   PageFollower,
   PagePost,
@@ -306,6 +309,8 @@ export async function initializeUserIdentityAndProfile(
       readReceiptsEnabled: true,
       onlineVisibility: draftVisibility,
       onlineVisibleUids: [],
+      onlineExceptUids: [],
+      onlineShareMode: 'same_as_last_seen',
       profileVisibility: draftProfileVisibility,
       profileVisibleUids: [],
       allowSearchByUsername: draftSearchUsername,
@@ -421,6 +426,11 @@ export async function initializeUserIdentityAndProfile(
   const effectiveVisibleUids: string[] = Array.isArray(existingProfile?.onlineVisibleUids)
     ? existingProfile.onlineVisibleUids
     : [];
+  const effectiveExceptUids: string[] = Array.isArray(existingProfile?.onlineExceptUids)
+    ? existingProfile.onlineExceptUids
+    : [];
+  const effectiveOnlineShareMode: OnlineShareMode =
+    existingProfile?.onlineShareMode === 'everyone' ? 'everyone' : 'same_as_last_seen';
   const effectiveProfileVisibility: ProfileVisibility =
     existingProfile?.profileVisibility || draftProfileVisibility;
   const effectiveProfileVisibleUids: string[] = Array.isArray(existingProfile?.profileVisibleUids)
@@ -450,6 +460,9 @@ export async function initializeUserIdentityAndProfile(
   const cleanVisibleUids = effectiveVisibleUids
     .filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128)
     .slice(0, 100);
+  const cleanExceptUids = effectiveExceptUids
+    .filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128)
+    .slice(0, 100);
   const cleanProfileVisibleUids = effectiveProfileVisibleUids
     .filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128)
     .slice(0, 100);
@@ -472,6 +485,8 @@ export async function initializeUserIdentityAndProfile(
     presence: 'online',
     onlineVisibility: effectiveVisibility,
     onlineVisibleUids: cleanVisibleUids,
+    onlineExceptUids: cleanExceptUids,
+    onlineShareMode: effectiveOnlineShareMode,
     profileVisibility: effectiveProfileVisibility,
     profileVisibleUids: cleanProfileVisibleUids,
     allowSearchByUsername: effectiveSearchUsername,
@@ -507,8 +522,12 @@ export async function initializeUserIdentityAndProfile(
               Math.floor(d.usernameChangeCount)
             );
           }
+          const dirUpdatePayload = { ...dirPayload };
+          delete dirUpdatePayload.uid;
+          await updateDoc(dirRef, dirUpdatePayload);
+        } else {
+          await setDoc(dirRef, dirPayload);
         }
-        await setDoc(dirRef, dirPayload);
       })().catch((error) => {
         if (!isFirestoreUnavailableError(error)) {
           console.warn('Background userDirectory sync deferred:', error);
@@ -601,6 +620,8 @@ export async function initializeUserIdentityAndProfile(
     presence: 'online',
     onlineVisibility: effectiveVisibility,
     onlineVisibleUids: effectiveVisibleUids.slice(0, 100),
+    onlineExceptUids: cleanExceptUids,
+    onlineShareMode: effectiveOnlineShareMode,
     profileVisibility: effectiveProfileVisibility,
     profileVisibleUids: effectiveProfileVisibleUids.slice(0, 100),
     allowSearchByUsername: effectiveSearchUsername,
@@ -641,6 +662,8 @@ export async function updateUserPreferences(
     phoneNumber: string;
     onlineVisibility: OnlineVisibility;
     onlineVisibleUids: string[];
+    onlineExceptUids: string[];
+    onlineShareMode: OnlineShareMode;
     archivedChatIds: string[];
     customContactLists: string[];
     themePreference: ThemePreference;
@@ -683,6 +706,15 @@ export async function updateUserPreferences(
     sanitized.onlineVisibleUids = Array.from(
       new Set(updates.onlineVisibleUids.filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128))
     ).slice(0, 100);
+  }
+  if (updates.onlineExceptUids !== undefined) {
+    sanitized.onlineExceptUids = Array.from(
+      new Set(updates.onlineExceptUids.filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128))
+    ).slice(0, 100);
+  }
+  if (updates.onlineShareMode !== undefined) {
+    sanitized.onlineShareMode =
+      updates.onlineShareMode === 'everyone' ? 'everyone' : 'same_as_last_seen';
   }
   if (updates.archivedChatIds !== undefined) {
     sanitized.archivedChatIds = Array.from(
@@ -737,6 +769,8 @@ export async function updateUserProfileAndDirectory(
     presence: UserPresence;
     onlineVisibility: OnlineVisibility;
     onlineVisibleUids: string[];
+    onlineExceptUids?: string[];
+    onlineShareMode?: OnlineShareMode;
     profileVisibility?: ProfileVisibility;
     profileVisibleUids?: string[];
     allowSearchByUsername?: boolean;
@@ -787,6 +821,11 @@ export async function updateUserProfileAndDirectory(
   const safeVisibleUids = Array.from(
     new Set(updates.onlineVisibleUids.filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128))
   ).slice(0, 100);
+  const safeExceptUids = updates.onlineExceptUids
+    ? Array.from(
+        new Set(updates.onlineExceptUids.filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128))
+      ).slice(0, 100)
+    : undefined;
   const safeProfileVisibleUids = updates.profileVisibleUids
     ? Array.from(
         new Set(updates.profileVisibleUids.filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128))
@@ -897,6 +936,15 @@ export async function updateUserProfileAndDirectory(
     updatedAt: serverTimestamp(),
   };
 
+  if (safeExceptUids !== undefined) {
+    userUpdate.onlineExceptUids = safeExceptUids;
+    dirUpdate.onlineExceptUids = safeExceptUids;
+  }
+  if (updates.onlineShareMode !== undefined) {
+    const shareMode = updates.onlineShareMode === 'everyone' ? 'everyone' : 'same_as_last_seen';
+    userUpdate.onlineShareMode = shareMode;
+    dirUpdate.onlineShareMode = shareMode;
+  }
   if (updates.allowSearchByUsername !== undefined) {
     userUpdate.allowSearchByUsername = allowUsernameSearch;
     dirUpdate.allowSearchByUsername = allowUsernameSearch;
@@ -1024,6 +1072,10 @@ export async function updateUserProfileAndDirectory(
       presence: updates.presence,
       onlineVisibility: updates.onlineVisibility,
       onlineVisibleUids: safeVisibleUids,
+      onlineExceptUids: safeExceptUids ?? serverProfile?.onlineExceptUids ?? [],
+      onlineShareMode:
+        updates.onlineShareMode ??
+        (serverProfile?.onlineShareMode === 'everyone' ? 'everyone' : 'same_as_last_seen'),
       profileVisibility: updates.profileVisibility ?? serverProfile?.profileVisibility ?? 'public',
       profileVisibleUids: safeProfileVisibleUids ?? serverProfile?.profileVisibleUids ?? [],
       allowSearchByUsername: allowUsernameSearch,
@@ -1298,6 +1350,38 @@ export async function publishSystemAnnouncement(
   }
 }
 
+export async function updateSystemAnnouncement(
+  id: string,
+  input: {
+    title: string;
+    version: string;
+    category: AnnouncementCategory;
+    summary: string;
+    published: boolean;
+  },
+  actorUid: string,
+  actorName: string
+): Promise<void> {
+  try {
+    const cleanTitle = input.title.trim().slice(0, 100);
+    await updateDoc(doc(db, 'systemAnnouncements', id), {
+      title: cleanTitle,
+      version: input.version.trim().slice(0, 32) || '2.4.0',
+      category: input.category,
+      summary: input.summary.trim().slice(0, 500),
+      published: input.published,
+    });
+    await writeAdminAuditLog(
+      actorUid,
+      actorName,
+      'EDIT_UPDATE',
+      `Edited announcement (${cleanTitle}) [live=${input.published}]`
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `systemAnnouncements/${id}`);
+  }
+}
+
 export async function toggleAnnouncementPublished(
   id: string,
   published: boolean,
@@ -1334,23 +1418,62 @@ export async function grantAdminAccess(
   targetUid: string,
   targetDisplayName: string,
   actorUid: string,
-  actorName: string
+  actorName: string,
+  options?: {
+    role?: AdminRole;
+    teamTitle?: string;
+  }
 ): Promise<void> {
   try {
-    await setDoc(doc(db, 'admins', targetUid), {
+    const role: AdminRole = options?.role || 'moderator';
+    const cleanTitle = options?.teamTitle?.trim().slice(0, 60) || '';
+    const payload: Record<string, unknown> = {
       uid: targetUid,
       displayName: targetDisplayName.slice(0, 80),
       grantedBy: actorUid,
+      role,
       createdAt: serverTimestamp(),
-    });
+      updatedAt: serverTimestamp(),
+    };
+    if (cleanTitle) payload.teamTitle = cleanTitle;
+    await setDoc(doc(db, 'admins', targetUid), payload);
     await writeAdminAuditLog(
       actorUid,
       actorName,
       'GRANT_ADMIN',
-      `Granted admin access to ${targetDisplayName} (${targetUid})`
+      `Granted ${role} admin access to ${targetDisplayName} (${targetUid})`
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `admins/${targetUid}`);
+  }
+}
+
+export async function updateAdminMemberRole(
+  targetUid: string,
+  targetDisplayName: string,
+  updates: {
+    role: AdminRole;
+    teamTitle?: string;
+  },
+  actorUid: string,
+  actorName: string
+): Promise<void> {
+  try {
+    const cleanTitle = updates.teamTitle?.trim().slice(0, 60) || '';
+    await updateDoc(doc(db, 'admins', targetUid), {
+      role: updates.role,
+      teamTitle: cleanTitle ? cleanTitle : deleteField(),
+      displayName: targetDisplayName.slice(0, 80),
+      updatedAt: serverTimestamp(),
+    });
+    await writeAdminAuditLog(
+      actorUid,
+      actorName,
+      'UPDATE_ADMIN_ROLE',
+      `Updated ${targetDisplayName} role to ${updates.role}${cleanTitle ? ` (${cleanTitle})` : ''}`
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `admins/${targetUid}`);
   }
 }
 
@@ -1370,6 +1493,96 @@ export async function revokeAdminAccess(
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `admins/${targetUid}`);
   }
+}
+
+export async function adminModerateUserDirectory(
+  targetUid: string,
+  targetDisplayName: string,
+  updates: {
+    verifiedBadge?: boolean;
+    accountStatus?: AccountModerationStatus;
+    moderationNote?: string;
+  },
+  actorUid: string,
+  actorName: string
+): Promise<void> {
+  try {
+    const payload: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    const summaryParts: string[] = [];
+    if (typeof updates.verifiedBadge === 'boolean') {
+      payload.verifiedBadge = updates.verifiedBadge;
+      summaryParts.push(`verified=${updates.verifiedBadge}`);
+    }
+    if (updates.accountStatus) {
+      payload.accountStatus = updates.accountStatus;
+      summaryParts.push(`status=${updates.accountStatus}`);
+    }
+    if (typeof updates.moderationNote === 'string') {
+      const cleanNote = updates.moderationNote.trim().slice(0, 300);
+      payload.moderationNote = cleanNote ? cleanNote : deleteField();
+      if (cleanNote) summaryParts.push('note updated');
+    }
+    await updateDoc(doc(db, 'userDirectory', targetUid), payload);
+    await writeAdminAuditLog(
+      actorUid,
+      actorName,
+      'MODERATE_USER',
+      `Updated ${targetDisplayName} (${targetUid}): ${summaryParts.join(', ')}`.slice(0, 240)
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `userDirectory/${targetUid}`);
+  }
+}
+
+export async function adminSetGlobalFeedPinned(
+  postId: string,
+  pinned: boolean,
+  actorUid: string,
+  actorName: string
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'globalFeedPosts', postId), {
+      pinned,
+      updatedAt: serverTimestamp(),
+    });
+    await writeAdminAuditLog(
+      actorUid,
+      actorName,
+      pinned ? 'PIN_FEED_POST' : 'UNPIN_FEED_POST',
+      `${pinned ? 'Pinned' : 'Unpinned'} Global Feed post ${postId}`
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `globalFeedPosts/${postId}`);
+  }
+}
+
+export async function adminDeleteContentItem(
+  input: {
+    targetType: 'post' | 'status' | 'page' | 'group';
+    targetId: string;
+    title: string;
+    chunkCount?: number;
+  },
+  actorUid: string,
+  actorName: string
+): Promise<void> {
+  if (input.targetType === 'post') {
+    await deleteGlobalFeedPost(input.targetId);
+  } else if (input.targetType === 'status') {
+    await deleteStatusPost(input.targetId, input.chunkCount || 0);
+  } else if (input.targetType === 'page') {
+    await deleteCommunityPage(input.targetId);
+  } else if (input.targetType === 'group') {
+    await deleteCommunityGroup(input.targetId);
+  }
+  await writeAdminAuditLog(
+    actorUid,
+    actorName,
+    'REMOVE_CONTENT',
+    `Removed ${input.targetType} "${input.title.slice(0, 80)}" (${input.targetId})`
+  );
 }
 
 function canReturnLookupMatch(
@@ -2135,6 +2348,7 @@ export {
   PRESENCE_STALE_MS,
   extractTimestampMillis,
   resolveEffectivePresence,
+  canViewerSeeLastSeen,
   canViewerSeeOnlineStatus,
   formatPeerLastSeenLabel,
 } from './presence';

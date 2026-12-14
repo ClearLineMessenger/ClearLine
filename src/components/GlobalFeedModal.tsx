@@ -79,6 +79,7 @@ import {
   updateGlobalFeedPost,
 } from '../lib/chatService';
 import { resolveCompactAuthorPhotoRef } from '../lib/profileVisuals';
+import { AnimatedPresenceBadge, AnimatedPresenceStatus } from './PresenceIndicator';
 import { ProfileAvatar } from './ProfileMediaVisuals';
 import type {
   CallMode,
@@ -97,6 +98,7 @@ import type {
 
 interface GlobalFeedModalProps {
   isOpen: boolean;
+  variant?: 'modal' | 'embedded';
   onClose: () => void;
   profile: UserPrivateProfile;
   locale: string;
@@ -246,6 +248,7 @@ function getTotalReactions(post: GlobalFeedPost): number {
 
 export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
   isOpen,
+  variant = 'modal',
   onClose,
   profile,
   locale,
@@ -487,14 +490,14 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
           setShowControlsPanel(false);
         } else if (showNewListForm) {
           setShowNewListForm(false);
-        } else {
+        } else if (variant !== 'embedded') {
           onClose();
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, initialOpenComposer, lightboxImage, showControlsPanel, showNewListForm, onClose]);
+  }, [isOpen, variant, initialOpenComposer, lightboxImage, showControlsPanel, showNewListForm, onClose]);
 
   const handleDetectViewerGps = async () => {
     setDetectingViewerGps(true);
@@ -1065,24 +1068,30 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-white dark:bg-[#0B0F14] flex flex-col w-full h-[100dvh] overflow-hidden"
-      role="dialog"
-      aria-modal="true"
+      className={
+        variant === 'embedded'
+          ? 'bg-white dark:bg-[#0B0F14] flex flex-col w-full h-full overflow-hidden'
+          : 'fixed inset-0 z-50 bg-white dark:bg-[#0B0F14] flex flex-col w-full h-[100dvh] overflow-hidden'
+      }
+      role={variant === 'embedded' ? undefined : 'dialog'}
+      aria-modal={variant === 'embedded' ? undefined : 'true'}
       aria-label="Global Feed"
     >
       <div className="w-full h-full flex flex-col overflow-hidden">
         {/* Top Bar */}
         <header className="sticky top-0 z-30 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 min-h-[56px] py-2.5 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111720]/95 backdrop-blur-md shrink-0">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Back to chats"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </button>
-            <div className="h-9 w-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hidden sm:flex items-center justify-center shrink-0">
+            {variant !== 'embedded' && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Back to chats"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+            )}
+            <div className="h-9 w-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <Globe className="h-5 w-5" />
             </div>
             <div className="min-w-0">
@@ -1229,7 +1238,7 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                         sublabel: 'Review blocked users & timed hidden posts',
                         icon: <ShieldAlert className="h-4 w-4 text-emerald-500" />,
                         onSelect: () => {
-                          onClose();
+                          if (variant !== 'embedded') onClose();
                           onOpenSafetySettings();
                         },
                       } as ActionMenuItem,
@@ -2202,7 +2211,7 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                   label: 'View Author Profile',
                   icon: <Users className="h-4 w-4 text-sky-500" />,
                   onSelect: () => {
-                    onClose();
+                    if (variant !== 'embedded') onClose();
                     onOpenProfileViewer(post.authorId);
                   },
                 },
@@ -2312,11 +2321,11 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          onClose();
+                          if (variant !== 'embedded') onClose();
                           onOpenProfileViewer(post.authorId);
                         }}
                         aria-label={`View ${post.authorName}'s profile`}
-                        className="shrink-0 rounded-full cursor-pointer"
+                        className="relative shrink-0 rounded-full cursor-pointer"
                       >
                         <ProfileAvatar
                           avatarDataUrl={
@@ -2333,12 +2342,25 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                           iconClassName="h-5 w-5"
                           emojiClassName="text-lg leading-none"
                         />
+                        {!isOwn &&
+                          authorPeer &&
+                          canViewerSeeOnlineStatus(authorPeer, profile.uid, {
+                            isSavedContact: savedContactUidSet.has(authorPeer.uid),
+                          }) && (
+                            <AnimatedPresenceBadge
+                              presence={resolveEffectivePresence(authorPeer, effectiveNowMs)}
+                              size="xs"
+                              showOffline
+                              ringClassName="ring-white dark:ring-[#0B0F14]"
+                              className="absolute -bottom-0.5 -right-0.5"
+                            />
+                          )}
                       </button>
                       <div className="min-w-0">
                         <button
                           type="button"
                           onClick={() => {
-                            onClose();
+                            if (variant !== 'embedded') onClose();
                             onOpenProfileViewer(post.authorId);
                           }}
                           className="text-left group cursor-pointer block max-w-full"
@@ -2953,7 +2975,7 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                       peerDirectories={peerDirectories}
                       blockedUidSet={blockedUidSet}
                       onOpenProfile={(uid) => {
-                        onClose();
+                        if (variant !== 'embedded') onClose();
                         onOpenProfileViewer(uid);
                       }}
                     />
@@ -3008,9 +3030,13 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                   <div className="space-y-2">
                     {quickConnectPeers.map((peer) => {
                       const isSaved = savedContactUidSet.has(peer.uid);
-                      const isOnline =
-                        canViewerSeeOnlineStatus(peer, profile.uid, { isSavedContact: isSaved }) &&
-                        resolveEffectivePresence(peer, effectiveNowMs) === 'online';
+                      const showPresence = canViewerSeeOnlineStatus(peer, profile.uid, {
+                        isSavedContact: isSaved,
+                      });
+                      const peerPresence = showPresence
+                        ? resolveEffectivePresence(peer, effectiveNowMs)
+                        : undefined;
+                      const isOnline = peerPresence === 'online';
                       const canCall = canViewerCallUser(peer, profile.uid, {
                         isSavedContact: isSaved,
                       }).allowed;
@@ -3022,7 +3048,7 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              onClose();
+                              if (variant !== 'embedded') onClose();
                               onOpenProfileViewer(peer.uid);
                             }}
                             className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
@@ -3038,10 +3064,13 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                                 emojiClassName="text-base leading-none"
                                 fallbackBgClassName="bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
                               />
-                              {isOnline && (
-                                <span
-                                  aria-label="Online"
-                                  className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#151D28]"
+                              {peerPresence && (
+                                <AnimatedPresenceBadge
+                                  presence={peerPresence}
+                                  size="xs"
+                                  showOffline
+                                  ringClassName="ring-white dark:ring-[#151D28]"
+                                  className="absolute bottom-0 right-0"
                                 />
                               )}
                             </div>
@@ -3049,9 +3078,27 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                               <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                                 {peer.displayName}
                               </p>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                {peer.username ? `@${peer.username}` : isOnline ? 'Online' : 'Member'}
-                              </p>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                {peerPresence ? (
+                                  <AnimatedPresenceStatus
+                                    presence={peerPresence}
+                                    statusLabel={
+                                      isOnline
+                                        ? 'online'
+                                        : peerPresence === 'away'
+                                        ? 'away'
+                                        : peer.username
+                                        ? `@${peer.username}`
+                                        : 'offline'
+                                    }
+                                    className="text-[11px]"
+                                  />
+                                ) : (
+                                  <span className="truncate">
+                                    {peer.username ? `@${peer.username}` : 'Member'}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </button>
                           <div className="flex items-center gap-1 shrink-0">

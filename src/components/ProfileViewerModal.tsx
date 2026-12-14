@@ -47,6 +47,7 @@ import {
   DoubleTapHeartBurst,
 } from './AnimatedEmojiReactions';
 import { FeedPostCommentsDrawer } from './FeedPostCommentsDrawer';
+import { AnimatedPresenceBadge, AnimatedPresenceStatus } from './PresenceIndicator';
 import { ProfileAvatar, ProfileCoverBanner } from './ProfileMediaVisuals';
 import {
   canViewerCallUser,
@@ -841,16 +842,13 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                       iconClassName="h-12 w-12"
                       emojiClassName="text-5xl leading-none"
                     />
-                    {effectivePresence === 'online' && (
-                      <span
-                        aria-label="Online"
-                        className="absolute bottom-2 right-2 h-4 w-4 rounded-full bg-[#25D366] ring-2 ring-white dark:ring-[#111B21]"
-                      />
-                    )}
-                    {effectivePresence === 'away' && (
-                      <span
-                        aria-label="Away"
-                        className="absolute bottom-2 right-2 h-4 w-4 rounded-full bg-amber-400 ring-2 ring-white dark:ring-[#111B21]"
+                    {showPresence && effectivePresence && (
+                      <AnimatedPresenceBadge
+                        presence={effectivePresence}
+                        size="lg"
+                        showOffline
+                        ringClassName="ring-white dark:ring-[#111B21]"
+                        className="absolute bottom-2 right-2"
                       />
                     )}
                   </button>
@@ -865,10 +863,19 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                         <Lock className="h-4 w-4 text-[#667781] dark:text-[#8696A0]" />
                       )}
                     </div>
-                    <p className="text-xs sm:text-sm text-[#667781] dark:text-[#8696A0] font-mono">
-                      {entry.username ? `@${entry.username}` : 'ClearLine member'}
-                      {peerStatusLabel ? ` · ${peerStatusLabel}` : ''}
-                    </p>
+                    <div className="flex items-center justify-center gap-1.5 flex-wrap text-xs sm:text-sm text-[#667781] dark:text-[#8696A0] font-mono">
+                      <span>{entry.username ? `@${entry.username}` : 'ClearLine member'}</span>
+                      {peerStatusLabel && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <AnimatedPresenceStatus
+                            presence={effectivePresence}
+                            statusLabel={peerStatusLabel}
+                            className="font-sans"
+                          />
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   {/* Clean Stats */}
@@ -1781,9 +1788,16 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                                   <Link2 className="h-3.5 w-3.5 text-[#00A884]" />
                                   Online Status
                                 </p>
-                                <p className="font-semibold text-[#111B21] dark:text-[#E9EDEF] mt-1">
-                                  {peerStatusLabel || 'Hidden by privacy'}
-                                </p>
+                                <div className="font-semibold text-[#111B21] dark:text-[#E9EDEF] mt-1">
+                                  {peerStatusLabel ? (
+                                    <AnimatedPresenceStatus
+                                      presence={effectivePresence}
+                                      statusLabel={peerStatusLabel}
+                                    />
+                                  ) : (
+                                    <span>Hidden by privacy</span>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           </div>

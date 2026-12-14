@@ -24,4 +24,5 @@
 14. **Non-Admin Report Resolution Tampering**: User A updates `/reports/r1` `status` to `'dismissed'` or reads another user's report -> `PERMISSION_DENIED`
 15. **Cross-User Block List Injection**: User B writes to `/users/userA/blockedUsers/userC` -> `PERMISSION_DENIED`
 16. **Cross-User Hidden Content Tampering**: User B writes or lists `/users/userA/hiddenContent` -> `PERMISSION_DENIED`
-
+17. **Self-Verification & Moderation Bypass**: Non-admin User A attempts to set `verifiedBadge: true` or `accountStatus: 'active'` on `/userDirectory/{userA}` -> `PERMISSION_DENIED`
+18. **Non-Admin Team Role Escalation**: Non-admin User B attempts to create or update `/admins/{userB}` -> `PERMISSION_DENIED`

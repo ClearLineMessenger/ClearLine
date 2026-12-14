@@ -19,10 +19,18 @@ import { translateUiKey } from './i18n';
 import {
   PRESENCE_STALE_MS,
   resolveEffectivePresence,
+  canViewerSeeLastSeen,
   canViewerSeeOnlineStatus,
   formatPeerLastSeenLabel,
 } from './presence';
 import { buildOsmDirectionsUrl, buildOsmEmbedUrl } from './geolocation';
+import {
+  ANNOUNCEMENT_TEMPLATES,
+  buildCsvDocument,
+  escapeCsvCell,
+  TICKET_CANNED_REPLIES,
+  WORKSPACE_POLICY_PRESETS,
+} from './adminUtils';
 
 async function generateTestEcdhPair() {
   const pair = await crypto.subtle.generateKey(
@@ -241,6 +249,63 @@ async function runTests() {
     { isSavedContact: false }
   );
   assert.equal(hiddenLabel, '');
+
+  // 'except' contact exclusion + onlineShareMode: 'everyone' vs 'same_as_last_seen'
+  assert.equal(
+    canViewerSeeLastSeen(
+      {
+        uid: 'peer1',
+        presence: 'online',
+        onlineVisibility: 'except',
+        onlineExceptUids: ['viewer2'],
+      },
+      'viewer1',
+      { isSavedContact: true }
+    ),
+    true
+  );
+  assert.equal(
+    canViewerSeeLastSeen(
+      {
+        uid: 'peer1',
+        presence: 'online',
+        onlineVisibility: 'except',
+        onlineExceptUids: ['viewer2'],
+      },
+      'viewer2',
+      { isSavedContact: true }
+    ),
+    false
+  );
+  assert.equal(
+    canViewerSeeOnlineStatus(
+      {
+        uid: 'peer1',
+        presence: 'online',
+        onlineVisibility: 'nobody',
+        onlineShareMode: 'everyone',
+      },
+      'viewer1'
+    ),
+    true,
+    'onlineShareMode everyone should expose live online badge even when last seen is hidden'
+  );
+  assert.equal(
+    formatPeerLastSeenLabel(
+      {
+        uid: 'peer1',
+        presence: 'offline',
+        onlineVisibility: 'nobody',
+        onlineShareMode: 'everyone',
+        updatedAt: baseNow,
+      },
+      'viewer1',
+      'en-US',
+      baseNow
+    ),
+    '',
+    'Hidden last seen must still hide offline timestamp even when onlineShareMode is everyone'
+  );
   console.log('✓ Presence staleness, contact visibility & last-seen formatting checks passed');
 
   // 9. Location map embed & directions URL generation
@@ -250,6 +315,21 @@ async function runTests() {
   const dirsUrl = buildOsmDirectionsUrl(37.7749, -122.4194);
   assert.equal(dirsUrl, 'https://www.openstreetmap.org/directions?to=37.7749%2C-122.4194');
   console.log('✓ Location embed & directions URL checks passed');
+
+  // 10. Admin utility CSV escaping (formula injection prevention) & presets
+  assert.equal(escapeCsvCell('normal text'), '"normal text"');
+  assert.equal(escapeCsvCell('quoted "hello", world'), '"quoted ""hello"", world"');
+  assert.equal(escapeCsvCell('=CMD("calc")'), `"'=CMD(""calc"")"`);
+  assert.equal(escapeCsvCell('+1234'), `"'${'+1234'}"`);
+  assert.equal(escapeCsvCell('-admin'), `"'${'-admin'}"`);
+  assert.equal(escapeCsvCell('@user'), `"'${'@user'}"`);
+  const csvDoc = buildCsvDocument(['Name', 'Note'], [['Alice', '=1+1']]);
+  assert.equal(csvDoc, `"Name","Note"\n"Alice","'=1+1"`);
+  assert.ok(WORKSPACE_POLICY_PRESETS.length >= 3);
+  assert.ok(WORKSPACE_POLICY_PRESETS.every((p) => p.apply('2.5.0').latestVersion === '2.5.0'));
+  assert.ok(TICKET_CANNED_REPLIES.length >= 3);
+  assert.ok(ANNOUNCEMENT_TEMPLATES.length >= 3);
+  console.log('✓ Admin CSV sanitization, policy presets & template checks passed');
 
   console.log('All ClearLine smoke tests passed cleanly.');
 }

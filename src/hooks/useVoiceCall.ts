@@ -107,6 +107,16 @@ export interface UseVoiceCallOptions {
     callerName: string;
     callMode: CallMode;
   }) => void;
+  onCallLogged?: (info: {
+    callId: string;
+    chatId: string;
+    chatTitle: string;
+    peerUid?: string;
+    peerName: string;
+    direction: 'incoming' | 'outgoing' | 'missed';
+    callMode: CallMode;
+    startedAtMs: number;
+  }) => void;
 }
 
 async function applySenderQualityParameters(
@@ -238,6 +248,8 @@ export function useVoiceCall(
   dataSaverModeRef.current = dataSaverMode;
   const onMissedCallRef = useRef(options?.onMissedCall);
   onMissedCallRef.current = options?.onMissedCall;
+  const onCallLoggedRef = useRef(options?.onCallLogged);
+  onCallLoggedRef.current = options?.onCallLogged;
   const manuallyDeclinedIdsRef = useRef<Set<string>>(new Set());
   const prevCallStatusRef = useRef<string | null>(null);
   const lastInboundPacketsRef = useRef<{ lost: number; received: number } | null>(null);
@@ -838,6 +850,16 @@ export function useVoiceCall(
                     callerName: prev.callerName,
                     callMode: prev.callMode === 'video' ? 'video' : 'voice',
                   });
+                  onCallLoggedRef.current?.({
+                    callId: prev.id,
+                    chatId,
+                    chatTitle: prev.chatTitle,
+                    peerUid: prev.callerId,
+                    peerName: prev.callerName,
+                    direction: 'missed',
+                    callMode: prev.callMode === 'video' ? 'video' : 'voice',
+                    startedAtMs: Date.now(),
+                  });
                 }
                 return null;
               }
@@ -1016,6 +1038,18 @@ export function useVoiceCall(
         isVideoEnabled: hasVideo,
         isScreenSharing: false,
         facingMode: 'user',
+        startedAtMs: Date.now(),
+      });
+      const peerUidForLog =
+        chat.type === 'direct' ? chat.memberUids.find((u) => u !== currentUserId) : undefined;
+      onCallLoggedRef.current?.({
+        callId,
+        chatId: chat.id,
+        chatTitle: chat.title,
+        peerUid: peerUidForLog,
+        peerName: chat.title,
+        direction: 'outgoing',
+        callMode: mode,
         startedAtMs: Date.now(),
       });
       if (hasVideo) void syncVideoEffectsPipeline(videoEffects);
@@ -1251,6 +1285,16 @@ export function useVoiceCall(
       isVideoEnabled: hasVideo,
       isScreenSharing: false,
       facingMode: 'user',
+      startedAtMs: Date.now(),
+    });
+    onCallLoggedRef.current?.({
+      callId: call.id,
+      chatId: call.chatId,
+      chatTitle: call.chatTitle,
+      peerUid: call.callerId,
+      peerName: call.callerName,
+      direction: 'incoming',
+      callMode: mode,
       startedAtMs: Date.now(),
     });
     if (hasVideo) void syncVideoEffectsPipeline(videoEffects);

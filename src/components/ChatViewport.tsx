@@ -8,7 +8,6 @@ import {
   ArrowLeft,
   Ban,
   Bold,
-  BookUser,
   Bot,
   CalendarClock,
   Camera,
@@ -28,7 +27,6 @@ import {
   Globe,
   Italic,
   Languages,
-  Layers,
   Loader2,
   LocateFixed,
   Lock,
@@ -46,7 +44,6 @@ import {
   Play,
   Plus,
   Quote,
-  Radio,
   RefreshCw,
   Reply,
   Search,
@@ -76,7 +73,13 @@ import {
 import { LanguagePicker } from './LanguagePicker';
 import { LiveLocationModal } from './LiveLocationModal';
 import { VoiceMessagePlayer } from './VoiceMessagePlayer';
+import {
+  AnimatedPresenceBadge,
+  AnimatedPresenceStatus,
+  AnimatedWatchingEye,
+} from './PresenceIndicator';
 import { getLocaleOption } from '../lib/locales';
+import { canViewerSeeOnlineStatus, resolveEffectivePresence } from '../lib/presence';
 import { useTranslation } from '../lib/i18n';
 import { translateBatchTexts, translateSingleText } from '../lib/translator';
 import { resolveChatWallpaperStyle } from '../lib/chatWallpapers';
@@ -247,15 +250,14 @@ interface ChatViewportProps {
   ) => void;
   onOpenGlobalFeed?: () => void;
   onOpenGlobalFeedComposer?: () => void;
-  onOpenPagesGroups?: () => void;
   onOpenQuickCall?: () => void;
   onStartDirectCall?: (peer: UserDirectoryEntry, mode: CallMode) => Promise<void>;
   onStartDirectChat?: (peer: UserDirectoryEntry) => Promise<void>;
-  onOpenContacts?: () => void;
   currentUserName?: string;
   homePeers?: UserDirectoryEntry[];
   homeFeedPosts?: GlobalFeedPost[];
-  draftsCount?: number;
+  savedContactUidSet?: Set<string>;
+  nowMs?: number;
   hasMoreMessages?: boolean;
   loadingOlderMessages?: boolean;
   onLoadMoreMessages?: () => void;
@@ -583,15 +585,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onOpenMediaEditor,
   onOpenGlobalFeed,
   onOpenGlobalFeedComposer,
-  onOpenPagesGroups,
   onOpenQuickCall,
   onStartDirectCall,
   onStartDirectChat,
-  onOpenContacts,
   currentUserName,
   homePeers = [],
   homeFeedPosts = [],
-  draftsCount = 0,
+  savedContactUidSet,
+  nowMs,
   hasMoreMessages = false,
   loadingOlderMessages = false,
   onLoadMoreMessages,
@@ -1268,19 +1269,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   <Plus className="h-4 w-4 text-[#008069] dark:text-[#00A884] shrink-0" />
                   <span>New Chat</span>
                 </button>
-                {onOpenMediaEditor && (
+                {onOpenGlobalFeed && (
                   <button
                     type="button"
-                    onClick={() => onOpenMediaEditor(null)}
+                    onClick={onOpenGlobalFeed}
                     className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#E7FCE3] dark:bg-[#0A332C] px-4 py-2.5 text-xs font-semibold text-[#008069] dark:text-[#00A884] hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
                   >
-                    <Sparkles className="h-4 w-4 shrink-0" />
-                    <span>Photo Studio</span>
-                    {draftsCount > 0 && (
-                      <span className="ml-0.5 rounded-full bg-[#25D366] px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#111B21] tabular-nums">
-                        {draftsCount}
-                      </span>
-                    )}
+                    <Globe className="h-4 w-4 shrink-0" />
+                    <span>Explore Feed</span>
                   </button>
                 )}
               </div>
@@ -1332,6 +1328,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {speedDialPeers.map((peer) => {
+                    const showPresence = canViewerSeeOnlineStatus(peer, currentUserId, {
+                      isSavedContact: Boolean(savedContactUidSet?.has(peer.uid)),
+                    });
+                    const peerPresence = showPresence
+                      ? resolveEffectivePresence(peer, nowMs ?? Date.now())
+                      : undefined;
                     return (
                       <div
                         key={peer.uid}
@@ -1353,10 +1355,13 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                               emojiClassName="text-base leading-none"
                               fallbackBgClassName="bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
                             />
-                            {peer.presence === 'online' && (
-                              <span
-                                aria-label="Online"
-                                className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#171F2B]"
+                            {peerPresence && (
+                              <AnimatedPresenceBadge
+                                presence={peerPresence}
+                                size="xs"
+                                showOffline
+                                ringClassName="ring-white dark:ring-[#171F2B]"
+                                className="absolute bottom-0 right-0"
                               />
                             )}
                           </div>
@@ -1364,13 +1369,27 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                             <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                               {peer.displayName}
                             </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                              {peer.username
-                                ? `@${peer.username}`
-                                : peer.presence === 'online'
-                                ? 'Online'
-                                : 'ClearLine'}
-                            </p>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {peerPresence ? (
+                                <AnimatedPresenceStatus
+                                  presence={peerPresence}
+                                  statusLabel={
+                                    peerPresence === 'online'
+                                      ? 'online'
+                                      : peerPresence === 'away'
+                                      ? 'away'
+                                      : peer.username
+                                      ? `@${peer.username}`
+                                      : 'offline'
+                                  }
+                                  className="text-[11px]"
+                                />
+                              ) : (
+                                <span className="truncate">
+                                  {peer.username ? `@${peer.username}` : 'ClearLine'}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </button>
 
@@ -1540,52 +1559,6 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                       );
                     })}
                   </div>
-                )}
-              </div>
-
-              {/* Clean Workspace Quick Links */}
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                {onOpenPagesGroups && (
-                  <button
-                    type="button"
-                    onClick={onOpenPagesGroups}
-                    className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131922] hover:border-emerald-500/50 text-slate-700 dark:text-slate-200 font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Layers className="h-4 w-4 text-sky-500 shrink-0" />
-                    <span className="truncate">Pages &amp; Groups</span>
-                  </button>
-                )}
-                {onOpenContacts && (
-                  <button
-                    type="button"
-                    onClick={onOpenContacts}
-                    className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131922] hover:border-emerald-500/50 text-slate-700 dark:text-slate-200 font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <BookUser className="h-4 w-4 text-emerald-500 shrink-0" />
-                    <span className="truncate">Contacts</span>
-                  </button>
-                )}
-                {onOpenScheduledMessages && (
-                  <button
-                    type="button"
-                    onClick={onOpenScheduledMessages}
-                    className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131922] hover:border-emerald-500/50 text-slate-700 dark:text-slate-200 font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <CalendarClock className="h-4 w-4 text-amber-500 shrink-0" />
-                    <span className="truncate">
-                      Scheduled{pendingScheduledCount > 0 ? ` (${pendingScheduledCount})` : ''}
-                    </span>
-                  </button>
-                )}
-                {onOpenUniversalSearch && (
-                  <button
-                    type="button"
-                    onClick={onOpenUniversalSearch}
-                    className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131922] hover:border-emerald-500/50 text-slate-700 dark:text-slate-200 font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Search className="h-4 w-4 text-emerald-500 shrink-0" />
-                    <span className="truncate">Explore All</span>
-                  </button>
                 )}
               </div>
             </div>
@@ -2618,6 +2591,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       ? currentUserId
       : undefined;
 
+  const headerPresence: 'online' | 'away' | 'offline' | undefined = !peerOnlineStatusLabel
+    ? undefined
+    : peerOnlineStatusLabel === 'online'
+    ? 'online'
+    : peerOnlineStatusLabel.toLowerCase().startsWith('away')
+    ? 'away'
+    : 'offline';
+
   return (
     <section
       onClick={() => {
@@ -2703,12 +2684,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 emojiClassName="text-base leading-none"
                 fallbackBgClassName="bg-[#DFE5E7] dark:bg-[#2A3942] text-[#54656F] dark:text-[#E9EDEF]"
               />
-              {peerOnlineStatusLabel === 'online' && (
-                <span
-                  aria-label="Online"
-                  className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-[#25D366] ring-2 ring-[#F0F2F5] dark:ring-[#202C33]"
-                />
-              )}
+              <AnimatedPresenceBadge
+                presence={headerPresence}
+                isWatching={Boolean(peerActiveLive)}
+                showOffline={Boolean(headerPresence)}
+                size="sm"
+                ringClassName="ring-[#F0F2F5] dark:ring-[#202C33]"
+                className="absolute bottom-0 right-0"
+              />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -2722,52 +2705,24 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   />
                 )}
               </div>
-              {recordingLabel ? (
-                <p
-                  aria-live="polite"
-                  className="text-xs font-medium text-[#008069] dark:text-[#00A884] flex items-center gap-1.5 truncate"
-                >
-                  <Mic className="h-3.5 w-3.5 animate-pulse shrink-0" />
-                  <span className="truncate">{recordingLabel}</span>
-                </p>
-              ) : typingLabel ? (
-                <p
-                  aria-live="polite"
-                  className="text-xs font-medium text-[#008069] dark:text-[#00A884] flex items-center gap-1.5 truncate"
-                >
-                  <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
-                    {[0, 0.14, 0.28].map((delay, i) => (
-                      <motion.span
-                        key={i}
-                        animate={{ y: [0, -3, 0], opacity: [0.5, 1, 0.5] }}
-                        transition={{ duration: 0.75, repeat: Infinity, delay }}
-                        className="h-1.5 w-1.5 rounded-full bg-[#00A884]"
-                      />
-                    ))}
-                  </span>
-                  <span className="truncate">{typingLabel}</span>
-                </p>
-              ) : (
-                <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
-                  {peerOnlineStatusLabel ? (
-                    <span
-                      className={
-                        peerOnlineStatusLabel === 'online'
-                          ? 'text-[#008069] dark:text-[#00A884] font-medium'
-                          : ''
-                      }
-                    >
-                      {peerOnlineStatusLabel}
-                    </span>
-                  ) : chat.type === 'self' ? (
-                    'Message yourself · Private notes'
-                  ) : chat.type === 'group' ? (
-                    `${chat.memberUids.length} participant${chat.memberUids.length === 1 ? '' : 's'}`
-                  ) : (
-                    'Tap here for contact & safety info'
-                  )}
-                </p>
-              )}
+              <div className="min-w-0 truncate leading-tight">
+                <AnimatedPresenceStatus
+                  presence={headerPresence}
+                  statusLabel={peerOnlineStatusLabel || undefined}
+                  isRecording={Boolean(recordingLabel)}
+                  recordingText={recordingLabel || undefined}
+                  isTyping={Boolean(typingLabel)}
+                  typingText={typingLabel || undefined}
+                  watchingText={peerActiveLive ? 'watching live location' : undefined}
+                  fallbackText={
+                    chat.type === 'self'
+                      ? 'Message yourself · Private notes'
+                      : chat.type === 'group'
+                      ? `${chat.memberUids.length} participant${chat.memberUids.length === 1 ? '' : 's'}`
+                      : 'Tap here for contact & safety info'
+                  }
+                />
+              </div>
             </div>
           </button>
         </div>
@@ -3112,7 +3067,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             onClick={() => setShowLiveLocationModal(true)}
             className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
           >
-            <Radio className="h-4 w-4 text-emerald-600 dark:text-emerald-400 animate-pulse shrink-0" />
+            <AnimatedWatchingEye className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <div className="min-w-0">
               <span className="font-semibold text-emerald-800 dark:text-emerald-200">
                 Live Location ({activeLiveShares.length} active)

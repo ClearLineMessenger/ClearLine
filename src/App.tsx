@@ -6,7 +6,9 @@ import {
   Archive,
   Bell,
   BookUser,
+  CalendarClock,
   Compass,
+  Eye,
   Globe,
   HelpCircle,
   KeyRound,
@@ -214,6 +216,8 @@ import {
   sendEncryptedMessageBatch,
 } from './lib/offlineQueue';
 import type {
+  AccountModerationStatus,
+  AdminRecord,
   ArchivedMessage,
   BlockedUser,
   CallMode,
@@ -321,6 +325,9 @@ function ClearLineApp() {
   const [currentPresence, setCurrentPresence] = useState<UserPresence>('online');
   const manualPresenceModeRef = useRef<'auto' | 'away' | 'offline'>('auto');
   const [isAdmin, setIsAdmin] = useState(false);
+  const [myAdminRecord, setMyAdminRecord] = useState<AdminRecord | null>(null);
+  const [myAccountStatus, setMyAccountStatus] = useState<AccountModerationStatus>('active');
+  const [myModerationNote, setMyModerationNote] = useState<string>('');
   const [myPrivateKey, setMyPrivateKey] = useState<CryptoKey | null>(null);
   const [myPublicKeyJwk, setMyPublicKeyJwk] = useState<JsonWebKey | null>(null);
   const [myFingerprint, setMyFingerprint] = useState<string>('');
@@ -371,9 +378,6 @@ function ClearLineApp() {
     const raw = Number(localStorage.getItem('clearline_default_status_hours') || 24);
     const valid = [24, 48, 72, 96, 120, 144, 168];
     return (valid.includes(raw) ? raw : 24) as StatusDurationHours;
-  });
-  const [showStatusStrip, setShowStatusStrip] = useState<boolean>(() => {
-    return localStorage.getItem('clearline_show_status_strip') !== 'false';
   });
   const [showSmartReplies, setShowSmartReplies] = useState<boolean>(() => {
     return localStorage.getItem('clearline_show_smart_replies') !== 'false';
@@ -426,6 +430,20 @@ function ClearLineApp() {
     >
   >(new Map());
   const peerUnsubsRef = useRef<Map<string, () => void>>(new Map());
+  const [mainTab, setMainTab] = useState<'chats' | 'calls' | 'feed'>('chats');
+  const mainTabRef = useRef<'chats' | 'calls' | 'feed'>('chats');
+  mainTabRef.current = mainTab;
+  const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mql = window.matchMedia('(min-width: 768px)');
+    const handleViewportChange = () => setIsDesktopViewport(mql.matches);
+    handleViewportChange();
+    mql.addEventListener('change', handleViewportChange);
+    return () => mql.removeEventListener('change', handleViewportChange);
+  }, []);
   const [mobileView, setMobileView] = useState<'list' | 'chat'>('list');
   const mobileViewRef = useRef<'list' | 'chat'>('list');
   mobileViewRef.current = mobileView;
@@ -433,8 +451,10 @@ function ClearLineApp() {
     if (!chatId || typeof document === 'undefined' || document.hidden) return false;
     if (activeChatIdRef.current !== chatId) return false;
     const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
-    if (isMobileViewport && mobileViewRef.current !== 'chat') return false;
-    return true;
+    if (isMobileViewport) {
+      return mobileViewRef.current === 'chat';
+    }
+    return mainTabRef.current === 'chats';
   }, []);
   const handleCloseChat = useCallback(() => {
     setActiveChatId(null);
@@ -510,9 +530,7 @@ function ClearLineApp() {
   const [sidebarChatDeleteOwnMsgs, setSidebarChatDeleteOwnMsgs] = useState(false);
   const [sidebarChatActionBusy, setSidebarChatActionBusy] = useState(false);
   const [sidebarChatActionError, setSidebarChatActionError] = useState<string | null>(null);
-  const [showGlobalFeedModal, setShowGlobalFeedModal] = useState(false);
   const [globalFeedOpenComposer, setGlobalFeedOpenComposer] = useState(false);
-  const [showQuickCallModal, setShowQuickCallModal] = useState(false);
   const [showMobilePlusMenu, setShowMobilePlusMenu] = useState(false);
   const [showScheduledModal, setShowScheduledModal] = useState(false);
   const [discoverInitialQuery, setDiscoverInitialQuery] = useState('');
@@ -719,6 +737,10 @@ function ClearLineApp() {
         setChats([]);
         roomKeysRef.current = {};
         setRoomKeys({});
+        setIsAdmin(false);
+        setMyAdminRecord(null);
+        setMyAccountStatus('active');
+        setMyModerationNote('');
         setRawServerMsgDocs([]);
         setDecryptedServerMessages([]);
         setTypingDocs([]);
@@ -737,7 +759,7 @@ function ClearLineApp() {
         setMyReports([]);
         setViewedProfileUid(null);
         setShowDiscoverModal(false);
-        setShowGlobalFeedModal(false);
+        setMainTab('chats');
         setShowProfileModal(false);
         setShowProfileSetupModal(false);
         setShowScheduledModal(false);
@@ -856,6 +878,7 @@ function ClearLineApp() {
               peer
             );
             setActiveChatId(directId);
+            setMainTab('chats');
             setMobileView('chat');
             window.history.replaceState({}, '', window.location.pathname);
           } else if (peer && peer.uid === user.uid) {
@@ -867,6 +890,7 @@ function ClearLineApp() {
           }
         } else if (chatIdParam) {
           setActiveChatId(chatIdParam);
+          setMainTab('chats');
           setMobileView('chat');
           window.history.replaceState({}, '', window.location.pathname);
           void selfRoomPromise;
@@ -914,6 +938,7 @@ function ClearLineApp() {
       const data = event.data as { type?: string; chatId?: string } | undefined;
       if (data?.type === 'CLEARLINE_NOTIFICATION_CLICK' && data.chatId) {
         setActiveChatId(data.chatId);
+        setMainTab('chats');
         setMobileView('chat');
         setInAppAlert(null);
       }
@@ -922,6 +947,7 @@ function ClearLineApp() {
       const detail = (ev as CustomEvent<{ chatId?: string }>).detail;
       if (detail?.chatId) {
         setActiveChatId(detail.chatId);
+        setMainTab('chats');
         setMobileView('chat');
         setInAppAlert(null);
       }
@@ -1005,6 +1031,55 @@ function ClearLineApp() {
     );
     return () => unsub();
   }, [authReady, firebaseUser]);
+
+  // Live subscription to caller's own admin grant & moderation status
+  useEffect(() => {
+    if (!authReady || !firebaseUser) {
+      setMyAdminRecord(null);
+      setMyAccountStatus('active');
+      setMyModerationNote('');
+      return;
+    }
+    const adminRef = doc(db, 'admins', firebaseUser.uid);
+    const unsubAdmin = onSnapshot(
+      adminRef,
+      (snap) => {
+        if (snap.exists()) {
+          const rec = { id: snap.id, ...(snap.data() as Omit<AdminRecord, 'id'>) };
+          setMyAdminRecord(rec);
+          setIsAdmin(true);
+        } else {
+          setMyAdminRecord(null);
+          setIsAdmin(isBootstrappedAdmin);
+        }
+      },
+      () => {
+        setMyAdminRecord(null);
+        setIsAdmin(isBootstrappedAdmin);
+      }
+    );
+
+    const selfDirRef = doc(db, 'userDirectory', firebaseUser.uid);
+    const unsubSelfDir = onSnapshot(
+      selfDirRef,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as Partial<UserDirectoryEntry>;
+          setMyAccountStatus(data.accountStatus || 'active');
+          setMyModerationNote(data.moderationNote || '');
+        } else {
+          setMyAccountStatus('active');
+          setMyModerationNote('');
+        }
+      },
+      () => undefined
+    );
+
+    return () => {
+      unsubAdmin();
+      unsubSelfDir();
+    };
+  }, [authReady, firebaseUser, isBootstrappedAdmin]);
 
   // Subscribe to published system announcements
   useEffect(() => {
@@ -2567,6 +2642,13 @@ function ClearLineApp() {
     forwarded?: boolean;
   }) => {
     if (!firebaseUser || !profile || !activeChat) return;
+    if (!isAdmin && myAccountStatus === 'suspended') {
+      throw new Error(
+        myModerationNote
+          ? `Your account is currently suspended: ${myModerationNote}`
+          : 'Your account is currently suspended. Contact Support for assistance.'
+      );
+    }
     const roomKey = roomKeys[activeChat.id];
     if (!roomKey) throw new Error('Encryption key not ready yet.');
 
@@ -2749,6 +2831,7 @@ function ClearLineApp() {
     await refreshOutbox();
     if (targetChatIds.length === 1) {
       setActiveChatId(targetChatIds[0]);
+      setMainTab('chats');
       setMobileView('chat');
     }
   };
@@ -2815,6 +2898,7 @@ function ClearLineApp() {
       peer
     );
     setActiveChatId(chatId);
+    setMainTab('chats');
     setMobileView('chat');
   };
 
@@ -2982,6 +3066,7 @@ function ClearLineApp() {
   const handleStartGroupChat = async (title: string, peers: UserDirectoryEntry[]) => {
     const chatId = await handleCreateGroupAndReturnId(title, peers);
     setActiveChatId(chatId);
+    setMainTab('chats');
     setMobileView('chat');
   };
 
@@ -2989,6 +3074,7 @@ function ClearLineApp() {
     if (!firebaseUser || !myPrivateKey || !myPublicKeyJwk) return;
     const chatId = await createSelfSyncRoom(firebaseUser, myPrivateKey, myPublicKeyJwk);
     setActiveChatId(chatId);
+    setMainTab('chats');
     setMobileView('chat');
   };
 
@@ -3709,6 +3795,7 @@ function ClearLineApp() {
             type="button"
             onClick={() => {
               setActiveChatId(inAppAlert.chatId);
+              setMainTab('chats');
               setMobileView('chat');
               setInAppAlert(null);
             }}
@@ -3741,6 +3828,7 @@ function ClearLineApp() {
               type="button"
               onClick={() => {
                 setActiveChatId(inAppAlert.chatId);
+                setMainTab('chats');
                 setMobileView('chat');
                 setInAppAlert(null);
               }}
@@ -3772,6 +3860,34 @@ function ClearLineApp() {
             className="font-semibold underline cursor-pointer shrink-0"
           >
             Dismiss
+          </button>
+        </div>
+      )}
+
+      {!isAdmin && myAccountStatus !== 'active' && (
+        <div
+          role="alert"
+          className={`px-4 py-2 border-b flex items-center justify-between gap-3 text-xs shrink-0 ${
+            myAccountStatus === 'suspended'
+              ? 'bg-rose-500/15 border-rose-500/30 text-rose-900 dark:text-rose-200'
+              : 'bg-amber-500/15 border-amber-500/30 text-amber-900 dark:text-amber-200'
+          }`}
+        >
+          <span className="truncate">
+            <strong>
+              {myAccountStatus === 'suspended' ? 'Account Suspended:' : 'Account Restricted:'}
+            </strong>{' '}
+            {myModerationNote ||
+              (myAccountStatus === 'suspended'
+                ? 'Outbound messaging is paused by moderation policy.'
+                : 'Some community privileges are currently limited.')}
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowSupportModal(true)}
+            className="font-semibold underline cursor-pointer shrink-0"
+          >
+            Contact Support
           </button>
         </div>
       )}
@@ -3832,284 +3948,479 @@ function ClearLineApp() {
       )}
 
       <div className="flex-1 flex min-h-0">
-        {/* Sidebar: visible on desktop always, or on mobile when in list view */}
-        <div
-          className={`${
-            mobileView === 'chat' ? 'hidden md:flex' : 'flex'
-          } w-full md:w-80 lg:w-[360px] shrink-0 h-full`}
-        >
-          <Sidebar
-            profile={profile}
-            currentPresence={currentPresence}
-            locale={activeLocale}
-            onChangeLocale={handleChangeLocale}
-            isAdmin={isAdmin}
-            maintenanceMode={workspaceSettings.maintenanceMode}
-            maintenanceNotice={workspaceSettings.maintenanceNotice}
-            chats={chats}
-            decryptedPreviews={decryptedPreviews}
-            participantNamesMap={participantNamesMap}
-            archivedChatIds={archivedChatIds}
-            archivedMessagesCount={archivedMessages.length}
-            peerDirectories={peerDirectories}
-            savedContactUidSet={savedContactUidSet}
-            nowMs={expiryNowMs}
-            activeChatId={activeChatId}
-            statusPosts={activeStatusPosts}
-            onSelectChat={(id) => {
-              setActiveChatId(id);
-              setMobileView('chat');
-            }}
-            onOpenNewChat={() => setShowNewChatModal(true)}
-            onOpenContacts={() => setShowContactsModal(true)}
-            onOpenArchivedVault={() => setShowArchivedModal(true)}
-            onToggleArchiveChat={(chatId) => void handleToggleArchiveChat(chatId)}
-            onOpenStatusComposer={() => {
-              setStatusModalMode('compose');
-              setStatusAuthorId(null);
-              setShowStatusModal(true);
-            }}
-            onOpenStatusViewer={(authorId) => {
-              setStatusModalMode(authorId ? 'view' : 'hub');
-              setStatusAuthorId(authorId || null);
-              setShowStatusModal(true);
-            }}
-            onOpenSettings={() => setShowSettingsDrawer(true)}
-            onOpenSafety={() => setShowSafetyModal(true)}
-            onOpenProfile={() => setShowProfileModal(true)}
-            onOpenProfileViewer={(uid) => setViewedProfileUid(uid)}
-            onStartDirectChat={handleStartDirectChat}
-            onOpenQuickCall={() => setShowQuickCallModal(true)}
-            onStartChatCall={handleStartCall}
-            onStartDirectCall={handleStartDirectCallFromProfile}
-            onOpenDiscover={(q) => {
-              setDiscoverInitialQuery(q || '');
-              setShowDiscoverModal(true);
-            }}
-            onOpenAdmin={() => setShowAdminModal(true)}
-            onOpenPagesGroups={(tab = 'pages', createKind = 'page') => {
-              setDeepLinkedPageId(null);
-              setDeepLinkedGroupId(null);
-              setPagesGroupsTab(tab);
-              setPagesGroupsCreateKind(createKind);
-              setShowPagesGroupsModal(true);
-            }}
-            showStatusStrip={showStatusStrip}
-            onToggleStatusStrip={() => {
-              setShowStatusStrip((prev) => {
-                const next = !prev;
-                localStorage.setItem('clearline_show_status_strip', String(next));
-                return next;
-              });
-            }}
-            pendingScheduledCount={pendingScheduledCount}
-            onOpenGlobalFeed={() => setShowGlobalFeedModal(true)}
-            onOpenScheduledMessages={() => setShowScheduledModal(true)}
-            onOpenSupport={() => handleOpenSupport('ask')}
-            onOpenDemoAiCall={openDemoAiCall}
-            isOnline={isOnline && !firestoreOffline}
-            pendingOutboxCount={outboxItems.length}
-            onFlushOutbox={() => void handleFlushOutbox()}
-            chatCustomizations={chatCustomizations}
-            onOpenUniversalSearch={(q) => openUniversalSearch(q || '', 'all')}
-            onTogglePinChat={(chatId) => void handleTogglePinChat(chatId)}
-            onToggleMuteChat={(chatId) => void handleToggleMuteChat(chatId)}
-            onClearChatHistory={(chat) => {
-              setSidebarChatDeleteOwnMsgs(false);
-              setSidebarChatActionError(null);
-              setSidebarChatActionTarget({ chat, mode: 'clear' });
-            }}
-            onDeleteOrLeaveChat={(chat) => {
-              setSidebarChatActionError(null);
-              setSidebarChatActionTarget({ chat, mode: 'delete' });
-            }}
-            draftsCount={mediaDraftsCount}
-            onOpenMediaEditor={() => openMediaEditorStudio({ destination: 'post' })}
-            unresolvedIssuesCount={
-              diagnosticsSnapshot.issues.filter((i) => !i.resolved).length
-            }
-            onOpenDiagnostics={() => setShowDiagnosticsModal(true)}
-            unreadCounts={unreadCounts}
-            hasKeyBackup={hasKeyBackup}
-            allowStatuses={workspaceSettings.allowStatuses !== false}
-            onOpenProfileSetup={() => setShowProfileSetupModal(true)}
-            onEnableBrowserNotifications={handleEnableBrowserNotifications}
-            onOpenKeyBackup={() => {
-              setKeyBackupInitialTab('backup');
-              setShowKeyBackupModal(true);
-            }}
-          />
-        </div>
-
-        {/* Chat Viewport: visible on desktop always, or on mobile when in chat view */}
-        <div
-          className={`${
-            mobileView === 'list' ? 'hidden md:flex' : 'flex'
-          } flex-1 min-w-0 h-full`}
-        >
-          <ChatViewport
-            chat={activeChat}
-            messages={displayedMessages}
-            hasMoreMessages={hasMoreMessages}
-            onLoadMoreMessages={() => setMessageDisplayLimit((prev) => prev + 60)}
-            onUpdateDisappearingTimer={
-              activeChat
-                ? (timerSec) => updateChatDisappearingTimer(activeChat.id, timerSec)
-                : undefined
-            }
-            currentUserId={firebaseUser.uid}
-            locale={activeLocale}
-            theme={theme}
-            customization={activeChat ? chatCustomizations[activeChat.id] : undefined}
-            typingPeers={activeTypingPeers}
-            recordingPeers={activeRecordingPeers}
-            isOnline={isOnline && !firestoreOffline}
-            voicePlaybackSpeed={voicePlaybackSpeed}
-            voiceAutoPlayNext={voiceAutoPlayNext}
-            peerEntry={activeChatPeerEntry}
-            peerOnlineStatusLabel={activeChatPeerStatusLabel}
-            isChatArchived={Boolean(activeChat && archivedChatIds.includes(activeChat.id))}
-            isPeerBlocked={Boolean(activeChatPeerEntry && blockedUidSet.has(activeChatPeerEntry.uid))}
-            canSendTyping={
-              profile.typingIndicatorsEnabled !== false &&
-              workspaceSettings.allowTypingIndicators
-            }
-            isAdmin={isAdmin}
-            workspaceSettings={workspaceSettings}
-            enterToSend={enterToSend}
-            imageQualityPreset={imageQualityPreset}
-            onOpenUserProfile={(uid) => setViewedProfileUid(uid)}
-            onTypingActivity={handleTypingActivity}
-            onBackMobile={() => setMobileView('list')}
-            onCloseChat={handleCloseChat}
-            onSendMessage={handleSendMessage}
-            onDeleteMessage={(msgId) =>
-              activeChat ? deleteEncryptedMessage(activeChat.id, msgId) : Promise.resolve()
-            }
-            onToggleReaction={(msgId, emoji) =>
-              activeChat
-                ? toggleMessageReaction(activeChat.id, msgId, firebaseUser.uid, emoji)
-                : Promise.resolve()
-            }
-            onForwardMessage={(msg) => setForwardTargetMessage(msg)}
-            onArchiveMessage={handleArchiveMessage}
-            onToggleArchiveChat={
-              activeChat ? () => void handleToggleArchiveChat(activeChat.id) : undefined
-            }
-            onStartCall={handleStartCall}
-            onOpenChatCustomization={() => {
-              setSettingsInitialSection('customization');
-              setShowSettingsDrawer(true);
-            }}
-            onOpenSafetyModal={() => setShowSafetyModal(true)}
-            onBlockPeer={
-              activeChatPeerEntry
-                ? () =>
-                    void handleBlockUser({
-                      blockedUid: activeChatPeerEntry.uid,
-                      blockedName: activeChatPeerEntry.displayName,
-                      blockedUsername: activeChatPeerEntry.username,
-                      reason: 'Blocked from direct chat',
+        {/* Left Navigation Column (Desktop always Sidebar; Mobile switches between Chats Sidebar, Calls, and Feed when in list view) */}
+        {(isDesktopViewport || mobileView === 'list') && (
+          <div
+            className={`${
+              !isDesktopViewport && mainTab !== 'chats'
+                ? 'w-full flex-1'
+                : 'w-full md:w-80 lg:w-[360px] shrink-0'
+            } flex h-full`}
+          >
+            {isDesktopViewport || mainTab === 'chats' ? (
+              <Sidebar
+                profile={profile}
+                currentPresence={currentPresence}
+                locale={activeLocale}
+                onChangeLocale={handleChangeLocale}
+                isAdmin={isAdmin}
+                maintenanceMode={workspaceSettings.maintenanceMode}
+                maintenanceNotice={workspaceSettings.maintenanceNotice}
+                chats={chats}
+                decryptedPreviews={decryptedPreviews}
+                participantNamesMap={participantNamesMap}
+                archivedChatIds={archivedChatIds}
+                archivedMessagesCount={archivedMessages.length}
+                peerDirectories={peerDirectories}
+                savedContactUidSet={savedContactUidSet}
+                nowMs={expiryNowMs}
+                activeChatId={activeChatId}
+                statusPosts={activeStatusPosts}
+                onSelectChat={(id) => {
+                  setActiveChatId(id);
+                  setMainTab('chats');
+                  setMobileView('chat');
+                }}
+                onOpenNewChat={() => setShowNewChatModal(true)}
+                onOpenContacts={() => setShowContactsModal(true)}
+                onOpenArchivedVault={() => setShowArchivedModal(true)}
+                onToggleArchiveChat={(chatId) => void handleToggleArchiveChat(chatId)}
+                onOpenStatusComposer={() => {
+                  setStatusModalMode('compose');
+                  setStatusAuthorId(null);
+                  setShowStatusModal(true);
+                }}
+                onOpenStatusViewer={(authorId) => {
+                  setStatusModalMode(authorId ? 'view' : 'hub');
+                  setStatusAuthorId(authorId || null);
+                  setShowStatusModal(true);
+                }}
+                onOpenSettings={() => setShowSettingsDrawer(true)}
+                onOpenSafety={() => setShowSafetyModal(true)}
+                onOpenProfile={() => setShowProfileModal(true)}
+                onOpenProfileViewer={(uid) => setViewedProfileUid(uid)}
+                onStartDirectChat={handleStartDirectChat}
+                onOpenQuickCall={() => {
+                  setGlobalFeedOpenComposer(false);
+                  setMainTab('calls');
+                  setMobileView('list');
+                }}
+                onStartChatCall={handleStartCall}
+                onStartDirectCall={handleStartDirectCallFromProfile}
+                onOpenDiscover={(q) => {
+                  setDiscoverInitialQuery(q || '');
+                  setShowDiscoverModal(true);
+                }}
+                onOpenAdmin={() => setShowAdminModal(true)}
+                onOpenPagesGroups={(tab = 'pages', createKind = 'page') => {
+                  setDeepLinkedPageId(null);
+                  setDeepLinkedGroupId(null);
+                  setPagesGroupsTab(tab);
+                  setPagesGroupsCreateKind(createKind);
+                  setShowPagesGroupsModal(true);
+                }}
+                mainTab={mainTab}
+                onSelectMainTab={(tab) => {
+                  if (tab !== 'feed') setGlobalFeedOpenComposer(false);
+                  setMainTab(tab);
+                  setMobileView('list');
+                }}
+                pendingScheduledCount={pendingScheduledCount}
+                onOpenGlobalFeed={() => {
+                  setGlobalFeedOpenComposer(false);
+                  setMainTab('feed');
+                  setMobileView('list');
+                }}
+                onOpenScheduledMessages={() => setShowScheduledModal(true)}
+                onOpenSupport={() => handleOpenSupport('ask')}
+                isOnline={isOnline && !firestoreOffline}
+                pendingOutboxCount={outboxItems.length}
+                onFlushOutbox={() => void handleFlushOutbox()}
+                chatCustomizations={chatCustomizations}
+                onOpenUniversalSearch={(q) => openUniversalSearch(q || '', 'all')}
+                onTogglePinChat={(chatId) => void handleTogglePinChat(chatId)}
+                onToggleMuteChat={(chatId) => void handleToggleMuteChat(chatId)}
+                onClearChatHistory={(chat) => {
+                  setSidebarChatDeleteOwnMsgs(false);
+                  setSidebarChatActionError(null);
+                  setSidebarChatActionTarget({ chat, mode: 'clear' });
+                }}
+                onDeleteOrLeaveChat={(chat) => {
+                  setSidebarChatActionError(null);
+                  setSidebarChatActionTarget({ chat, mode: 'delete' });
+                }}
+                draftsCount={mediaDraftsCount}
+                onOpenMediaEditor={() => openMediaEditorStudio({ destination: 'post' })}
+                unresolvedIssuesCount={
+                  diagnosticsSnapshot.issues.filter((i) => !i.resolved).length
+                }
+                onOpenDiagnostics={() => setShowDiagnosticsModal(true)}
+                unreadCounts={unreadCounts}
+                allowStatuses={workspaceSettings.allowStatuses !== false}
+                onEnableBrowserNotifications={handleEnableBrowserNotifications}
+              />
+            ) : mainTab === 'calls' ? (
+              <Suspense fallback={null}>
+                <QuickCallModal
+                  variant="embedded"
+                  isOpen={true}
+                  onClose={() => setMainTab('chats')}
+                  profile={profile}
+                  chats={chats}
+                  savedContacts={contacts}
+                  peerDirectories={peerDirectories}
+                  nowMs={expiryNowMs}
+                  blockedUidSet={blockedUidSet}
+                  allowVoiceCalls={workspaceSettings.allowVoiceCalls}
+                  allowVideoCalls={workspaceSettings.allowVideoCalls !== false}
+                  isAdmin={isAdmin}
+                  maintenanceMode={workspaceSettings.maintenanceMode}
+                  onStartChatCall={handleStartCall}
+                  onStartDirectCall={handleStartDirectCallFromProfile}
+                  onStartDirectChat={handleStartDirectChat}
+                  onSelectChat={(chatId) => {
+                    setActiveChatId(chatId);
+                    setMainTab('chats');
+                    setMobileView('chat');
+                  }}
+                  onViewProfile={(uid) => setViewedProfileUid(uid)}
+                  onOpenDemoAiCall={openDemoAiCall}
+                />
+              </Suspense>
+            ) : (
+              <Suspense fallback={null}>
+                <GlobalFeedModal
+                  variant="embedded"
+                  isOpen={true}
+                  onClose={() => {
+                    setMainTab('chats');
+                    setGlobalFeedOpenComposer(false);
+                  }}
+                  profile={profile}
+                  locale={activeLocale}
+                  isAdmin={isAdmin}
+                  savedContacts={contacts}
+                  phoneContacts={phoneContacts}
+                  peerDirectories={peerDirectories}
+                  nowMs={expiryNowMs}
+                  sharedPosts={globalFeedPosts}
+                  initialOpenComposer={globalFeedOpenComposer}
+                  myFollowingEdges={myFollowingEdges}
+                  blockedUidSet={blockedUidSet}
+                  hiddenContentItems={hiddenContentItems}
+                  onCustomListsUpdated={(customContactLists) =>
+                    setProfile((prev) => (prev ? { ...prev, customContactLists } : prev))
+                  }
+                  onOpenProfileViewer={(uid) => setViewedProfileUid(uid)}
+                  onStartDirectChat={handleStartDirectChat}
+                  onStartDirectCall={handleStartDirectCallFromProfile}
+                  onOpenQuickCall={() => {
+                    setGlobalFeedOpenComposer(false);
+                    setMainTab('calls');
+                    setMobileView('list');
+                  }}
+                  onForwardToChat={(payload) => handleForwardExternalToChat(payload)}
+                  onHideFeedPost={(post, durationMode, customHours) =>
+                    void handleHideContent({
+                      targetType: 'post',
+                      targetId: post.id,
+                      authorId: post.authorId,
+                      authorName: post.authorName,
+                      previewText: post.text || 'Photo update',
+                      durationMode,
+                      customHours,
                     })
-                : undefined
-            }
-            onUnblockPeer={
-              activeChatPeerEntry
-                ? () =>
-                    void handleUnblockUser(
-                      activeChatPeerEntry.uid,
-                      activeChatPeerEntry.displayName
-                    )
-                : undefined
-            }
-            onReportTarget={(target) => setReportTarget(target)}
-            onOpenNewChat={() => setShowNewChatModal(true)}
-            pendingScheduledCount={pendingScheduledCount}
-            onScheduleMessage={handleScheduleMessage}
-            onOpenScheduledMessages={() => setShowScheduledModal(true)}
-            roomKeyReady={Boolean(activeChat && roomKeys[activeChat.id])}
-            readReceiptsEnabled={profile.readReceiptsEnabled !== false}
-            showSmartReplies={showSmartReplies}
-            onToggleSmartReplies={() => {
-              setShowSmartReplies((prev) => {
-                const next = !prev;
-                localStorage.setItem('clearline_show_smart_replies', String(next));
-                return next;
-              });
-            }}
-            onOpenDemoAiCall={openDemoAiCall}
-            liveShares={chatLiveLocations}
-            myLiveShare={myActiveLiveShare}
-            isWatchingLiveGps={isWatchingLiveGps}
-            liveGpsError={liveGpsError}
-            defaultLiveDurationMins={liveLocationDefaultMins}
-            livePingIntervalSec={livePingIntervalSec}
-            distanceUnit={distanceUnit}
-            onOpenUniversalSearch={() => openUniversalSearch('', 'chats')}
-            onEditMessage={handleEditEncryptedMessage}
-            onClearChatHistory={
-              activeChat
-                ? (deleteOwnMessages) =>
-                    handleClearChatHistoryForRoom(activeChat.id, deleteOwnMessages)
-                : undefined
-            }
-            onDeleteOrLeaveChat={
-              activeChat ? () => handlePurgeOrDeleteChatForRoom(activeChat) : undefined
-            }
-            onStartLiveLocation={handleStartLiveLocation}
-            onPingLiveLocationNow={handlePingLiveLocationNow}
-            onExtendLiveLocation={handleExtendLiveLocation}
-            onTogglePauseLiveLocation={handleTogglePauseLiveLocation}
-            onStopLiveLocation={handleStopLiveLocation}
-            onChangeLivePingIntervalSec={(sec) => {
-              setLivePingIntervalSec(sec);
-              localStorage.setItem('clearline_live_loc_ping_sec', String(sec));
-            }}
-            onChangeDistanceUnit={(unit) => {
-              setDistanceUnit(unit);
-              localStorage.setItem('clearline_distance_unit', unit);
-            }}
-            animatedReactionsEnabled={animatedReactionsEnabled}
-            draftsCount={mediaDraftsCount}
-            onOpenGlobalFeed={() => setShowGlobalFeedModal(true)}
-            onOpenGlobalFeedComposer={() => {
-              setGlobalFeedOpenComposer(true);
-              setShowGlobalFeedModal(true);
-            }}
-            onOpenQuickCall={() => setShowQuickCallModal(true)}
-            onStartDirectCall={handleStartDirectCallFromProfile}
-            onStartDirectChat={handleStartDirectChat}
-            onOpenContacts={() => setShowContactsModal(true)}
-            currentUserName={profile.displayName}
-            homePeers={homeQuickCallPeers}
-            homeFeedPosts={visibleGlobalFeedPosts}
-            onOpenPagesGroups={() => {
-              setDeepLinkedPageId(null);
-              setDeepLinkedGroupId(null);
-              setPagesGroupsTab('pages');
-              setShowPagesGroupsModal(true);
-            }}
-            onOpenMediaEditor={(media) =>
-              openMediaEditorStudio({
-                media: media || null,
-                destination: 'chat',
-                onApply: (res) => {
-                  void handleSendMessage({
-                    kind: res.kind === 'image' ? 'image' : 'file',
-                    text: res.caption || res.name,
-                    mediaDataUrl: res.dataUrl,
-                    mediaMimeType: res.mimeType,
-                    mediaName: res.name,
-                    mediaSize: res.dataUrl.length,
+                  }
+                  onUnhideContent={(itemId) => void handleUnhideContent(itemId)}
+                  onBlockAuthor={(uid, name, username) =>
+                    void handleBlockUser({
+                      blockedUid: uid,
+                      blockedName: name,
+                      blockedUsername: username,
+                      reason: 'Blocked from Global Feed',
+                    })
+                  }
+                  onReportTarget={(target) => setReportTarget(target)}
+                  onOpenSafetySettings={() => handleOpenSupport('safety')}
+                  animatedReactionsEnabled={animatedReactionsEnabled}
+                  onOpenMediaEditor={(media, onApply) =>
+                    openMediaEditorStudio({
+                      media: media || null,
+                      destination: 'post',
+                      onApply: onApply || null,
+                    })
+                  }
+                />
+              </Suspense>
+            )}
+          </div>
+        )}
+
+        {/* Right Primary Stage (Desktop: Chats / Calls / Feed; Mobile: Active Chat View) */}
+        {(isDesktopViewport || mobileView === 'chat') && (
+          <div className="flex flex-1 min-w-0 h-full">
+            {isDesktopViewport && mainTab === 'calls' ? (
+              <Suspense fallback={null}>
+                <QuickCallModal
+                  variant="embedded"
+                  isOpen={true}
+                  onClose={() => setMainTab('chats')}
+                  profile={profile}
+                  chats={chats}
+                  savedContacts={contacts}
+                  peerDirectories={peerDirectories}
+                  nowMs={expiryNowMs}
+                  blockedUidSet={blockedUidSet}
+                  allowVoiceCalls={workspaceSettings.allowVoiceCalls}
+                  allowVideoCalls={workspaceSettings.allowVideoCalls !== false}
+                  isAdmin={isAdmin}
+                  maintenanceMode={workspaceSettings.maintenanceMode}
+                  onStartChatCall={handleStartCall}
+                  onStartDirectCall={handleStartDirectCallFromProfile}
+                  onStartDirectChat={handleStartDirectChat}
+                  onSelectChat={(chatId) => {
+                    setActiveChatId(chatId);
+                    setMainTab('chats');
+                    setMobileView('chat');
+                  }}
+                  onViewProfile={(uid) => setViewedProfileUid(uid)}
+                  onOpenDemoAiCall={openDemoAiCall}
+                />
+              </Suspense>
+            ) : isDesktopViewport && mainTab === 'feed' ? (
+              <Suspense fallback={null}>
+                <GlobalFeedModal
+                  variant="embedded"
+                  isOpen={true}
+                  onClose={() => {
+                    setMainTab('chats');
+                    setGlobalFeedOpenComposer(false);
+                  }}
+                  profile={profile}
+                  locale={activeLocale}
+                  isAdmin={isAdmin}
+                  savedContacts={contacts}
+                  phoneContacts={phoneContacts}
+                  peerDirectories={peerDirectories}
+                  nowMs={expiryNowMs}
+                  sharedPosts={globalFeedPosts}
+                  initialOpenComposer={globalFeedOpenComposer}
+                  myFollowingEdges={myFollowingEdges}
+                  blockedUidSet={blockedUidSet}
+                  hiddenContentItems={hiddenContentItems}
+                  onCustomListsUpdated={(customContactLists) =>
+                    setProfile((prev) => (prev ? { ...prev, customContactLists } : prev))
+                  }
+                  onOpenProfileViewer={(uid) => setViewedProfileUid(uid)}
+                  onStartDirectChat={handleStartDirectChat}
+                  onStartDirectCall={handleStartDirectCallFromProfile}
+                  onOpenQuickCall={() => {
+                    setGlobalFeedOpenComposer(false);
+                    setMainTab('calls');
+                    setMobileView('list');
+                  }}
+                  onForwardToChat={(payload) => handleForwardExternalToChat(payload)}
+                  onHideFeedPost={(post, durationMode, customHours) =>
+                    void handleHideContent({
+                      targetType: 'post',
+                      targetId: post.id,
+                      authorId: post.authorId,
+                      authorName: post.authorName,
+                      previewText: post.text || 'Photo update',
+                      durationMode,
+                      customHours,
+                    })
+                  }
+                  onUnhideContent={(itemId) => void handleUnhideContent(itemId)}
+                  onBlockAuthor={(uid, name, username) =>
+                    void handleBlockUser({
+                      blockedUid: uid,
+                      blockedName: name,
+                      blockedUsername: username,
+                      reason: 'Blocked from Global Feed',
+                    })
+                  }
+                  onReportTarget={(target) => setReportTarget(target)}
+                  onOpenSafetySettings={() => handleOpenSupport('safety')}
+                  animatedReactionsEnabled={animatedReactionsEnabled}
+                  onOpenMediaEditor={(media, onApply) =>
+                    openMediaEditorStudio({
+                      media: media || null,
+                      destination: 'post',
+                      onApply: onApply || null,
+                    })
+                  }
+                />
+              </Suspense>
+            ) : (
+              <ChatViewport
+                chat={activeChat}
+                messages={displayedMessages}
+                hasMoreMessages={hasMoreMessages}
+                onLoadMoreMessages={() => setMessageDisplayLimit((prev) => prev + 60)}
+                onUpdateDisappearingTimer={
+                  activeChat
+                    ? (timerSec) => updateChatDisappearingTimer(activeChat.id, timerSec)
+                    : undefined
+                }
+                currentUserId={firebaseUser.uid}
+                locale={activeLocale}
+                theme={theme}
+                customization={activeChat ? chatCustomizations[activeChat.id] : undefined}
+                typingPeers={activeTypingPeers}
+                recordingPeers={activeRecordingPeers}
+                isOnline={isOnline && !firestoreOffline}
+                voicePlaybackSpeed={voicePlaybackSpeed}
+                voiceAutoPlayNext={voiceAutoPlayNext}
+                peerEntry={activeChatPeerEntry}
+                peerOnlineStatusLabel={activeChatPeerStatusLabel}
+                isChatArchived={Boolean(activeChat && archivedChatIds.includes(activeChat.id))}
+                isPeerBlocked={Boolean(activeChatPeerEntry && blockedUidSet.has(activeChatPeerEntry.uid))}
+                canSendTyping={
+                  profile.typingIndicatorsEnabled !== false &&
+                  workspaceSettings.allowTypingIndicators
+                }
+                isAdmin={isAdmin}
+                workspaceSettings={workspaceSettings}
+                enterToSend={enterToSend}
+                imageQualityPreset={imageQualityPreset}
+                onOpenUserProfile={(uid) => setViewedProfileUid(uid)}
+                onTypingActivity={handleTypingActivity}
+                onBackMobile={() => setMobileView('list')}
+                onCloseChat={handleCloseChat}
+                onSendMessage={handleSendMessage}
+                onDeleteMessage={(msgId) =>
+                  activeChat ? deleteEncryptedMessage(activeChat.id, msgId) : Promise.resolve()
+                }
+                onToggleReaction={(msgId, emoji) =>
+                  activeChat
+                    ? toggleMessageReaction(activeChat.id, msgId, firebaseUser.uid, emoji)
+                    : Promise.resolve()
+                }
+                onForwardMessage={(msg) => setForwardTargetMessage(msg)}
+                onArchiveMessage={handleArchiveMessage}
+                onToggleArchiveChat={
+                  activeChat ? () => void handleToggleArchiveChat(activeChat.id) : undefined
+                }
+                onStartCall={handleStartCall}
+                onOpenChatCustomization={() => {
+                  setSettingsInitialSection('customization');
+                  setShowSettingsDrawer(true);
+                }}
+                onOpenSafetyModal={() => setShowSafetyModal(true)}
+                onBlockPeer={
+                  activeChatPeerEntry
+                    ? () =>
+                        void handleBlockUser({
+                          blockedUid: activeChatPeerEntry.uid,
+                          blockedName: activeChatPeerEntry.displayName,
+                          blockedUsername: activeChatPeerEntry.username,
+                          reason: 'Blocked from direct chat',
+                        })
+                    : undefined
+                }
+                onUnblockPeer={
+                  activeChatPeerEntry
+                    ? () =>
+                        void handleUnblockUser(
+                          activeChatPeerEntry.uid,
+                          activeChatPeerEntry.displayName
+                        )
+                    : undefined
+                }
+                onReportTarget={(target) => setReportTarget(target)}
+                onOpenNewChat={() => setShowNewChatModal(true)}
+                pendingScheduledCount={pendingScheduledCount}
+                onScheduleMessage={handleScheduleMessage}
+                onOpenScheduledMessages={() => setShowScheduledModal(true)}
+                roomKeyReady={Boolean(activeChat && roomKeys[activeChat.id])}
+                readReceiptsEnabled={profile.readReceiptsEnabled !== false}
+                showSmartReplies={showSmartReplies}
+                onToggleSmartReplies={() => {
+                  setShowSmartReplies((prev) => {
+                    const next = !prev;
+                    localStorage.setItem('clearline_show_smart_replies', String(next));
+                    return next;
                   });
-                },
-              })
-            }
-          />
-        </div>
+                }}
+                onOpenDemoAiCall={openDemoAiCall}
+                liveShares={chatLiveLocations}
+                myLiveShare={myActiveLiveShare}
+                isWatchingLiveGps={isWatchingLiveGps}
+                liveGpsError={liveGpsError}
+                defaultLiveDurationMins={liveLocationDefaultMins}
+                livePingIntervalSec={livePingIntervalSec}
+                distanceUnit={distanceUnit}
+                onOpenUniversalSearch={() => openUniversalSearch('', 'chats')}
+                onEditMessage={handleEditEncryptedMessage}
+                onClearChatHistory={
+                  activeChat
+                    ? (deleteOwnMessages) =>
+                        handleClearChatHistoryForRoom(activeChat.id, deleteOwnMessages)
+                    : undefined
+                }
+                onDeleteOrLeaveChat={
+                  activeChat ? () => handlePurgeOrDeleteChatForRoom(activeChat) : undefined
+                }
+                onStartLiveLocation={handleStartLiveLocation}
+                onPingLiveLocationNow={handlePingLiveLocationNow}
+                onExtendLiveLocation={handleExtendLiveLocation}
+                onTogglePauseLiveLocation={handleTogglePauseLiveLocation}
+                onStopLiveLocation={handleStopLiveLocation}
+                onChangeLivePingIntervalSec={(sec) => {
+                  setLivePingIntervalSec(sec);
+                  localStorage.setItem('clearline_live_loc_ping_sec', String(sec));
+                }}
+                onChangeDistanceUnit={(unit) => {
+                  setDistanceUnit(unit);
+                  localStorage.setItem('clearline_distance_unit', unit);
+                }}
+                animatedReactionsEnabled={animatedReactionsEnabled}
+                onOpenGlobalFeed={() => {
+                  setGlobalFeedOpenComposer(false);
+                  setMainTab('feed');
+                  setMobileView('list');
+                }}
+                onOpenGlobalFeedComposer={() => {
+                  setGlobalFeedOpenComposer(true);
+                  setMainTab('feed');
+                  setMobileView('list');
+                }}
+                onOpenQuickCall={() => {
+                  setGlobalFeedOpenComposer(false);
+                  setMainTab('calls');
+                  setMobileView('list');
+                }}
+                onStartDirectCall={handleStartDirectCallFromProfile}
+                onStartDirectChat={handleStartDirectChat}
+                currentUserName={profile.displayName}
+                homePeers={homeQuickCallPeers}
+                homeFeedPosts={visibleGlobalFeedPosts}
+                savedContactUidSet={savedContactUidSet}
+                nowMs={expiryNowMs}
+                onOpenMediaEditor={(media) =>
+                  openMediaEditorStudio({
+                    media: media || null,
+                    destination: 'chat',
+                    onApply: (res) => {
+                      void handleSendMessage({
+                        kind: res.kind === 'image' ? 'image' : 'file',
+                        text: res.caption || res.name,
+                        mediaDataUrl: res.dataUrl,
+                        mediaMimeType: res.mimeType,
+                        mediaName: res.name,
+                        mediaSize: res.dataUrl.length,
+                      });
+                    },
+                  })
+                }
+              />
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Mobile Bottom Sheet for "+" Menu (Pages, Contacts, Settings & Quick Actions) */}
+      {/* Mobile Bottom Sheet for "+" Menu (All Secondary Pages: Status, Pages, Contacts, Studio, Settings & More) */}
       {mobileView === 'list' && showMobilePlusMenu && (
         <>
           <div
@@ -4119,17 +4430,17 @@ function ClearLineApp() {
           />
           <div
             role="dialog"
-            aria-label="Quick actions and workspace menu"
+            aria-label="More pages, status, studio and settings"
             className="fixed inset-x-0 bottom-16 z-30 md:hidden rounded-t-3xl border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111720] shadow-2xl px-4 pt-3 pb-5 max-h-[75dvh] overflow-y-auto"
           >
             <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mb-3" />
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Quick Actions &amp; Workspace
+                  All Pages &amp; Tools
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Everything you need in one tap
+                  Status, studio, pages, contacts &amp; settings
                 </p>
               </div>
               <button
@@ -4142,7 +4453,7 @@ function ClearLineApp() {
               </button>
             </div>
 
-            {/* Primary Workspace Grid: Pages, Contacts, Settings */}
+            {/* Primary Secondary Workspace Grid: Pages, Contacts, Settings */}
             <div className="grid grid-cols-3 gap-2.5 mb-3">
               <button
                 type="button"
@@ -4190,43 +4501,18 @@ function ClearLineApp() {
               </button>
             </div>
 
-            {/* Secondary Instant Actions */}
+            {/* Secondary Tools */}
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowMobilePlusMenu(false);
-                  setShowQuickCallModal(true);
-                }}
-                className="min-h-[46px] rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer"
-              >
-                <Phone className="h-4 w-4 shrink-0" />
-                <span className="truncate">Instant Call</span>
-              </button>
-
               <button
                 type="button"
                 onClick={() => {
                   setShowMobilePlusMenu(false);
                   setShowNewChatModal(true);
                 }}
-                className="min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+                className="min-h-[46px] rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer"
               >
-                <MessageSquare className="h-4 w-4 text-emerald-500 shrink-0" />
+                <MessageSquare className="h-4 w-4 shrink-0" />
                 <span className="truncate">New Chat</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowMobilePlusMenu(false);
-                  setGlobalFeedOpenComposer(true);
-                  setShowGlobalFeedModal(true);
-                }}
-                className="min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
-              >
-                <Globe className="h-4 w-4 text-emerald-500 shrink-0" />
-                <span className="truncate">New Feed Post</span>
               </button>
 
               <button
@@ -4241,18 +4527,50 @@ function ClearLineApp() {
                 <span className="truncate">Photo Studio</span>
               </button>
 
+              {workspaceSettings.allowStatuses !== false && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMobilePlusMenu(false);
+                      setStatusModalMode('hub');
+                      setStatusAuthorId(null);
+                      setShowStatusModal(true);
+                    }}
+                    className="min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+                  >
+                    <Eye className="h-4 w-4 text-emerald-500 shrink-0" />
+                    <span className="truncate">Status Updates</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMobilePlusMenu(false);
+                      setStatusModalMode('compose');
+                      setStatusAuthorId(null);
+                      setShowStatusModal(true);
+                    }}
+                    className="min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+                  >
+                    <Radio className="h-4 w-4 text-sky-500 shrink-0" />
+                    <span className="truncate">Post Status</span>
+                  </button>
+                </>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
                   setShowMobilePlusMenu(false);
-                  setStatusModalMode('compose');
-                  setStatusAuthorId(null);
-                  setShowStatusModal(true);
+                  setGlobalFeedOpenComposer(true);
+                  setMainTab('feed');
+                  setMobileView('list');
                 }}
                 className="min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
               >
-                <Radio className="h-4 w-4 text-sky-500 shrink-0" />
-                <span className="truncate">Post Status</span>
+                <Globe className="h-4 w-4 text-emerald-500 shrink-0" />
+                <span className="truncate">New Feed Post</span>
               </button>
 
               <button
@@ -4266,6 +4584,20 @@ function ClearLineApp() {
               >
                 <Compass className="h-4 w-4 text-indigo-500 shrink-0" />
                 <span className="truncate">Find People</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobilePlusMenu(false);
+                  setShowScheduledModal(true);
+                }}
+                className="min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161E29] px-3 py-2 flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                <CalendarClock className="h-4 w-4 text-amber-500 shrink-0" />
+                <span className="truncate">
+                  Scheduled{pendingScheduledCount > 0 ? ` (${pendingScheduledCount})` : ''}
+                </span>
               </button>
 
               <button
@@ -4292,30 +4624,47 @@ function ClearLineApp() {
                 <HelpCircle className="h-4 w-4 text-sky-500 shrink-0" />
                 <span className="truncate">Help &amp; Support</span>
               </button>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobilePlusMenu(false);
+                    setShowAdminModal(true);
+                  }}
+                  className="min-h-[46px] rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 flex items-center gap-2 text-xs font-semibold text-amber-700 dark:text-amber-300 cursor-pointer"
+                >
+                  <Shield className="h-4 w-4 shrink-0" />
+                  <span className="truncate">Admin Control</span>
+                </button>
+              )}
             </div>
           </div>
         </>
       )}
 
-      {/* Mobile Bottom Tab Navigation (4 clean tabs: Chats | Call | Feed | +) */}
+      {/* Mobile Bottom Tab Navigation (Primary: Chats | Call | Feed | +) */}
       {mobileView === 'list' && (
         <nav className="md:hidden relative z-30 grid grid-cols-4 min-h-16 pb-[env(safe-area-inset-bottom)] border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111720]/95 backdrop-blur-md shrink-0">
           <button
             type="button"
             onClick={() => {
               setShowMobilePlusMenu(false);
+              setGlobalFeedOpenComposer(false);
+              setMainTab('chats');
               setMobileView('list');
             }}
+            aria-current={mainTab === 'chats' && !showMobilePlusMenu ? 'page' : undefined}
             className={`relative min-h-[48px] py-1.5 flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-              !showMobilePlusMenu
-                ? 'text-emerald-600 dark:text-emerald-400'
+              mainTab === 'chats' && !showMobilePlusMenu
+                ? 'text-[#008069] dark:text-[#00A884]'
                 : 'text-slate-600 dark:text-slate-300'
             }`}
           >
             <div className="relative">
               <MessageSquare className="h-5 w-5" />
               {totalUnreadCount > 0 && (
-                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-[10px] font-mono font-bold text-white flex items-center justify-center tabular-nums">
+                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#25D366] text-[10px] font-mono font-bold text-[#111B21] flex items-center justify-center tabular-nums">
                   {totalUnreadCount > 99 ? '99+' : totalUnreadCount}
                 </span>
               )}
@@ -4328,9 +4677,16 @@ function ClearLineApp() {
             type="button"
             onClick={() => {
               setShowMobilePlusMenu(false);
-              setShowQuickCallModal(true);
+              setGlobalFeedOpenComposer(false);
+              setMainTab('calls');
+              setMobileView('list');
             }}
-            className="min-h-[48px] py-1.5 flex flex-col items-center justify-center gap-0.5 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer"
+            aria-current={mainTab === 'calls' && !showMobilePlusMenu ? 'page' : undefined}
+            className={`min-h-[48px] py-1.5 flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+              mainTab === 'calls' && !showMobilePlusMenu
+                ? 'text-[#008069] dark:text-[#00A884]'
+                : 'text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-[#00A884]'
+            }`}
           >
             <Phone className="h-5 w-5" />
             <span className="text-[11px] font-medium truncate max-w-full px-0.5">
@@ -4341,9 +4697,16 @@ function ClearLineApp() {
             type="button"
             onClick={() => {
               setShowMobilePlusMenu(false);
-              setShowGlobalFeedModal(true);
+              setGlobalFeedOpenComposer(false);
+              setMainTab('feed');
+              setMobileView('list');
             }}
-            className="min-h-[48px] py-1.5 flex flex-col items-center justify-center gap-0.5 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer"
+            aria-current={mainTab === 'feed' && !showMobilePlusMenu ? 'page' : undefined}
+            className={`min-h-[48px] py-1.5 flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+              mainTab === 'feed' && !showMobilePlusMenu
+                ? 'text-[#008069] dark:text-[#00A884]'
+                : 'text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-[#00A884]'
+            }`}
           >
             <Globe className="h-5 w-5" />
             <span className="text-[11px] font-medium truncate max-w-full px-0.5">
@@ -4360,8 +4723,8 @@ function ClearLineApp() {
             <span
               className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors ${
                 showMobilePlusMenu
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                  ? 'bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21]'
+                  : 'bg-[#008069]/12 dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
               }`}
             >
               <Plus
@@ -4452,6 +4815,7 @@ function ClearLineApp() {
             decryptedPreviews={decryptedPreviews}
             onOpenChat={(chatId) => {
               setActiveChatId(chatId);
+              setMainTab('chats');
               setMobileView('chat');
             }}
             onUnarchiveChat={handleToggleArchiveChat}
@@ -4789,6 +5153,7 @@ function ClearLineApp() {
             roomKeys={roomKeys}
             onOpenChat={(chatId) => {
               setActiveChatId(chatId);
+              setMainTab('chats');
               setMobileView('chat');
             }}
           />
@@ -4826,7 +5191,8 @@ function ClearLineApp() {
             onOpenGlobalFeedComposer={() => {
               setViewedProfileUid(null);
               setGlobalFeedOpenComposer(true);
-              setShowGlobalFeedModal(true);
+              setMainTab('feed');
+              setMobileView('list');
             }}
             onOpenProfileViewer={(uid) => setViewedProfileUid(uid)}
             onForwardToChat={(payload) => {
@@ -4989,6 +5355,7 @@ function ClearLineApp() {
             onClose={() => setShowAdminModal(false)}
             profile={profile}
             isBootstrappedAdmin={isBootstrappedAdmin}
+            myAdminRecord={myAdminRecord}
             workspaceSettings={workspaceSettings}
             announcements={announcements}
             locale={activeLocale}
@@ -5023,6 +5390,7 @@ function ClearLineApp() {
             onCreateEncryptedGroupFromPeers={handleCreateGroupAndReturnId}
             onOpenChatRoom={(id) => {
               setActiveChatId(id);
+              setMainTab('chats');
               setMobileView('chat');
             }}
             onOpenUserProfile={(uid) => {
@@ -5046,102 +5414,6 @@ function ClearLineApp() {
           />
         )}
 
-        {showGlobalFeedModal && (
-          <GlobalFeedModal
-            isOpen={showGlobalFeedModal}
-            onClose={() => {
-              setShowGlobalFeedModal(false);
-              setGlobalFeedOpenComposer(false);
-            }}
-            profile={profile}
-            locale={activeLocale}
-            isAdmin={isAdmin}
-            savedContacts={contacts}
-            phoneContacts={phoneContacts}
-            peerDirectories={peerDirectories}
-            nowMs={expiryNowMs}
-            sharedPosts={globalFeedPosts}
-            initialOpenComposer={globalFeedOpenComposer}
-            myFollowingEdges={myFollowingEdges}
-            blockedUidSet={blockedUidSet}
-            hiddenContentItems={hiddenContentItems}
-            onCustomListsUpdated={(customContactLists) =>
-              setProfile((prev) => (prev ? { ...prev, customContactLists } : prev))
-            }
-            onOpenProfileViewer={(uid) => {
-              setShowGlobalFeedModal(false);
-              setGlobalFeedOpenComposer(false);
-              setViewedProfileUid(uid);
-            }}
-            onStartDirectChat={handleStartDirectChat}
-            onStartDirectCall={handleStartDirectCallFromProfile}
-            onOpenQuickCall={() => setShowQuickCallModal(true)}
-            onForwardToChat={(payload) => {
-              setShowGlobalFeedModal(false);
-              setGlobalFeedOpenComposer(false);
-              handleForwardExternalToChat(payload);
-            }}
-            onHideFeedPost={(post, durationMode, customHours) =>
-              void handleHideContent({
-                targetType: 'post',
-                targetId: post.id,
-                authorId: post.authorId,
-                authorName: post.authorName,
-                previewText: post.text || 'Photo update',
-                durationMode,
-                customHours,
-              })
-            }
-            onUnhideContent={(itemId) => void handleUnhideContent(itemId)}
-            onBlockAuthor={(uid, name, username) =>
-              void handleBlockUser({
-                blockedUid: uid,
-                blockedName: name,
-                blockedUsername: username,
-                reason: 'Blocked from Global Feed',
-              })
-            }
-            onReportTarget={(target) => setReportTarget(target)}
-            onOpenSafetySettings={() => handleOpenSupport('safety')}
-            animatedReactionsEnabled={animatedReactionsEnabled}
-            onOpenMediaEditor={(media, onApply) =>
-              openMediaEditorStudio({
-                media: media || null,
-                destination: 'post',
-                onApply: onApply || null,
-              })
-            }
-          />
-        )}
-
-        {showQuickCallModal && (
-          <QuickCallModal
-            isOpen={showQuickCallModal}
-            onClose={() => setShowQuickCallModal(false)}
-            profile={profile}
-            chats={chats}
-            savedContacts={contacts}
-            peerDirectories={peerDirectories}
-            nowMs={expiryNowMs}
-            blockedUidSet={blockedUidSet}
-            allowVoiceCalls={workspaceSettings.allowVoiceCalls}
-            allowVideoCalls={workspaceSettings.allowVideoCalls !== false}
-            isAdmin={isAdmin}
-            maintenanceMode={workspaceSettings.maintenanceMode}
-            onStartChatCall={handleStartCall}
-            onStartDirectCall={handleStartDirectCallFromProfile}
-            onStartDirectChat={handleStartDirectChat}
-            onSelectChat={(chatId) => {
-              setActiveChatId(chatId);
-              setMobileView('chat');
-            }}
-            onViewProfile={(uid) => {
-              setShowQuickCallModal(false);
-              setViewedProfileUid(uid);
-            }}
-            onOpenDemoAiCall={openDemoAiCall}
-          />
-        )}
 
         {showDemoAiCallModal && (
           <DemoAiCallModal
@@ -5175,6 +5447,7 @@ function ClearLineApp() {
             blockedUidSet={blockedUidSet}
             onSelectChat={(chatId) => {
               setActiveChatId(chatId);
+              setMainTab('chats');
               setMobileView('chat');
             }}
             onOpenUserProfile={(uid) => setViewedProfileUid(uid)}
@@ -5191,7 +5464,11 @@ function ClearLineApp() {
               setPagesGroupsTab('groups');
               setShowPagesGroupsModal(true);
             }}
-            onOpenGlobalFeed={() => setShowGlobalFeedModal(true)}
+            onOpenGlobalFeed={() => {
+              setGlobalFeedOpenComposer(false);
+              setMainTab('feed');
+              setMobileView('list');
+            }}
             onOpenStatusViewer={(authorId) => {
               setStatusModalMode('view');
               setStatusAuthorId(authorId);
