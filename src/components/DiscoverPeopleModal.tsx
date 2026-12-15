@@ -22,7 +22,14 @@ import {
   type PeopleSearchMatchSource,
   type PeopleSearchResult,
 } from '../lib/chatService';
+import {
+  canViewerSeeOnlineStatus,
+  formatPeerLastSeenLabel,
+  resolveEffectivePresence,
+} from '../lib/presence';
+import { AnimatedPresenceBadge } from './PresenceIndicator';
 import { ProfileAvatar } from './ProfileMediaVisuals';
+import { VerifiedBadge } from './VerifiedBadge';
 import type { FollowEdge, UserContact, UserDirectoryEntry, UserPrivateProfile } from '../types/chat';
 
 interface DiscoverPeopleModalProps {
@@ -32,6 +39,7 @@ interface DiscoverPeopleModalProps {
   profile: UserPrivateProfile;
   savedContacts: UserContact[];
   myFollowingEdges: FollowEdge[];
+  nowMs?: number;
   blockedUidSet?: Set<string>;
   onViewProfile: (uid: string) => void;
   onStartDirectChat: (peer: UserDirectoryEntry) => Promise<void>;
@@ -53,6 +61,7 @@ export const DiscoverPeopleModal: React.FC<DiscoverPeopleModalProps> = ({
   profile,
   savedContacts,
   myFollowingEdges,
+  nowMs,
   blockedUidSet,
   onViewProfile,
   onStartDirectChat,
@@ -259,6 +268,17 @@ export const DiscoverPeopleModal: React.FC<DiscoverPeopleModalProps> = ({
     const isSaved = contactUidSet.has(entry.uid);
     const isSelf = entry.uid === profile.uid;
     const showHandle = entry.username && entry.allowSearchByUsername !== false;
+    const effectiveNowMs = nowMs ?? Date.now();
+    const canSeePresence =
+      !isSelf && canViewerSeeOnlineStatus(entry, profile.uid, { isSavedContact: isSaved });
+    const effectivePresence = canSeePresence
+      ? resolveEffectivePresence(entry, effectiveNowMs)
+      : undefined;
+    const statusLabel = canSeePresence
+      ? formatPeerLastSeenLabel(entry, profile.uid, profile.locale || 'en-US', effectiveNowMs, {
+          isSavedContact: isSaved,
+        })
+      : '';
 
     return (
       <div
@@ -270,21 +290,34 @@ export const DiscoverPeopleModal: React.FC<DiscoverPeopleModalProps> = ({
           onClick={() => onViewProfile(entry.uid)}
           className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
         >
-          <ProfileAvatar
-            avatarDataUrl={entry.avatarDataUrl}
-            photoURL={entry.photoURL}
-            displayName={entry.displayName}
-            className="h-11 w-11 rounded-full border border-slate-200 dark:border-slate-700 shrink-0"
-            textClassName="font-bold text-sm"
-            iconClassName="h-5 w-5"
-            emojiClassName="text-xl leading-none"
-          />
+          <div className="relative h-11 w-11 shrink-0">
+            <ProfileAvatar
+              avatarDataUrl={entry.avatarDataUrl}
+              photoURL={entry.photoURL}
+              displayName={entry.displayName}
+              className="h-11 w-11 rounded-full border border-slate-200 dark:border-slate-700"
+              textClassName="font-bold text-sm"
+              iconClassName="h-5 w-5"
+              emojiClassName="text-xl leading-none"
+            />
+            {effectivePresence && (
+              <AnimatedPresenceBadge
+                presence={effectivePresence}
+                size="xs"
+                showOffline
+                ringClassName="ring-white dark:ring-[#0B0F14]"
+                className="absolute bottom-0 right-0"
+              />
+            )}
+          </div>
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors truncate">
-              {entry.displayName}
+            <p className="text-sm font-semibold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors truncate inline-flex items-center gap-1 max-w-full">
+              <span className="truncate">{entry.displayName}</span>
+              {entry.verifiedBadge && <VerifiedBadge size="xs" />}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
               {showHandle ? `@${entry.username}` : 'ClearLine member'}
+              {statusLabel ? ` · ${statusLabel}` : ''}
               {matchSource ? ` · ${MATCH_SOURCE_LABEL[matchSource]}` : ''}
               {entry.bio ? ` · ${entry.bio}` : entry.statusMessage ? ` · ${entry.statusMessage}` : ''}
             </p>

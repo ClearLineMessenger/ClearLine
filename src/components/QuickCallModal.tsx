@@ -35,6 +35,8 @@ import {
 } from '../lib/chatService';
 import { AnimatedPresenceBadge, AnimatedPresenceStatus } from './PresenceIndicator';
 import { ProfileAvatar } from './ProfileMediaVisuals';
+import { VerifiedBadge } from './VerifiedBadge';
+import { resolveChatDisplayTitle } from '../lib/chatDisplay';
 import type {
   CallLogEntry,
   CallMode,
@@ -305,14 +307,18 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
           return false;
         }
         if (!q) return true;
-        return c.title.toLowerCase().includes(q);
+        const resolvedTitle = resolveChatDisplayTitle(c, profile.uid, {
+          peerDirectories,
+          currentUserDisplayName: profile.displayName,
+        }).toLowerCase();
+        return resolvedTitle.includes(q);
       })
       .sort((a, b) => {
         const aMs = a.lastMessageAt?.toMillis?.() ?? a.updatedAt?.toMillis?.() ?? 0;
         const bMs = b.lastMessageAt?.toMillis?.() ?? b.updatedAt?.toMillis?.() ?? 0;
         return bMs - aMs;
       });
-  }, [chats, profile.uid, blockedUidSet, activeSearchTerm, favoritesOnly, favoriteSet]);
+  }, [chats, profile.uid, profile.displayName, peerDirectories, blockedUidSet, activeSearchTerm, favoritesOnly, favoriteSet]);
 
   const groupedRecentLogs = useMemo(() => {
     const q = activeSearchTerm.toLowerCase();
@@ -756,14 +762,17 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                           />
                           <div className="min-w-0">
                             <p
-                              className={`text-[15px] font-semibold truncate ${
+                              className={`text-[15px] font-semibold truncate flex items-center gap-1 ${
                                 isMissed
                                   ? 'text-rose-600 dark:text-rose-400'
                                   : 'text-[#111B21] dark:text-[#E9EDEF]'
                               }`}
                             >
-                              {latest.peerName}
-                              {count > 1 ? ` (${count})` : ''}
+                              <span className="truncate">
+                                {peerEntry?.displayName || latest.peerName}
+                                {count > 1 ? ` (${count})` : ''}
+                              </span>
+                              {peerEntry?.verifiedBadge && <VerifiedBadge size="xs" />}
                             </p>
                             <p className="text-xs text-[#667781] dark:text-[#8696A0] inline-flex items-center gap-1.5">
                               {isMissed ? (
@@ -877,6 +886,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                           <div className="min-w-0">
                             <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate flex items-center gap-1">
                               <span className="truncate">{entry.displayName}</span>
+                              {entry.verifiedBadge && <VerifiedBadge size="xs" />}
                               {isContact && (
                                 <CheckCircle2
                                   aria-label="Saved contact"
@@ -965,6 +975,10 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                       ? chat.memberUids.find((u) => u !== profile.uid)
                       : undefined;
                   const peerEntry = peerUid ? peerDirectories[peerUid] : undefined;
+                  const displayTitle = resolveChatDisplayTitle(chat, profile.uid, {
+                    peerDirectories,
+                    currentUserDisplayName: profile.displayName,
+                  });
                   const callCheck =
                     chat.type === 'direct'
                       ? canViewerCallUser(peerEntry, profile.uid, {
@@ -993,7 +1007,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                           <ProfileAvatar
                             avatarDataUrl={peerEntry?.avatarDataUrl}
                             photoURL={peerEntry?.photoURL}
-                            displayName={chat.title}
+                            displayName={displayTitle}
                             className="h-11 w-11 rounded-full shrink-0"
                             textClassName="text-xs font-bold"
                             iconClassName="h-5 w-5"
@@ -1002,8 +1016,9 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                           />
                         )}
                         <div className="min-w-0">
-                          <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                            {chat.title}
+                          <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate flex items-center gap-1">
+                            <span className="truncate">{displayTitle}</span>
+                            {peerEntry?.verifiedBadge && <VerifiedBadge size="xs" />}
                           </p>
                           <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate flex items-center gap-1">
                             <Lock className="h-3 w-3 text-[#008069] dark:text-[#00A884] shrink-0" />
@@ -1025,7 +1040,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                               onViewProfile(peerUid);
                             }}
                             title="View Profile"
-                            aria-label={`View ${chat.title} profile`}
+                            aria-label={`View ${displayTitle} profile`}
                             className="hidden sm:flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-[#F0F2F5] dark:hover:bg-[#202C33] cursor-pointer"
                           >
                             <Eye className="h-4 w-4" />
@@ -1038,7 +1053,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                             if (!isEmbedded) onClose();
                             onStartChatCall(chat, 'voice');
                           }}
-                          aria-label={`Voice call ${chat.title}`}
+                          aria-label={`Voice call ${displayTitle}`}
                           className="min-h-[40px] min-w-[40px] rounded-full bg-[#008069] hover:bg-[#017561] dark:bg-[#00A884] text-white dark:text-[#111B21] flex items-center justify-center disabled:opacity-40 cursor-pointer"
                         >
                           <Phone className="h-4 w-4" />
@@ -1050,7 +1065,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({
                             if (!isEmbedded) onClose();
                             onStartChatCall(chat, 'video');
                           }}
-                          aria-label={`Video call ${chat.title}`}
+                          aria-label={`Video call ${displayTitle}`}
                           className="min-h-[40px] min-w-[40px] rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] hover:bg-[#D8FDD2] hover:text-[#008069] flex items-center justify-center disabled:opacity-40 cursor-pointer"
                         >
                           <Video className="h-4 w-4" />

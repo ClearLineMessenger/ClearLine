@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   AtSign,
+  Bell,
   CalendarClock,
   Camera,
   Check,
@@ -15,11 +16,13 @@ import {
   LocateFixed,
   Lock,
   Phone,
+  Search,
   Shield,
   Sparkles,
   Trash2,
   User as UserIcon,
   Users,
+  Wifi,
 } from 'lucide-react';
 import { LanguagePicker } from './LanguagePicker';
 import {
@@ -28,6 +31,7 @@ import {
   SocialLinksEditor,
 } from './ProfileMediaPickers';
 import { ProfileAvatar, ProfileCoverBanner } from './ProfileMediaVisuals';
+import { VerifiedBadge } from './VerifiedBadge';
 import { checkUsernameAvailability, isValidUsernameFormat, normalizeUsername } from '../lib/chatService';
 import { normalizePhoneNumber } from '../lib/crypto';
 import { detectDeviceGpsLocation } from '../lib/geolocation';
@@ -55,14 +59,17 @@ import type {
   UserPrivateProfile,
 } from '../types/chat';
 
-type ProfileTab = 'identity' | 'privacy' | 'region';
+export type ProfileTab = 'identity' | 'privacy' | 'alerts' | 'region';
 
 interface UserProfileModalProps {
   isOpen: boolean;
+  initialTab?: ProfileTab;
   onClose: () => void;
   profile: UserPrivateProfile;
   currentPresence: UserPresence;
+  myVerifiedBadge?: boolean;
   myFingerprint: string;
+  myProfileViewsCount?: number;
   savedContacts: UserContact[];
   onPreviewOwnProfile?: () => void;
   onSaveProfile: (updates: {
@@ -93,20 +100,30 @@ interface UserProfileModalProps {
     coverDataUrl: string | null;
     typingIndicatorsEnabled: boolean;
     readReceiptsEnabled: boolean;
+    profileViewsEnabled: boolean;
+    notifyOnFollow: boolean;
+    notifyOnOnline: boolean;
+    notifyOnOffline: boolean;
+    notifySubscribedContent: boolean;
+    notifyOnProfileView: boolean;
+    watchedPresenceUids: string[];
   }) => Promise<void>;
 }
 
 export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   isOpen,
+  initialTab = 'identity',
   onClose,
   profile,
   currentPresence,
+  myVerifiedBadge = false,
   myFingerprint,
+  myProfileViewsCount = 0,
   savedContacts,
   onPreviewOwnProfile,
   onSaveProfile,
 }) => {
-  const [activeTab, setActiveTab] = useState<ProfileTab>('identity');
+  const [activeTab, setActiveTab] = useState<ProfileTab>(initialTab);
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [username, setUsername] = useState(profile.username || '');
   const [usernameStatus, setUsernameStatus] = useState<{
@@ -179,6 +196,22 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const [readReceiptsEnabled, setReadReceiptsEnabled] = useState(
     profile.readReceiptsEnabled !== false
   );
+  const [profileViewsEnabled, setProfileViewsEnabled] = useState(
+    profile.profileViewsEnabled !== false
+  );
+  const [notifyOnFollow, setNotifyOnFollow] = useState(profile.notifyOnFollow !== false);
+  const [notifyOnOnline, setNotifyOnOnline] = useState(profile.notifyOnOnline !== false);
+  const [notifyOnOffline, setNotifyOnOffline] = useState(profile.notifyOnOffline !== false);
+  const [notifySubscribedContent, setNotifySubscribedContent] = useState(
+    profile.notifySubscribedContent !== false
+  );
+  const [notifyOnProfileView, setNotifyOnProfileView] = useState(
+    profile.notifyOnProfileView !== false
+  );
+  const [watchedPresenceUids, setWatchedPresenceUids] = useState<string[]>(
+    profile.watchedPresenceUids || []
+  );
+  const [watchSearch, setWatchSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedUid, setCopiedUid] = useState(false);
@@ -189,7 +222,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setActiveTab('identity');
+    setActiveTab(initialTab || 'identity');
     setDisplayName(profile.displayName);
     setUsername(profile.username || '');
     setUsernameStatus({ state: 'idle' });
@@ -220,8 +253,16 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     setCoverDataUrl(profile.coverDataUrl || 'preset:emerald');
     setTypingIndicatorsEnabled(profile.typingIndicatorsEnabled !== false);
     setReadReceiptsEnabled(profile.readReceiptsEnabled !== false);
+    setProfileViewsEnabled(profile.profileViewsEnabled !== false);
+    setNotifyOnFollow(profile.notifyOnFollow !== false);
+    setNotifyOnOnline(profile.notifyOnOnline !== false);
+    setNotifyOnOffline(profile.notifyOnOffline !== false);
+    setNotifySubscribedContent(profile.notifySubscribedContent !== false);
+    setNotifyOnProfileView(profile.notifyOnProfileView !== false);
+    setWatchedPresenceUids(profile.watchedPresenceUids || []);
+    setWatchSearch('');
     setError(null);
-  }, [isOpen, profile, currentPresence]);
+  }, [isOpen, initialTab, profile, currentPresence]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -446,6 +487,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         coverDataUrl,
         typingIndicatorsEnabled,
         readReceiptsEnabled,
+        profileViewsEnabled,
+        notifyOnFollow,
+        notifyOnOnline,
+        notifyOnOffline,
+        notifySubscribedContent,
+        notifyOnProfileView,
+        watchedPresenceUids,
       });
       onClose();
     } catch (err) {
@@ -508,11 +556,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
         {/* Underlined Tab Strip */}
         <div className="border-b border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#111B21] shrink-0">
-          <div className="max-w-3xl w-full mx-auto grid grid-cols-3">
+          <div className="max-w-3xl w-full mx-auto grid grid-cols-4">
             {(
               [
                 { id: 'identity', label: 'Profile', icon: UserIcon },
                 { id: 'privacy', label: 'Privacy', icon: Lock },
+                { id: 'alerts', label: 'Alerts & Views', icon: Bell },
                 { id: 'region', label: 'Language', icon: Globe },
               ] as const
             ).map((tab) => {
@@ -523,7 +572,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`min-h-[46px] px-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[46px] px-1.5 sm:px-2 inline-flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                     active
                       ? 'border-[#008069] dark:border-[#00A884] text-[#008069] dark:text-[#00A884]'
                       : 'border-transparent text-[#667781] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white'
@@ -619,7 +668,14 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                       </button>
                     </div>
 
-                    <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                    <div className="mt-3 flex items-center justify-center gap-1.5 max-w-full px-2">
+                      <h3 className="text-base font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                        {displayName || profile.displayName}
+                      </h3>
+                      {myVerifiedBadge && <VerifiedBadge size="sm" />}
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
                       <button
                         type="button"
                         onClick={() => avatarInputRef.current?.click()}
@@ -1521,6 +1577,193 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                       {showSafetyNumberPublicly ? 'On' : 'Off'}
                     </button>
                   </div>
+                </section>
+              </div>
+            )}
+
+            {activeTab === 'alerts' && (
+              <div className="space-y-2.5 pt-2">
+                <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35] p-4 sm:p-5 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                      Profile Views &amp; Real-Time Alerts
+                    </p>
+                    <p className="text-xs text-[#667781] dark:text-[#8696A0] mt-0.5">
+                      {myProfileViewsCount} recorded visit{myProfileViewsCount === 1 ? '' : 's'} on your profile · {watchedPresenceUids.length} watched contact{watchedPresenceUids.length === 1 ? '' : 's'}
+                    </p>
+                  </div>
+                  {onPreviewOwnProfile && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onPreviewOwnProfile();
+                      }}
+                      className="min-h-[36px] px-3.5 rounded-full bg-[#E7FCE3] dark:bg-[#0A332C] text-xs font-semibold text-[#008069] dark:text-[#00A884] shrink-0 whitespace-nowrap cursor-pointer"
+                    >
+                      See Viewers
+                    </button>
+                  )}
+                </section>
+
+                <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35] divide-y divide-[#E9EDEF] dark:divide-[#222E35]">
+                  {[
+                    {
+                      label: 'Track & Share Profile Views',
+                      desc: 'See who visited your profile and let others see when you visit theirs',
+                      checked: profileViewsEnabled,
+                      onToggle: () => setProfileViewsEnabled((v) => !v),
+                    },
+                    {
+                      label: 'Profile View Alerts',
+                      desc: 'Notify me in real time when someone views my profile',
+                      checked: notifyOnProfileView && profileViewsEnabled,
+                      disabled: !profileViewsEnabled,
+                      onToggle: () => setNotifyOnProfileView((v) => !v),
+                    },
+                    {
+                      label: 'New Follower & Subscriber Alerts',
+                      desc: 'Alert me when someone follows or subscribes to my profile',
+                      checked: notifyOnFollow,
+                      onToggle: () => setNotifyOnFollow((v) => !v),
+                    },
+                    {
+                      label: 'Contact Came Online Alerts',
+                      desc: 'Alert me when a watched or subscribed contact comes online',
+                      checked: notifyOnOnline,
+                      onToggle: () => setNotifyOnOnline((v) => !v),
+                    },
+                    {
+                      label: 'Contact Went Offline Alerts',
+                      desc: 'Alert me when a watched or subscribed contact goes offline',
+                      checked: notifyOnOffline,
+                      onToggle: () => setNotifyOnOffline((v) => !v),
+                    },
+                    {
+                      label: 'Subscribed Stories & Feed Alerts',
+                      desc: 'Alert me when people I subscribe to publish a story or feed post',
+                      checked: notifySubscribedContent,
+                      onToggle: () => setNotifySubscribedContent((v) => !v),
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="flex items-center justify-between gap-4 p-4 sm:px-5 min-h-[58px]"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                          {item.label}
+                        </p>
+                        <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                          {item.desc}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        disabled={item.disabled}
+                        aria-checked={item.checked}
+                        aria-label={item.label}
+                        onClick={item.onToggle}
+                        className={`min-h-[32px] min-w-[56px] px-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-45 ${
+                          item.checked
+                            ? 'bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21]'
+                            : 'bg-[#F0F2F5] dark:bg-[#202C33] text-[#667781] dark:text-[#8696A0]'
+                        }`}
+                      >
+                        {item.checked ? 'On' : 'Off'}
+                      </button>
+                    </div>
+                  ))}
+                </section>
+
+                {/* Watched Contacts Checklist */}
+                <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35] p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Wifi className="h-4 w-4 text-[#00A884]" />
+                      <span className="text-xs sm:text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                        Watched Contacts ({watchedPresenceUids.length})
+                      </span>
+                    </div>
+                    {savedContacts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWatchedPresenceUids(
+                            watchedPresenceUids.length === savedContacts.length
+                              ? []
+                              : savedContacts.map((c) => c.contactUid).slice(0, 100)
+                          )
+                        }
+                        className="text-xs font-semibold text-[#008069] dark:text-[#00A884] hover:underline cursor-pointer"
+                      >
+                        {watchedPresenceUids.length === savedContacts.length
+                          ? 'Clear all'
+                          : 'Watch all contacts'}
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                    Subscribed contacts are alerted automatically. Select extra contacts below for 1-tap Online/Offline alerts.
+                  </p>
+                  {savedContacts.length > 4 && (
+                    <div className="relative">
+                      <Search className="h-3.5 w-3.5 text-[#667781] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={watchSearch}
+                        onChange={(e) => setWatchSearch(e.target.value)}
+                        placeholder="Filter contacts..."
+                        className="w-full min-h-[38px] rounded-xl bg-[#F7F8FA] dark:bg-[#182229] border border-[#E9EDEF] dark:border-[#222E35] pl-8 pr-3 text-xs text-[#111B21] dark:text-[#E9EDEF]"
+                      />
+                    </div>
+                  )}
+                  {savedContacts.length === 0 ? (
+                    <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                      Save contacts or open any user profile to toggle Online/Offline alerts.
+                    </p>
+                  ) : (
+                    <div className="max-h-56 overflow-y-auto divide-y divide-[#E9EDEF] dark:divide-[#222E35] rounded-xl border border-[#E9EDEF] dark:border-[#222E35] px-3">
+                      {savedContacts
+                        .filter((c) =>
+                          !watchSearch.trim()
+                            ? true
+                            : c.displayName.toLowerCase().includes(watchSearch.trim().toLowerCase()) ||
+                              (c.phoneNumber || '').toLowerCase().includes(watchSearch.trim().toLowerCase())
+                        )
+                        .map((c) => {
+                          const checked = watchedPresenceUids.includes(c.contactUid);
+                          return (
+                            <label
+                              key={c.contactUid}
+                              className="flex items-center justify-between gap-3 py-2.5 text-xs cursor-pointer"
+                            >
+                              <span className="min-w-0 truncate font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                                {c.displayName}
+                                {c.phoneNumber ? (
+                                  <span className="ml-1.5 font-mono text-[11px] text-[#667781]">
+                                    {c.phoneNumber}
+                                  </span>
+                                ) : null}
+                              </span>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setWatchedPresenceUids((prev) =>
+                                    prev.includes(c.contactUid)
+                                      ? prev.filter((id) => id !== c.contactUid)
+                                      : [...prev, c.contactUid].slice(0, 100)
+                                  )
+                                }
+                                className="h-4 w-4 accent-[#008069] rounded cursor-pointer shrink-0"
+                              />
+                            </label>
+                          );
+                        })}
+                    </div>
+                  )}
                 </section>
               </div>
             )}

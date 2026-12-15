@@ -100,7 +100,7 @@ export async function showPushNotification(
   title: string,
   body: string,
   tag?: string,
-  data?: { chatId?: string }
+  data?: { chatId?: string; profileUid?: string; kind?: string }
 ): Promise<void> {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
@@ -110,7 +110,13 @@ export async function showPushNotification(
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     tag: tag || 'clearline-message',
-    data: data ? { chatId: data.chatId || '' } : undefined,
+    data: data
+      ? {
+          chatId: data.chatId || '',
+          profileUid: data.profileUid || '',
+          kind: data.kind || 'message',
+        }
+      : undefined,
   };
 
   try {
@@ -135,6 +141,10 @@ export async function showPushNotification(
           window.dispatchEvent(
             new CustomEvent('clearline:open-chat', { detail: { chatId: data.chatId } })
           );
+        } else if (data?.profileUid) {
+          window.dispatchEvent(
+            new CustomEvent('clearline:open-profile', { detail: { profileUid: data.profileUid } })
+          );
         }
       } catch {
         // Ignore focus/dispatch errors
@@ -146,6 +156,7 @@ export async function showPushNotification(
 }
 
 let audioCtx: AudioContext | null = null;
+let audioUnlockInstalled = false;
 
 function getAudioCtx(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -158,28 +169,101 @@ function getAudioCtx(): AudioContext | null {
   return audioCtx;
 }
 
+export function installAudioAutoUnlock(): void {
+  if (typeof window === 'undefined' || audioUnlockInstalled) return;
+  audioUnlockInstalled = true;
+  const unlock = () => {
+    const ctx = getAudioCtx();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => undefined);
+    }
+    if (ctx && ctx.state === 'running') {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      window.removeEventListener('touchstart', unlock);
+    }
+  };
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('keydown', unlock, { passive: true });
+  window.addEventListener('touchstart', unlock, { passive: true });
+}
+
+installAudioAutoUnlock();
+
 export function playMessageChime(): void {
   if (typeof window !== 'undefined' && localStorage.getItem('clearline_sound_enabled') === 'false') {
     return;
   }
   const ctx = getAudioCtx();
   if (!ctx) return;
+
+  const scheduleTone = () => {
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.08);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.07, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    } catch {
+      // Ignore WebAudio scheduling errors in restricted contexts
+    }
+  };
+
   if (ctx.state === 'suspended') {
-    void ctx.resume();
+    void ctx.resume().then(scheduleTone).catch(() => undefined);
+  } else {
+    scheduleTone();
   }
-  const now = ctx.currentTime;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = 'sine';
-  osc.frequency.setValueAtTime(660, now);
-  osc.frequency.exponentialRampToValueAtTime(880, now + 0.08);
-  gain.gain.setValueAtTime(0.001, now);
-  gain.gain.exponentialRampToValueAtTime(0.07, now + 0.02);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start(now);
-  osc.stop(now + 0.24);
+}
+
+export function playPresenceChime(mode: 'online' | 'offline' | 'follow' | 'view' = 'online'): void {
+  if (typeof window !== 'undefined' && localStorage.getItem('clearline_sound_enabled') === 'false') {
+    return;
+  }
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+
+  const scheduleTone = () => {
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      if (mode === 'offline') {
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(390, now + 0.11);
+      } else if (mode === 'follow') {
+        osc.frequency.setValueAtTime(587.33, now);
+        osc.frequency.exponentialRampToValueAtTime(932.33, now + 0.12);
+      } else {
+        osc.frequency.setValueAtTime(540, now);
+        osc.frequency.exponentialRampToValueAtTime(760, now + 0.09);
+      }
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.035, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    } catch {
+      // Ignore WebAudio scheduling errors in restricted contexts
+    }
+  };
+
+  if (ctx.state === 'suspended') {
+    void ctx.resume().then(scheduleTone).catch(() => undefined);
+  } else {
+    scheduleTone();
+  }
 }
 
 export function startRingtoneLoop(): () => void {

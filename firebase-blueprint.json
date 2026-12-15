@@ -132,6 +132,27 @@
         "showSafetyNumberPublicly": {
           "type": "boolean"
         },
+        "profileViewsEnabled": {
+          "type": "boolean"
+        },
+        "notifyOnFollow": {
+          "type": "boolean"
+        },
+        "notifyOnOnline": {
+          "type": "boolean"
+        },
+        "notifyOnOffline": {
+          "type": "boolean"
+        },
+        "notifySubscribedContent": {
+          "type": "boolean"
+        },
+        "notifyOnProfileView": {
+          "type": "boolean"
+        },
+        "watchedPresenceUids": {
+          "type": "array"
+        },
         "archivedChatIds": {
           "type": "array"
         },
@@ -310,6 +331,9 @@
           "type": "array"
         },
         "showSafetyNumberPublicly": {
+          "type": "boolean"
+        },
+        "profileViewsEnabled": {
           "type": "boolean"
         },
         "verifiedBadge": {
@@ -505,6 +529,12 @@
           "type": "string",
           "maxLength": 128
         },
+        "lastMessageDeliveredTo": {
+          "type": "array"
+        },
+        "lastMessageReadBy": {
+          "type": "array"
+        },
         "lastMessageAt": {
           "type": "string",
           "format": "date-time"
@@ -553,6 +583,10 @@
         },
         "senderPublicKeyJwk": {
           "type": "object"
+        },
+        "recipientPublicKeyFingerprint": {
+          "type": "string",
+          "maxLength": 128
         },
         "joinedAt": {
           "type": "string",
@@ -653,6 +687,14 @@
         "reactions": {
           "type": "object",
           "description": "Map of emoji string to array of reacting participant UIDs."
+        },
+        "deliveredTo": {
+          "type": "array",
+          "description": "List of participant UIDs that have synced/received this encrypted message."
+        },
+        "readBy": {
+          "type": "array",
+          "description": "List of participant UIDs that have read this encrypted message."
         },
         "editCount": {
           "type": "number"
@@ -1627,6 +1669,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "deviceId", "endpoint", "permission", "userAgent", "updatedAt"]
+    },
+    "ProfileViewRecord": {
+      "title": "ProfileViewRecord",
+      "description": "Recorded profile visit visible strictly to the profile owner and the visiting user.",
+      "type": "object",
+      "properties": {
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "viewerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "viewerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "viewerUsername": { "type": "string", "maxLength": 24 },
+        "viewerPhotoRef": { "type": "string", "maxLength": 512 },
+        "viewCount": { "type": "number" },
+        "viewedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUid", "viewerUid", "viewerName", "viewCount", "viewedAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1653,6 +1711,10 @@
     "/userDirectory/{userId}": {
       "schema": { "$ref": "#/entities/UserDirectoryEntry" },
       "description": "Public E2EE key directory containing ECDH public keys and visibility-controlled presence without PII."
+    },
+    "/userDirectory/{userId}/profileViews/{viewerId}": {
+      "schema": { "$ref": "#/entities/ProfileViewRecord" },
+      "description": "Per-viewer profile visit records readable only by the profile owner and the visitor."
     },
     "/emailLookups/{emailHash}": {
       "schema": { "$ref": "#/entities/EmailLookup" },

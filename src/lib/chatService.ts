@@ -1,5 +1,6 @@
 import type { User } from 'firebase/auth';
 import {
+  arrayUnion,
   addDoc,
   collection,
   deleteDoc,
@@ -22,6 +23,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
+  computeSafetyFingerprint,
   encryptPayload,
   generateRoomKey,
   getOrCreateIdentityKeyPair,
@@ -83,6 +85,7 @@ import type {
   PagePost,
   PageVisibility,
   PhoneContact,
+  ProfileViewRecord,
   ProfileVisibility,
   RegistrationDraft,
   ReportReason,
@@ -667,6 +670,13 @@ export async function updateUserPreferences(
     archivedChatIds: string[];
     customContactLists: string[];
     themePreference: ThemePreference;
+    profileViewsEnabled: boolean;
+    notifyOnFollow: boolean;
+    notifyOnOnline: boolean;
+    notifyOnOffline: boolean;
+    notifySubscribedContent: boolean;
+    notifyOnProfileView: boolean;
+    watchedPresenceUids: string[];
   }>
 ): Promise<void> {
   const userRef = doc(db, 'users', uid);
@@ -729,12 +739,45 @@ export async function updateUserPreferences(
   if (updates.themePreference !== undefined) {
     sanitized.themePreference = updates.themePreference;
   }
+  if (updates.profileViewsEnabled !== undefined) {
+    sanitized.profileViewsEnabled = Boolean(updates.profileViewsEnabled);
+  }
+  if (updates.notifyOnFollow !== undefined) {
+    sanitized.notifyOnFollow = Boolean(updates.notifyOnFollow);
+  }
+  if (updates.notifyOnOnline !== undefined) {
+    sanitized.notifyOnOnline = Boolean(updates.notifyOnOnline);
+  }
+  if (updates.notifyOnOffline !== undefined) {
+    sanitized.notifyOnOffline = Boolean(updates.notifyOnOffline);
+  }
+  if (updates.notifySubscribedContent !== undefined) {
+    sanitized.notifySubscribedContent = Boolean(updates.notifySubscribedContent);
+  }
+  if (updates.notifyOnProfileView !== undefined) {
+    sanitized.notifyOnProfileView = Boolean(updates.notifyOnProfileView);
+  }
+  if (updates.watchedPresenceUids !== undefined) {
+    sanitized.watchedPresenceUids = Array.from(
+      new Set(
+        updates.watchedPresenceUids.filter(
+          (id) => typeof id === 'string' && id.trim().length > 0 && id !== uid && id.length <= 128
+        )
+      )
+    ).slice(0, 100);
+  }
 
   try {
     await updateDoc(userRef, {
       ...sanitized,
       updatedAt: serverTimestamp(),
     });
+    if (updates.profileViewsEnabled !== undefined) {
+      await updateDoc(doc(db, 'userDirectory', uid), {
+        profileViewsEnabled: Boolean(updates.profileViewsEnabled),
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
   }
@@ -782,6 +825,13 @@ export async function updateUserProfileAndDirectory(
     statusVisibility?: StatusVisibility;
     statusVisibleUids?: string[];
     showSafetyNumberPublicly?: boolean;
+    profileViewsEnabled?: boolean;
+    notifyOnFollow?: boolean;
+    notifyOnOnline?: boolean;
+    notifyOnOffline?: boolean;
+    notifySubscribedContent?: boolean;
+    notifyOnProfileView?: boolean;
+    watchedPresenceUids?: string[];
     avatarDataUrl?: string | null;
     coverDataUrl?: string | null;
     phoneNumber?: string;
@@ -981,6 +1031,35 @@ export async function updateUserProfileAndDirectory(
     userUpdate.showSafetyNumberPublicly = updates.showSafetyNumberPublicly;
     dirUpdate.showSafetyNumberPublicly = updates.showSafetyNumberPublicly;
   }
+  if (updates.profileViewsEnabled !== undefined) {
+    const pv = Boolean(updates.profileViewsEnabled);
+    userUpdate.profileViewsEnabled = pv;
+    dirUpdate.profileViewsEnabled = pv;
+  }
+  if (updates.notifyOnFollow !== undefined) {
+    userUpdate.notifyOnFollow = Boolean(updates.notifyOnFollow);
+  }
+  if (updates.notifyOnOnline !== undefined) {
+    userUpdate.notifyOnOnline = Boolean(updates.notifyOnOnline);
+  }
+  if (updates.notifyOnOffline !== undefined) {
+    userUpdate.notifyOnOffline = Boolean(updates.notifyOnOffline);
+  }
+  if (updates.notifySubscribedContent !== undefined) {
+    userUpdate.notifySubscribedContent = Boolean(updates.notifySubscribedContent);
+  }
+  if (updates.notifyOnProfileView !== undefined) {
+    userUpdate.notifyOnProfileView = Boolean(updates.notifyOnProfileView);
+  }
+  if (updates.watchedPresenceUids !== undefined) {
+    userUpdate.watchedPresenceUids = Array.from(
+      new Set(
+        updates.watchedPresenceUids.filter(
+          (id) => typeof id === 'string' && id.trim().length > 0 && id !== uid && id.length <= 128
+        )
+      )
+    ).slice(0, 100);
+  }
   if (safeBio !== undefined) {
     userUpdate.bio = safeBio;
     dirUpdate.bio = safeBio;
@@ -1089,6 +1168,8 @@ export async function updateUserProfileAndDirectory(
       statusVisibleUids: safeStatusVisibleUids ?? serverProfile?.statusVisibleUids ?? [],
       showSafetyNumberPublicly:
         updates.showSafetyNumberPublicly ?? serverProfile?.showSafetyNumberPublicly ?? true,
+      profileViewsEnabled:
+        updates.profileViewsEnabled ?? serverProfile?.profileViewsEnabled ?? true,
       updatedAt: serverTimestamp(),
     };
     const effectivePhoto = serverProfile?.photoURL;
@@ -1873,6 +1954,7 @@ export async function createSelfSyncRoom(
 
   const roomKey = await generateRoomKey();
   const wrapped = await wrapRoomKeyForMember(roomKey, myPrivateKey, myPublicKeyJwk);
+  const myFingerprint = await computeSafetyFingerprint(myPublicKeyJwk);
   const displayName = cleanDisplayName(user);
 
   const batch = writeBatch(db);
@@ -1892,6 +1974,7 @@ export async function createSelfSyncRoom(
     wrappedRoomKeyCiphertext: wrapped.ciphertext,
     wrappedRoomKeyIv: wrapped.iv,
     senderPublicKeyJwk: myPublicKeyJwk,
+    recipientPublicKeyFingerprint: myFingerprint,
     joinedAt: serverTimestamp(),
   });
 
@@ -1901,6 +1984,144 @@ export async function createSelfSyncRoom(
     handleFirestoreError(error, OperationType.CREATE, `chats/${chatId}`);
   }
   return chatId;
+}
+
+export async function rewrapRoomKeyForMember(input: {
+  chatId: string;
+  roomKey: CryptoKey;
+  myPrivateKey: CryptoKey;
+  myPublicKeyJwk: JsonWebKey;
+  targetMember: { uid: string; displayName: string; publicKeyJwk: JsonWebKey; safetyFingerprint?: string };
+  memberUids: string[];
+  role?: 'admin' | 'member';
+}): Promise<void> {
+  const targetMemberRef = doc(db, 'chats', input.chatId, 'members', input.targetMember.uid);
+  const targetFingerprint =
+    input.targetMember.safetyFingerprint ||
+    (await computeSafetyFingerprint(input.targetMember.publicKeyJwk));
+  const wrapped = await wrapRoomKeyForMember(
+    input.roomKey,
+    input.myPrivateKey,
+    input.targetMember.publicKeyJwk
+  );
+  const safeName = input.targetMember.displayName?.trim().slice(0, 80) || 'ClearLine User';
+
+  try {
+    const snap = await getDoc(targetMemberRef);
+    if (snap.exists()) {
+      const existing = snap.data() as Partial<ChatMember>;
+      if (
+        existing.recipientPublicKeyFingerprint === targetFingerprint &&
+        existing.wrappedRoomKeyCiphertext &&
+        existing.wrappedRoomKeyIv
+      ) {
+        return;
+      }
+      await updateDoc(targetMemberRef, {
+        displayName: safeName,
+        memberUids: input.memberUids,
+        wrappedRoomKeyCiphertext: wrapped.ciphertext,
+        wrappedRoomKeyIv: wrapped.iv,
+        senderPublicKeyJwk: input.myPublicKeyJwk,
+        recipientPublicKeyFingerprint: targetFingerprint,
+      });
+    } else {
+      await setDoc(targetMemberRef, {
+        uid: input.targetMember.uid,
+        displayName: safeName,
+        role: input.role || 'member',
+        memberUids: input.memberUids,
+        wrappedRoomKeyCiphertext: wrapped.ciphertext,
+        wrappedRoomKeyIv: wrapped.iv,
+        senderPublicKeyJwk: input.myPublicKeyJwk,
+        recipientPublicKeyFingerprint: targetFingerprint,
+        joinedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    if (!isFirestoreUnavailableError(error)) {
+      console.warn('Unable to sync member room key envelope:', error);
+    }
+  }
+}
+
+export async function resyncDirectChatRoomKey(input: {
+  chat: ChatRoom;
+  me: User;
+  myPrivateKey: CryptoKey;
+  myPublicKeyJwk: JsonWebKey;
+  peer?: UserDirectoryEntry;
+}): Promise<CryptoKey> {
+  const { chat, me, myPrivateKey, myPublicKeyJwk } = input;
+  const peerUid = chat.memberUids.find((uid) => uid !== me.uid);
+  let peerEntry = input.peer;
+  if (!peerEntry && peerUid) {
+    const dirSnap = await getDoc(doc(db, 'userDirectory', peerUid)).catch(() => null);
+    if (dirSnap?.exists()) {
+      peerEntry = dirSnap.data() as UserDirectoryEntry;
+    }
+  }
+
+  const roomKey = await generateRoomKey();
+  const myName = cleanDisplayName(me);
+  const myFingerprint = await computeSafetyFingerprint(myPublicKeyJwk);
+  const myWrapped = await wrapRoomKeyForMember(roomKey, myPrivateKey, myPublicKeyJwk);
+
+  const upsertMember = async (
+    uid: string,
+    payload: {
+      displayName: string;
+      role: 'admin' | 'member';
+      wrapped: { ciphertext: string; iv: string };
+      recipientFingerprint: string;
+    }
+  ) => {
+    const ref = doc(db, 'chats', chat.id, 'members', uid);
+    const snap = await getDoc(ref).catch(() => null);
+    if (snap?.exists()) {
+      await updateDoc(ref, {
+        displayName: payload.displayName,
+        memberUids: chat.memberUids,
+        wrappedRoomKeyCiphertext: payload.wrapped.ciphertext,
+        wrappedRoomKeyIv: payload.wrapped.iv,
+        senderPublicKeyJwk: myPublicKeyJwk,
+        recipientPublicKeyFingerprint: payload.recipientFingerprint,
+      });
+    } else {
+      await setDoc(ref, {
+        uid,
+        displayName: payload.displayName,
+        role: payload.role,
+        memberUids: chat.memberUids,
+        wrappedRoomKeyCiphertext: payload.wrapped.ciphertext,
+        wrappedRoomKeyIv: payload.wrapped.iv,
+        senderPublicKeyJwk: myPublicKeyJwk,
+        recipientPublicKeyFingerprint: payload.recipientFingerprint,
+        joinedAt: serverTimestamp(),
+      });
+    }
+  };
+
+  await upsertMember(me.uid, {
+    displayName: myName,
+    role: chat.createdBy === me.uid ? 'admin' : 'member',
+    wrapped: myWrapped,
+    recipientFingerprint: myFingerprint,
+  });
+
+  if (peerEntry && peerEntry.uid !== me.uid && peerEntry.publicKeyJwk) {
+    const peerFingerprint =
+      peerEntry.safetyFingerprint || (await computeSafetyFingerprint(peerEntry.publicKeyJwk));
+    const peerWrapped = await wrapRoomKeyForMember(roomKey, myPrivateKey, peerEntry.publicKeyJwk);
+    await upsertMember(peerEntry.uid, {
+      displayName: peerEntry.displayName.slice(0, 80) || 'ClearLine User',
+      role: chat.createdBy === peerEntry.uid ? 'admin' : 'member',
+      wrapped: peerWrapped,
+      recipientFingerprint: peerFingerprint,
+    });
+  }
+
+  return roomKey;
 }
 
 export async function createEncryptedDirectChat(
@@ -1916,9 +2137,43 @@ export async function createEncryptedDirectChat(
     chatId = `dm_${hash.slice(0, 40)}`;
   }
 
+  const myName = cleanDisplayName(me);
+  const memberUids = Array.from(new Set([me.uid, peer.uid]));
+  const myFingerprint = await computeSafetyFingerprint(myPublicKeyJwk);
+  const peerFingerprint =
+    peer.safetyFingerprint || (await computeSafetyFingerprint(peer.publicKeyJwk));
+
   try {
     const existingSnap = await getDoc(doc(db, 'chats', chatId));
     if (existingSnap.exists()) {
+      const existingChat = { id: existingSnap.id, ...(existingSnap.data() as Omit<ChatRoom, 'id'>) };
+      const existingRoomKey = await resolveRoomKeyForChat(existingChat, me.uid, myPrivateKey);
+      if (existingRoomKey) {
+        if (peer.uid !== me.uid && peer.publicKeyJwk) {
+          await rewrapRoomKeyForMember({
+            chatId,
+            roomKey: existingRoomKey,
+            myPrivateKey,
+            myPublicKeyJwk,
+            targetMember: {
+              uid: peer.uid,
+              displayName: peer.displayName,
+              publicKeyJwk: peer.publicKeyJwk,
+              safetyFingerprint: peerFingerprint,
+            },
+            memberUids: existingChat.memberUids,
+            role: existingChat.createdBy === peer.uid ? 'admin' : 'member',
+          });
+        }
+      } else {
+        await resyncDirectChatRoomKey({
+          chat: existingChat,
+          me,
+          myPrivateKey,
+          myPublicKeyJwk,
+          peer,
+        }).catch(() => undefined);
+      }
       return chatId;
     }
   } catch {
@@ -1926,16 +2181,13 @@ export async function createEncryptedDirectChat(
   }
 
   const roomKey = await generateRoomKey();
-  const myName = cleanDisplayName(me);
-  const memberUids = Array.from(new Set([me.uid, peer.uid]));
-
   const myWrapped = await wrapRoomKeyForMember(roomKey, myPrivateKey, myPublicKeyJwk);
   const peerWrapped = await wrapRoomKeyForMember(roomKey, myPrivateKey, peer.publicKeyJwk);
 
   const batch = writeBatch(db);
   batch.set(doc(db, 'chats', chatId), {
     type: 'direct',
-    title: peer.displayName.slice(0, 80),
+    title: peer.displayName.slice(0, 80) || 'Direct Chat',
     createdBy: me.uid,
     memberUids,
     createdAt: serverTimestamp(),
@@ -1950,18 +2202,20 @@ export async function createEncryptedDirectChat(
     wrappedRoomKeyCiphertext: myWrapped.ciphertext,
     wrappedRoomKeyIv: myWrapped.iv,
     senderPublicKeyJwk: myPublicKeyJwk,
+    recipientPublicKeyFingerprint: myFingerprint,
     joinedAt: serverTimestamp(),
   });
 
   if (peer.uid !== me.uid) {
     batch.set(doc(db, 'chats', chatId, 'members', peer.uid), {
       uid: peer.uid,
-      displayName: peer.displayName.slice(0, 80),
+      displayName: peer.displayName.slice(0, 80) || 'ClearLine User',
       role: 'member',
       memberUids,
       wrappedRoomKeyCiphertext: peerWrapped.ciphertext,
       wrappedRoomKeyIv: peerWrapped.iv,
       senderPublicKeyJwk: myPublicKeyJwk,
+      recipientPublicKeyFingerprint: peerFingerprint,
       joinedAt: serverTimestamp(),
     });
   }
@@ -1985,6 +2239,7 @@ export async function createEncryptedGroupChat(
   const chatId = doc(collection(db, 'chats')).id;
   const roomKey = await generateRoomKey();
   const myName = cleanDisplayName(me);
+  const myFingerprint = await computeSafetyFingerprint(myPublicKeyJwk);
   const limit = Math.max(1, Math.min(24, maxMembers - 1));
   const uniquePeers = peers.filter((p) => p.uid !== me.uid).slice(0, limit);
   const memberUids = [me.uid, ...uniquePeers.map((p) => p.uid)];
@@ -2008,19 +2263,23 @@ export async function createEncryptedGroupChat(
     wrappedRoomKeyCiphertext: myWrapped.ciphertext,
     wrappedRoomKeyIv: myWrapped.iv,
     senderPublicKeyJwk: myPublicKeyJwk,
+    recipientPublicKeyFingerprint: myFingerprint,
     joinedAt: serverTimestamp(),
   });
 
   for (const peer of uniquePeers) {
     const wrapped = await wrapRoomKeyForMember(roomKey, myPrivateKey, peer.publicKeyJwk);
+    const peerFingerprint =
+      peer.safetyFingerprint || (await computeSafetyFingerprint(peer.publicKeyJwk));
     batch.set(doc(db, 'chats', chatId, 'members', peer.uid), {
       uid: peer.uid,
-      displayName: peer.displayName.slice(0, 80),
+      displayName: peer.displayName.slice(0, 80) || 'ClearLine User',
       role: 'member',
       memberUids,
       wrappedRoomKeyCiphertext: wrapped.ciphertext,
       wrappedRoomKeyIv: wrapped.iv,
       senderPublicKeyJwk: myPublicKeyJwk,
+      recipientPublicKeyFingerprint: peerFingerprint,
       joinedAt: serverTimestamp(),
     });
   }
@@ -2040,7 +2299,7 @@ export async function resolveRoomKeyForChat(
 ): Promise<CryptoKey | null> {
   const memberRef = doc(db, 'chats', chat.id, 'members', myUid);
   try {
-    const snap = await getDoc(memberRef);
+    const snap = await getDocFromServer(memberRef).catch(() => getDoc(memberRef));
     if (!snap.exists()) return null;
     const member = snap.data() as ChatMember;
     return await unwrapRoomKey(
@@ -2052,6 +2311,70 @@ export async function resolveRoomKeyForChat(
   } catch (error) {
     console.warn('Unable to unwrap room key for chat', chat.id, error);
     return null;
+  }
+}
+
+export async function markMessagesDelivered(
+  chatId: string,
+  uid: string,
+  messageIds: string[],
+  updateChatPreview = false
+): Promise<void> {
+  if (!chatId || !uid) return;
+  const targets = messageIds.slice(-20);
+  const batch = writeBatch(db);
+  let hasWrites = false;
+
+  for (const msgId of targets) {
+    batch.update(doc(db, 'chats', chatId, 'messages', msgId), {
+      deliveredTo: arrayUnion(uid),
+    });
+    hasWrites = true;
+  }
+  if (updateChatPreview) {
+    batch.update(doc(db, 'chats', chatId), {
+      lastMessageDeliveredTo: arrayUnion(uid),
+    });
+    hasWrites = true;
+  }
+  if (!hasWrites) return;
+  try {
+    await batch.commit();
+  } catch {
+    // Non-fatal background receipt sync
+  }
+}
+
+export async function markMessagesRead(
+  chatId: string,
+  uid: string,
+  messageIds: string[],
+  updateChatPreview = false
+): Promise<void> {
+  if (!chatId || !uid) return;
+  const targets = messageIds.slice(-25);
+  const batch = writeBatch(db);
+  let hasWrites = false;
+
+  for (const msgId of targets) {
+    batch.update(doc(db, 'chats', chatId, 'messages', msgId), {
+      deliveredTo: arrayUnion(uid),
+      readBy: arrayUnion(uid),
+    });
+    hasWrites = true;
+  }
+  if (updateChatPreview) {
+    batch.update(doc(db, 'chats', chatId), {
+      lastMessageDeliveredTo: arrayUnion(uid),
+      lastMessageReadBy: arrayUnion(uid),
+    });
+    hasWrites = true;
+  }
+  if (!hasWrites) return;
+  try {
+    await batch.commit();
+  } catch {
+    // Non-fatal background receipt sync
   }
 }
 
@@ -2104,6 +2427,9 @@ export async function toggleMessageReaction(
       if (nextList.length === 0) {
         delete current[safeEmoji];
       } else {
+        if (!current[safeEmoji] && Object.keys(current).length >= 16) {
+          throw new Error('Maximum of 16 reaction emojis per message reached.');
+        }
         current[safeEmoji] = nextList;
       }
 
@@ -2628,6 +2954,155 @@ export async function fetchTargetProfileMetrics(
   }
 
   return { followersCount, subscribersCount, followingCount, myEdge };
+}
+
+export async function listUserFollowEdges(
+  viewedUid: string,
+  viewerUid: string,
+  mode: 'followers' | 'subscribers' | 'following'
+): Promise<FollowEdge[]> {
+  if (!viewedUid || !viewerUid) return [];
+  try {
+    const isSelf = viewedUid === viewerUid;
+    const baseQuery =
+      mode === 'following'
+        ? isSelf
+          ? query(collection(db, 'userFollows'), where('followerUid', '==', viewedUid), limit(200))
+          : query(
+              collection(db, 'userFollows'),
+              where('followerUid', '==', viewedUid),
+              where('isPublic', '==', true),
+              limit(200)
+            )
+        : isSelf
+          ? query(collection(db, 'userFollows'), where('targetUid', '==', viewedUid), limit(200))
+          : query(
+              collection(db, 'userFollows'),
+              where('targetUid', '==', viewedUid),
+              where('isPublic', '==', true),
+              limit(200)
+            );
+
+    const snap = await getDocs(baseQuery);
+    let edges = snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<FollowEdge, 'id'>),
+    }));
+    if (mode === 'subscribers') {
+      edges = edges.filter((e) => e.subscribed === true);
+    }
+    return edges.sort(
+      (a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0)
+    );
+  } catch {
+    return [];
+  }
+}
+
+const profileViewSessionCooldown = new Map<string, number>();
+
+export async function recordProfileView(
+  targetUid: string,
+  viewerProfile: {
+    uid: string;
+    displayName: string;
+    username?: string;
+    photoURL?: string;
+    avatarDataUrl?: string;
+    profileViewsEnabled?: boolean;
+  },
+  targetEntry?: { profileViewsEnabled?: boolean } | null
+): Promise<void> {
+  if (!targetUid || !viewerProfile.uid || targetUid === viewerProfile.uid) return;
+  if (viewerProfile.profileViewsEnabled === false || targetEntry?.profileViewsEnabled === false) {
+    return;
+  }
+
+  const cooldownKey = `${viewerProfile.uid}->${targetUid}`;
+  const lastRecorded = profileViewSessionCooldown.get(cooldownKey) || 0;
+  const now = Date.now();
+  if (now - lastRecorded < 180_000) return;
+  profileViewSessionCooldown.set(cooldownKey, now);
+
+  const viewRef = doc(db, 'userDirectory', targetUid, 'profileViews', viewerProfile.uid);
+  const safeName = (viewerProfile.displayName || '').trim().slice(0, 80) || 'ClearLine User';
+  const safeUsername = viewerProfile.username
+    ? viewerProfile.username.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24)
+    : '';
+  const safePhotoRefCandidate =
+    viewerProfile.avatarDataUrl && /^(preset|icon|emoji|anim):/.test(viewerProfile.avatarDataUrl)
+      ? viewerProfile.avatarDataUrl.slice(0, 512)
+      : viewerProfile.photoURL && /^https?:\/\//i.test(viewerProfile.photoURL)
+        ? viewerProfile.photoURL.slice(0, 512)
+        : '';
+
+  try {
+    const existingSnap = await getDocFromServer(viewRef).catch(() => getDoc(viewRef));
+    if (existingSnap.exists()) {
+      const prevCount = Number((existingSnap.data() as { viewCount?: number }).viewCount || 1);
+      await updateDoc(viewRef, {
+        viewerName: safeName,
+        ...(safeUsername.length >= 3 ? { viewerUsername: safeUsername } : {}),
+        ...(safePhotoRefCandidate ? { viewerPhotoRef: safePhotoRefCandidate } : {}),
+        viewCount: Math.min(1000000, Math.max(1, prevCount + 1)),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(viewRef, {
+        targetUid,
+        viewerUid: viewerProfile.uid,
+        viewerName: safeName,
+        ...(safeUsername.length >= 3 ? { viewerUsername: safeUsername } : {}),
+        ...(safePhotoRefCandidate ? { viewerPhotoRef: safePhotoRefCandidate } : {}),
+        viewCount: 1,
+        viewedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non-fatal: profile views are optional and must never block viewing a profile
+  }
+}
+
+export async function fetchProfileViews(
+  targetUid: string,
+  maxRows = 100
+): Promise<{ totalViews: number; viewers: ProfileViewRecord[] }> {
+  if (!targetUid) return { totalViews: 0, viewers: [] };
+  try {
+    const q = query(
+      collection(db, 'userDirectory', targetUid, 'profileViews'),
+      where('targetUid', '==', targetUid),
+      limit(Math.max(1, Math.min(200, maxRows)))
+    );
+    const snap = await getDocs(q);
+    const viewers = snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ProfileViewRecord, 'id'>),
+      }))
+      .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
+    const totalViews = viewers.reduce(
+      (sum, item) => sum + (typeof item.viewCount === 'number' && item.viewCount > 0 ? item.viewCount : 1),
+      0
+    );
+    return { totalViews, viewers };
+  } catch {
+    return { totalViews: 0, viewers: [] };
+  }
+}
+
+export async function deleteProfileView(targetUid: string, viewerId: string): Promise<void> {
+  if (!targetUid || !viewerId) return;
+  try {
+    await deleteDoc(doc(db, 'userDirectory', targetUid, 'profileViews', viewerId));
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.DELETE,
+      `userDirectory/${targetUid}/profileViews/${viewerId}`
+    );
+  }
 }
 
 export async function updateContactListTags(

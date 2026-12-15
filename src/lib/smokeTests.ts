@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Timestamp } from 'firebase/firestore';
 import {
   computeSafetyFingerprint,
   createDeviceTransferCode,
@@ -21,6 +22,7 @@ import {
   resolveEffectivePresence,
   canViewerSeeLastSeen,
   canViewerSeeOnlineStatus,
+  detectPresenceTransitionAlert,
   formatPeerLastSeenLabel,
 } from './presence';
 import { buildOsmDirectionsUrl, buildOsmEmbedUrl } from './geolocation';
@@ -31,6 +33,11 @@ import {
   TICKET_CANNED_REPLIES,
   WORKSPACE_POLICY_PRESETS,
 } from './adminUtils';
+import {
+  createClientMessageId,
+  resolveChatDisplayTitle,
+  resolveSenderDisplayName,
+} from './chatDisplay';
 
 async function generateTestEcdhPair() {
   const pair = await crypto.subtle.generateKey(
@@ -330,6 +337,174 @@ async function runTests() {
   assert.ok(TICKET_CANNED_REPLIES.length >= 3);
   assert.ok(ANNOUNCEMENT_TEMPLATES.length >= 3);
   console.log('✓ Admin CSV sanitization, policy presets & template checks passed');
+
+  // 11. Reverse-timestamp client message ID ordering & DM display name resolution
+  const olderId = createClientMessageId('m', baseNow - 5_000);
+  const newerId = createClientMessageId('m', baseNow);
+  assert.ok(
+    newerId < olderId,
+    'Newer message IDs must sort lexicographically before older message IDs for limit() queries'
+  );
+  const asymmetricDm = {
+    id: 'dm_alice_bob',
+    type: 'direct' as const,
+    title: 'Alice',
+    memberUids: ['uid_alice', 'uid_bob'],
+  };
+  assert.equal(
+    resolveChatDisplayTitle(asymmetricDm, 'uid_alice', {
+      currentUserDisplayName: 'Alice',
+      peerDirectories: {
+        uid_bob: {
+          uid: 'uid_bob',
+          displayName: 'Bob Builder',
+          publicKeyJwk: {} as JsonWebKey,
+          safetyFingerprint: '00000',
+          presence: 'online',
+          verifiedBadge: true,
+          updatedAt: Timestamp.fromMillis(baseNow),
+        },
+      },
+    }),
+    'Bob Builder',
+    'Direct chat must resolve live peer directory name instead of stale self-matching chat.title'
+  );
+  assert.equal(
+    resolveChatDisplayTitle(asymmetricDm, 'uid_alice', {
+      currentUserDisplayName: 'Alice',
+    }),
+    'Direct Chat',
+    'Direct chat must fall back safely instead of displaying the viewer own name'
+  );
+  assert.equal(
+    resolveSenderDisplayName('uid_bob', 'Old Name', 'uid_alice', {
+      uid_bob: {
+        uid: 'uid_bob',
+        displayName: 'Bob Builder',
+        publicKeyJwk: {} as JsonWebKey,
+        safetyFingerprint: '00000',
+        presence: 'online',
+        updatedAt: Timestamp.fromMillis(baseNow),
+      },
+    }),
+    'Bob Builder'
+  );
+  console.log('✓ Reverse-timestamp IDs & peer display title resolution checks passed');
+
+  // 12. Presence online/offline transition alert detection & privacy checks
+  const peerOnlineEntry = {
+    uid: 'peer_watch_1',
+    displayName: 'Sarah Connor',
+    publicKeyJwk: {} as JsonWebKey,
+    safetyFingerprint: '00000',
+    presence: 'online' as const,
+    onlineVisibility: 'everyone' as const,
+    updatedAt: baseNow,
+  };
+  const peerOfflineEntry = {
+    ...peerOnlineEntry,
+    presence: 'offline' as const,
+  };
+
+  assert.equal(
+    detectPresenceTransitionAlert({
+      prevPresence: undefined,
+      nextEntry: peerOnlineEntry,
+      viewerUid: 'viewer_1',
+      isSavedContact: true,
+      isWatchedOrSubscribed: true,
+      notifyOnOnline: true,
+      notifyOnOffline: true,
+      nowMs: baseNow,
+    }).event,
+    null,
+    'Initial hydration without prevPresence must not emit an alert'
+  );
+  assert.equal(
+    detectPresenceTransitionAlert({
+      prevPresence: 'offline',
+      nextEntry: peerOnlineEntry,
+      viewerUid: 'viewer_1',
+      isSavedContact: true,
+      isWatchedOrSubscribed: true,
+      notifyOnOnline: true,
+      notifyOnOffline: true,
+      nowMs: baseNow,
+    }).event,
+    'came_online',
+    'Transition offline -> online for watched peer must emit came_online'
+  );
+  assert.equal(
+    detectPresenceTransitionAlert({
+      prevPresence: 'online',
+      nextEntry: peerOfflineEntry,
+      viewerUid: 'viewer_1',
+      isSavedContact: true,
+      isWatchedOrSubscribed: true,
+      notifyOnOnline: true,
+      notifyOnOffline: true,
+      nowMs: baseNow,
+    }).event,
+    'went_offline',
+    'Transition online -> offline for watched peer must emit went_offline'
+  );
+  assert.equal(
+    detectPresenceTransitionAlert({
+      prevPresence: 'online',
+      nextEntry: { ...peerOnlineEntry, updatedAt: baseNow - PRESENCE_STALE_MS - 2000 },
+      viewerUid: 'viewer_1',
+      isSavedContact: true,
+      isWatchedOrSubscribed: true,
+      notifyOnOnline: true,
+      notifyOnOffline: true,
+      nowMs: baseNow,
+    }).event,
+    'went_offline',
+    'Stale heartbeat resolving from online -> offline must emit went_offline'
+  );
+  assert.equal(
+    detectPresenceTransitionAlert({
+      prevPresence: 'offline',
+      nextEntry: peerOnlineEntry,
+      viewerUid: 'viewer_1',
+      isSavedContact: true,
+      isWatchedOrSubscribed: false,
+      notifyOnOnline: true,
+      notifyOnOffline: true,
+      nowMs: baseNow,
+    }).event,
+    null,
+    'Non-watched peer must not emit transition alerts'
+  );
+  assert.equal(
+    detectPresenceTransitionAlert({
+      prevPresence: 'offline',
+      nextEntry: { ...peerOnlineEntry, onlineVisibility: 'nobody' },
+      viewerUid: 'viewer_1',
+      isSavedContact: true,
+      isWatchedOrSubscribed: true,
+      notifyOnOnline: true,
+      notifyOnOffline: true,
+      nowMs: baseNow,
+    }).event,
+    null,
+    'Peer with hidden presence privacy must not emit came_online alerts'
+  );
+  assert.equal(
+    detectPresenceTransitionAlert({
+      prevPresence: 'offline',
+      nextEntry: peerOnlineEntry,
+      viewerUid: 'viewer_1',
+      isSavedContact: true,
+      isWatchedOrSubscribed: true,
+      notifyOnOnline: false,
+      notifyOnOffline: true,
+      nowMs: baseNow,
+    }).event,
+    null,
+    'Respects disabled notifyOnOnline preference'
+  );
+  console.log('✓ Online/offline presence transition alert checks passed');
 
   console.log('All ClearLine smoke tests passed cleanly.');
 }

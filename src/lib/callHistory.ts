@@ -16,10 +16,10 @@ export function loadCallHistory(uid: string | undefined): CallLogEntry[] {
         Boolean(item) &&
         typeof item.id === 'string' &&
         typeof item.chatId === 'string' &&
-        typeof item.title === 'string' &&
-        (item.mode === 'voice' || item.mode === 'video') &&
+        typeof item.peerName === 'string' &&
+        (item.callMode === 'voice' || item.callMode === 'video') &&
         (item.direction === 'outgoing' || item.direction === 'incoming' || item.direction === 'missed') &&
-        typeof item.timestampMs === 'number'
+        typeof item.startedAtMs === 'number'
     );
   } catch {
     return [];

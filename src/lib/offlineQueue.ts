@@ -1,9 +1,10 @@
 import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { db, handleFirestoreError, isFirestoreUnavailableError, OperationType } from './firebase';
 import type { OfflineOutboxItem } from '../types/chat';
 
 const OUTBOX_DB = 'clearline_outbox_v1';
 const OUTBOX_STORE = 'pending_messages';
+const CHUNK_BATCH_SIZE = 3;
 
 function openOutboxDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -70,74 +71,90 @@ export async function clearAllOfflineOutbox(): Promise<void> {
   });
 }
 
-export async function sendEncryptedMessageBatch(item: OfflineOutboxItem): Promise<void> {
-  const batch = writeBatch(db);
+export async function sendEncryptedMessageBatch(
+  item: OfflineOutboxItem,
+  onChunkProgress?: (completed: number, total: number) => void
+): Promise<void> {
   const messageRef = doc(db, 'chats', item.chatId, 'messages', item.clientMessageId);
   const chatRef = doc(db, 'chats', item.chatId);
 
-  const payload: Record<string, unknown> = {
-    senderId: item.senderId,
-    senderName: (item.senderName || 'ClearLine User').trim().slice(0, 80) || 'ClearLine User',
-    memberUids: item.memberUids,
-    kind: item.kind,
-    ciphertext: item.ciphertext,
-    iv: item.iv,
-    clientMessageId: item.clientMessageId,
-    createdAt: serverTimestamp(),
-  };
-
-  if (item.mediaMimeType) payload.mediaMimeType = item.mediaMimeType.slice(0, 100);
-  if (item.mediaName) payload.mediaName = item.mediaName.slice(0, 128);
-  if (typeof item.mediaSize === 'number' && Number.isFinite(item.mediaSize)) {
-    payload.mediaSize = Math.max(0, Math.min(7000000, Math.round(item.mediaSize)));
-  }
-  if (typeof item.chunkCount === 'number' && item.chunkCount >= 1 && item.chunkCount <= 16) {
-    payload.chunkCount = Math.round(item.chunkCount);
-  }
-  if (item.replyToId) payload.replyToId = item.replyToId;
-  if (typeof item.expiresAtMs === 'number' && Number.isFinite(item.expiresAtMs) && item.expiresAtMs > 0) {
-    payload.expiresAtMs = Math.round(item.expiresAtMs);
-  }
-
-  batch.set(messageRef, payload);
-
-  if (Array.isArray(item.encryptedChunks) && item.encryptedChunks.length > 0) {
-    for (const chunk of item.encryptedChunks) {
-      const chunkRef = doc(
-        db,
-        'chats',
-        item.chatId,
-        'messages',
-        item.clientMessageId,
-        'chunks',
-        `chunk_${chunk.index}`
-      );
-      batch.set(chunkRef, {
-        senderId: item.senderId,
-        memberUids: item.memberUids,
-        index: chunk.index,
-        ciphertext: chunk.ciphertext,
-        iv: chunk.iv,
-      });
-    }
-  }
-
-  batch.update(chatRef, {
-    lastMessageCiphertext: item.previewCiphertext,
-    lastMessageIv: item.previewIv,
-    lastMessageSenderId: item.senderId,
-    lastMessageAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
   try {
+    // Upload large media chunks first in small safe batches so we never hit Firestore's 10MB batch cap
+    if (Array.isArray(item.encryptedChunks) && item.encryptedChunks.length > 0) {
+      const chunks = item.encryptedChunks;
+      for (let start = 0; start < chunks.length; start += CHUNK_BATCH_SIZE) {
+        const slice = chunks.slice(start, start + CHUNK_BATCH_SIZE);
+        const chunkBatch = writeBatch(db);
+        for (const chunk of slice) {
+          const chunkRef = doc(
+            db,
+            'chats',
+            item.chatId,
+            'messages',
+            item.clientMessageId,
+            'chunks',
+            `chunk_${chunk.index}`
+          );
+          chunkBatch.set(chunkRef, {
+            senderId: item.senderId,
+            memberUids: item.memberUids,
+            index: chunk.index,
+            ciphertext: chunk.ciphertext,
+            iv: chunk.iv,
+          });
+        }
+        await chunkBatch.commit();
+        onChunkProgress?.(Math.min(chunks.length, start + slice.length), chunks.length);
+      }
+    }
+
+    const batch = writeBatch(db);
+    const payload: Record<string, unknown> = {
+      senderId: item.senderId,
+      senderName: (item.senderName || 'ClearLine User').trim().slice(0, 80) || 'ClearLine User',
+      memberUids: item.memberUids,
+      kind: item.kind,
+      ciphertext: item.ciphertext,
+      iv: item.iv,
+      clientMessageId: item.clientMessageId,
+      deliveredTo: [],
+      readBy: [],
+      createdAt: serverTimestamp(),
+    };
+
+    if (item.mediaMimeType) payload.mediaMimeType = item.mediaMimeType.slice(0, 100);
+    if (item.mediaName) payload.mediaName = item.mediaName.slice(0, 128);
+    if (typeof item.mediaSize === 'number' && Number.isFinite(item.mediaSize)) {
+      payload.mediaSize = Math.max(0, Math.min(7000000, Math.round(item.mediaSize)));
+    }
+    if (typeof item.chunkCount === 'number' && item.chunkCount >= 1 && item.chunkCount <= 16) {
+      payload.chunkCount = Math.round(item.chunkCount);
+    }
+    if (item.replyToId) payload.replyToId = item.replyToId;
+    if (typeof item.expiresAtMs === 'number' && Number.isFinite(item.expiresAtMs) && item.expiresAtMs > 0) {
+      payload.expiresAtMs = Math.round(item.expiresAtMs);
+    }
+
+    batch.set(messageRef, payload);
+    batch.update(chatRef, {
+      lastMessageCiphertext: item.previewCiphertext,
+      lastMessageIv: item.previewIv,
+      lastMessageSenderId: item.senderId,
+      lastMessageDeliveredTo: [],
+      lastMessageReadBy: [],
+      lastMessageAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `chats/${item.chatId}/messages/${item.clientMessageId}`);
   }
 }
 
-export async function flushOfflineOutbox(): Promise<number> {
+export async function flushOfflineOutbox(
+  onItemFailed?: (item: OfflineOutboxItem, reason: string) => void
+): Promise<number> {
   if (!navigator.onLine) return 0;
   const pending = await listOfflineMessages();
   let sentCount = 0;
@@ -147,8 +164,13 @@ export async function flushOfflineOutbox(): Promise<number> {
       await removeOfflineMessage(item.id);
       sentCount++;
     } catch (err) {
-      console.warn('Offline outbox flush deferred for', item.id, err);
-      break;
+      const reason = err instanceof Error ? err.message : String(err);
+      console.warn('Offline outbox flush error for', item.id, err);
+      if (isFirestoreUnavailableError(err) || !navigator.onLine) {
+        break;
+      }
+      onItemFailed?.(item, reason);
+      continue;
     }
   }
   return sentCount;

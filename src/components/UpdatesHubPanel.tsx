@@ -21,7 +21,12 @@ import {
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
 import { AnimatedPresenceBadge } from './PresenceIndicator';
 import { ProfileAvatar } from './ProfileMediaVisuals';
-import { canViewerSeeOnlineStatus, resolveEffectivePresence } from '../lib/presence';
+import { VerifiedBadge } from './VerifiedBadge';
+import {
+  canViewerSeeOnlineStatus,
+  formatPeerLastSeenLabel,
+  resolveEffectivePresence,
+} from '../lib/presence';
 import type {
   CommunityPage,
   GlobalFeedPost,
@@ -517,6 +522,12 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                         const effPresence = canSee
                           ? resolveEffectivePresence(peer, nowMs)
                           : undefined;
+                        const peerStatusLbl =
+                          canSee && peer
+                            ? formatPeerLastSeenLabel(peer, profile.uid, locale, nowMs, {
+                                isSavedContact: isSaved,
+                              })
+                            : '';
 
                         return (
                           <div
@@ -548,20 +559,25 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                                   <AnimatedPresenceBadge
                                     presence={effPresence}
                                     size="xs"
+                                    showOffline
                                     ringClassName="ring-white dark:ring-[#111B21]"
                                     className="absolute bottom-0.5 right-0.5"
                                   />
                                 )}
                               </div>
                               <div className="min-w-0">
-                                <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                                  {author.authorName}
+                                <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate inline-flex items-center gap-1 max-w-full">
+                                  <span className="truncate">{author.authorName}</span>
+                                  {peerDirectories[author.authorId]?.verifiedBadge && (
+                                    <VerifiedBadge size="xs" />
+                                  )}
                                 </p>
                                 <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
                                   {formatUpdateTime(author.latestMs, locale)}
                                   {author.unseenCount > 0
                                     ? ` · ${author.unseenCount} new`
                                     : ''}
+                                  {peerStatusLbl ? ` · ${peerStatusLbl}` : ''}
                                 </p>
                               </div>
                             </button>
@@ -757,8 +773,11 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                               className="h-7 w-7 rounded-full shrink-0"
                               textClassName="text-[11px] font-bold"
                             />
-                            <span className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                              {post.authorName}
+                            <span className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate inline-flex items-center gap-1 max-w-full">
+                              <span className="truncate">{post.authorName}</span>
+                              {peerDirectories[post.authorId]?.verifiedBadge && (
+                                <VerifiedBadge size="xs" />
+                              )}
                             </span>
                             {post.category && (
                               <span className="px-2 py-0.5 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[10px] font-semibold text-[#54656F] dark:text-[#AEBAC1] shrink-0">

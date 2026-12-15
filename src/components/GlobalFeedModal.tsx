@@ -50,6 +50,7 @@ import {
   DoubleTapHeartBurst,
 } from './AnimatedEmojiReactions';
 import { FeedPostCommentsDrawer } from './FeedPostCommentsDrawer';
+import { VerifiedBadge } from './VerifiedBadge';
 import { db } from '../lib/firebase';
 import { compressImageToFit } from '../lib/crypto';
 import { translateSingleText } from '../lib/translator';
@@ -2365,9 +2366,14 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                           }}
                           className="text-left group cursor-pointer block max-w-full"
                         >
-                          <p className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-emerald-500 transition-colors truncate">
-                            {post.authorName}
-                            {post.authorUsername ? ` · @${post.authorUsername}` : ''}
+                          <p className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-emerald-500 transition-colors truncate inline-flex items-center gap-1 max-w-full">
+                            <span className="truncate">{post.authorName}</span>
+                            {authorPeer?.verifiedBadge && <VerifiedBadge size="xs" />}
+                            {post.authorUsername ? (
+                              <span className="font-normal text-slate-500 dark:text-slate-400 truncate">
+                                · @{post.authorUsername}
+                              </span>
+                            ) : null}
                           </p>
                         </button>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5">
@@ -3075,8 +3081,9 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                               )}
                             </div>
                             <div className="min-w-0">
-                              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                                {peer.displayName}
+                              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate inline-flex items-center gap-1 max-w-full">
+                                <span className="truncate">{peer.displayName}</span>
+                                {peer.verifiedBadge && <VerifiedBadge size="xs" />}
                               </p>
                               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                                 {peerPresence ? (

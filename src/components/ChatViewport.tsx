@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  AlertCircle,
   AlertTriangle,
   Archive,
   ArchiveRestore,
@@ -50,6 +51,7 @@ import {
   Send,
   ShieldCheck,
   Smile,
+  SmilePlus,
   Sparkles,
   Trash2,
   Type,
@@ -114,6 +116,8 @@ import type {
 } from '../types/chat';
 import { compressImageToFit, readBlobAsDataUrl } from '../lib/crypto';
 import { ProfileAvatar } from './ProfileMediaVisuals';
+import { VerifiedBadge } from './VerifiedBadge';
+import { resolveChatDisplayTitle, resolveSenderDisplayName } from '../lib/chatDisplay';
 import { sanitizeSafeExternalUrl, sanitizeSafeImageSrc } from '../lib/urlSafety';
 import type { StickerDefinition } from '../lib/stickers';
 
@@ -262,6 +266,10 @@ interface ChatViewportProps {
   loadingOlderMessages?: boolean;
   onLoadMoreMessages?: () => void;
   onUpdateDisappearingTimer?: (timerSec: number) => Promise<void>;
+  peerDirectories?: Record<string, UserDirectoryEntry>;
+  onRetryFailedMessage?: (messageId: string) => void | Promise<void>;
+  onDismissFailedMessage?: (messageId: string) => void | Promise<void>;
+  onResyncChatKey?: () => void | Promise<void>;
 }
 
 function formatMessageTime(ms: number, locale: string): string {
@@ -597,10 +605,15 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   loadingOlderMessages = false,
   onLoadMoreMessages,
   onUpdateDisappearingTimer,
+  peerDirectories,
+  onRetryFailedMessage,
+  onDismissFailedMessage,
+  onResyncChatKey,
 }) => {
   const { t } = useTranslation(locale);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const [resyncingKey, setResyncingKey] = useState(false);
   const [replyTo, setReplyTo] = useState<DecryptedMessage | null>(null);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -1366,8 +1379,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                             )}
                           </div>
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                              {peer.displayName}
+                            <p className="text-xs font-semibold text-slate-900 dark:text-white truncate inline-flex items-center gap-1 max-w-full">
+                              <span className="truncate">{peer.displayName}</span>
+                              {peer.verifiedBadge && <VerifiedBadge size="xs" />}
                             </p>
                             <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                               {peerPresence ? (
@@ -1523,9 +1537,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                             <button
                               type="button"
                               onClick={() => onOpenUserProfile?.(post.authorId)}
-                              className="font-semibold text-slate-900 dark:text-white hover:text-emerald-500 truncate cursor-pointer"
+                              className="font-semibold text-slate-900 dark:text-white hover:text-emerald-500 truncate cursor-pointer inline-flex items-center gap-1 min-w-0"
                             >
-                              {post.authorName}
+                              <span className="truncate">{post.authorName}</span>
+                              {peerDirectories?.[post.authorId]?.verifiedBadge && (
+                                <VerifiedBadge size="xs" />
+                              )}
                             </button>
                             <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                               {post.locationLabel || post.category || 'Public'}
@@ -1767,31 +1784,49 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       return;
     clearTypingSignal();
     setComposerError(null);
-    setSending(true);
-    try {
-      if (pendingAttachments.length > 0) {
-        const snapshot = [...pendingAttachments];
-        for (let i = 0; i < snapshot.length; i += 1) {
-          const item = snapshot[i];
-          setSendingProgress({ current: i + 1, total: snapshot.length });
-          await onSendMessage({
-            kind: item.kind,
-            text: i === 0 && trimmed ? trimmed : item.name,
-            mediaDataUrl: item.dataUrl,
-            mediaMimeType: item.mimeType,
-            mediaName: item.name,
-            mediaSize: item.size,
-            replyToId: i === 0 ? replyTo?.id : undefined,
-          });
-        }
-        setPendingAttachments([]);
-      } else {
+
+    if (pendingAttachments.length === 0) {
+      const prevText = text;
+      const replyId = replyTo?.id;
+      setText('');
+      persistDraftForChat('');
+      setEmojiOpen(false);
+      setReplyTo(null);
+      setScheduleOpen(false);
+      setSending(true);
+      try {
         await onSendMessage({
           kind: 'text',
           text: trimmed,
-          replyToId: replyTo?.id,
+          replyToId: replyId,
+        });
+      } catch (err) {
+        setText(prevText);
+        persistDraftForChat(prevText);
+        setComposerError(err instanceof Error ? err.message : 'Unable to encrypt and send message.');
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
+    setSending(true);
+    try {
+      const snapshot = [...pendingAttachments];
+      for (let i = 0; i < snapshot.length; i += 1) {
+        const item = snapshot[i];
+        setSendingProgress({ current: i + 1, total: snapshot.length });
+        await onSendMessage({
+          kind: item.kind,
+          text: i === 0 && trimmed ? trimmed : item.name,
+          mediaDataUrl: item.dataUrl,
+          mediaMimeType: item.mimeType,
+          mediaName: item.name,
+          mediaSize: item.size,
+          replyToId: i === 0 ? replyTo?.id : undefined,
         });
       }
+      setPendingAttachments([]);
       setText('');
       persistDraftForChat('');
       setEmojiOpen(false);
@@ -2048,7 +2083,18 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   };
 
   const handleShareSingleMessage = async (msg: DecryptedMessage) => {
-    const shareTitle = `${chat?.title || 'ClearLine'} — ${msg.senderName}`;
+    const resolvedTitle = resolveChatDisplayTitle(chat, currentUserId, {
+      peerDirectories,
+      currentUserDisplayName: currentUserName,
+    });
+    const resolvedSender = resolveSenderDisplayName(
+      msg.senderId,
+      msg.senderName,
+      currentUserId,
+      peerDirectories,
+      currentUserName
+    );
+    const shareTitle = `${resolvedTitle || 'ClearLine'} — ${resolvedSender}`;
     const shareText =
       msg.kind === 'image'
         ? `${msg.text || 'Shared photo'}\n${msg.mediaName || ''}`.trim()
@@ -2562,7 +2608,21 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     }
   };
 
-  const messageMap = new Map(messages.map((m) => [m.id, m]));
+  const messageMap = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
+  const chatDisplayTitle = useMemo(
+    () =>
+      resolveChatDisplayTitle(chat, currentUserId, {
+        peerDirectories,
+        currentUserDisplayName: currentUserName,
+      }),
+    [chat, currentUserId, peerDirectories, currentUserName]
+  );
+  const isHeaderVerified =
+    chat.type === 'direct'
+      ? Boolean(peerEntry?.verifiedBadge)
+      : chat.type === 'self'
+      ? Boolean(peerDirectories?.[currentUserId]?.verifiedBadge)
+      : false;
   const activeMatchId = searchMatches[activeMatchIdx] || null;
   const activeLiveShares = liveShares.filter(
     (s) => s.status !== 'stopped' && s.expiresAtMs > liveNowMs
@@ -2670,14 +2730,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               }
             }}
             disabled={!headerTargetUid || !onOpenUserProfile}
-            title={headerTargetUid ? `View ${chat.title}'s profile` : undefined}
+            title={headerTargetUid ? `View ${chatDisplayTitle}'s profile` : undefined}
             className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-2xl px-1.5 py-1 hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer disabled:cursor-default disabled:hover:bg-transparent"
           >
             <div className="relative h-10 w-10 shrink-0">
               <ProfileAvatar
                 avatarDataUrl={peerEntry?.avatarDataUrl}
                 photoURL={peerEntry?.photoURL}
-                displayName={chat.title}
+                displayName={chatDisplayTitle}
                 className="h-10 w-10 rounded-full border border-[#D1D7DB] dark:border-[#2A3942]"
                 textClassName="text-xs font-semibold"
                 iconClassName="h-4 w-4"
@@ -2694,10 +2754,11 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 min-w-0">
+              <div className="flex items-center gap-1 min-w-0">
                 <h2 className="text-[15px] sm:text-base font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                  {chat.title}
+                  {chatDisplayTitle}
                 </h2>
+                {isHeaderVerified && <VerifiedBadge size="sm" />}
                 {(chat.disappearingTimerSec || 0) > 0 && (
                   <Clock
                     aria-label={`Disappearing messages (${formatDisappearingTimerShort(chat.disappearingTimerSec)})`}
@@ -2966,7 +3027,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 ? [
                     {
                       id: 'report-peer',
-                      label: `Report ${peerEntry?.displayName || chat.title}`,
+                      label: `Report ${chatDisplayTitle}`,
                       sublabel: 'Report abuse, spam or safety issue',
                       icon: <Flag className="h-4 w-4 text-rose-500" />,
                       danger: true,
@@ -2974,9 +3035,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         onReportTarget({
                           targetType: 'user',
                           targetId: headerTargetUid,
-                          targetTitle: peerEntry?.displayName || chat.title,
+                          targetTitle: chatDisplayTitle,
                           targetOwnerId: headerTargetUid,
-                          targetOwnerName: peerEntry?.displayName || chat.title,
+                          targetOwnerName: chatDisplayTitle,
                         }),
                     } as ActionMenuItem,
                   ]
@@ -2986,8 +3047,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     {
                       id: 'block-toggle-peer',
                       label: isPeerBlocked
-                        ? `Unblock ${peerEntry?.displayName || chat.title}`
-                        : `Block ${peerEntry?.displayName || chat.title}`,
+                        ? `Unblock ${chatDisplayTitle}`
+                        : `Block ${chatDisplayTitle}`,
                       sublabel: isPeerBlocked
                         ? 'Resume DMs, calls & posts'
                         : 'Stop messages, calls & hide posts',
@@ -3341,7 +3402,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <Ban className="h-4 w-4 shrink-0" />
             <span className="truncate">
-              You blocked {peerEntry?.displayName || chat.title}. Outbound messages & calls are paused.
+              You blocked {chatDisplayTitle}. Outbound messages & calls are paused.
             </span>
           </div>
           {onUnblockPeer && (
@@ -3367,7 +3428,15 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             <Pin className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <div className="min-w-0">
               <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                Pinned · {messageMap.get(pinnedMsgId)?.senderName}:{' '}
+                Pinned ·{' '}
+                {resolveSenderDisplayName(
+                  messageMap.get(pinnedMsgId)!.senderId,
+                  messageMap.get(pinnedMsgId)!.senderName,
+                  currentUserId,
+                  peerDirectories,
+                  currentUserName
+                )}
+                :{' '}
               </span>
               <span className="text-slate-700 dark:text-slate-200 truncate">
                 {messageMap.get(pinnedMsgId)?.text}
@@ -3408,8 +3477,26 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           </div>
 
           {!roomKeyReady && (
-            <div className="mx-auto mb-3 max-w-md rounded-xl border border-amber-500/30 bg-amber-500/15 backdrop-blur-md px-4 py-3 text-center text-xs text-amber-800 dark:text-amber-200">
-              Unlocking private chat on this device...
+            <div className="mx-auto mb-3 max-w-md rounded-xl border border-amber-500/30 bg-amber-500/15 backdrop-blur-md px-4 py-3 text-center text-xs text-amber-800 dark:text-amber-200 space-y-2">
+              <p>Unlocking private chat on this device...</p>
+              {onResyncChatKey && (
+                <button
+                  type="button"
+                  disabled={resyncingKey}
+                  onClick={async () => {
+                    setResyncingKey(true);
+                    try {
+                      await onResyncChatKey();
+                    } finally {
+                      setResyncingKey(false);
+                    }
+                  }}
+                  className="min-h-[30px] px-3 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${resyncingKey ? 'animate-spin' : ''}`} />
+                  <span>{resyncingKey ? 'Syncing Key...' : 'Sync Encryption Key'}</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -3519,6 +3606,19 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   )}
                   <div
                     onClick={(e) => handleMessageBubbleClick(e, msg)}
+                    onDoubleClick={(e) => {
+                      if (
+                        editingMessageId === msg.id ||
+                        workspaceSettings.allowStickersAndReactions === false ||
+                        maintenanceBlocked
+                      ) {
+                        return;
+                      }
+                      const target = e.target as HTMLElement | null;
+                      if (target?.closest('a, button, input, textarea, video, audio')) return;
+                      e.stopPropagation();
+                      void handleReactionSelect(msg.id, '❤️');
+                    }}
                     onContextMenu={(e) => handleMessageBubbleContextMenu(e, msg)}
                     className={`relative max-w-[85%] sm:max-w-[70%] ${
                       msg.sticker && !msg.decryptionError && !replied
@@ -3543,22 +3643,42 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     }`}
                   >
                     {editingMessageId !== msg.id && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openMessageOptionsMenu(msg, e.currentTarget.parentElement);
-                        }}
-                        aria-label="Message options"
-                        title="Message options"
-                        className={`hidden sm:flex absolute top-1.5 right-1.5 z-10 h-6 w-6 items-center justify-center rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer shadow-xs ${
-                          isMine
-                            ? 'bg-[#D9FDD3]/95 dark:bg-[#005C4B]/95 text-[#54656F] dark:text-[#E9EDEF] hover:bg-black/10'
-                            : 'bg-white/95 dark:bg-[#202C33]/95 text-[#54656F] dark:text-[#AEBAC1]'
-                        }`}
-                      >
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="hidden sm:flex items-center gap-1 absolute top-1.5 right-1.5 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                        {workspaceSettings.allowStickersAndReactions !== false && !maintenanceBlocked && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openMessageOptionsMenu(msg, e.currentTarget.parentElement?.parentElement || null);
+                            }}
+                            aria-label="React to message"
+                            title="Quick react or reply"
+                            className={`h-6 w-6 flex items-center justify-center rounded-full cursor-pointer shadow-xs ${
+                              isMine
+                                ? 'bg-[#D9FDD3]/95 dark:bg-[#005C4B]/95 text-[#54656F] dark:text-[#E9EDEF] hover:bg-black/10'
+                                : 'bg-white/95 dark:bg-[#202C33]/95 text-[#54656F] dark:text-[#AEBAC1]'
+                            }`}
+                          >
+                            <SmilePlus className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openMessageOptionsMenu(msg, e.currentTarget.parentElement?.parentElement || null);
+                          }}
+                          aria-label="Message options"
+                          title="Message options"
+                          className={`h-6 w-6 flex items-center justify-center rounded-full cursor-pointer shadow-xs ${
+                            isMine
+                              ? 'bg-[#D9FDD3]/95 dark:bg-[#005C4B]/95 text-[#54656F] dark:text-[#E9EDEF] hover:bg-black/10'
+                              : 'bg-white/95 dark:bg-[#202C33]/95 text-[#54656F] dark:text-[#AEBAC1]'
+                          }`}
+                        >
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     )}
                     <DoubleTapHeartBurst visible={doubleTapMsgId === msg.id} />
                     {msg.forwarded && (
@@ -3577,9 +3697,20 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         type="button"
                         onClick={() => onOpenUserProfile?.(msg.senderId)}
                         disabled={!onOpenUserProfile}
-                        className="text-[11px] font-semibold text-[#008069] dark:text-[#00A884] mb-1 hover:underline cursor-pointer disabled:cursor-default block text-left"
+                        className="text-[11px] font-semibold text-[#008069] dark:text-[#00A884] mb-1 hover:underline cursor-pointer disabled:cursor-default inline-flex items-center gap-1 text-left max-w-full"
                       >
-                        {msg.senderName}
+                        <span className="truncate">
+                          {resolveSenderDisplayName(
+                            msg.senderId,
+                            msg.senderName,
+                            currentUserId,
+                            peerDirectories,
+                            currentUserName
+                          )}
+                        </span>
+                        {peerDirectories?.[msg.senderId]?.verifiedBadge && (
+                          <VerifiedBadge size="xs" />
+                        )}
                       </button>
                     )}
 
@@ -3594,7 +3725,13 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         }`}
                       >
                         <p className="font-semibold text-[11px] text-[#008069] dark:text-[#00A884]">
-                          {replied.senderName}
+                          {resolveSenderDisplayName(
+                            replied.senderId,
+                            replied.senderName,
+                            currentUserId,
+                            peerDirectories,
+                            currentUserName
+                          )}
                         </p>
                         <p dir="auto" className="truncate opacity-80">
                           {replied.text}
@@ -3654,7 +3791,13 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         messageId={msg.id}
                         mediaName={msg.mediaName}
                         languageName={getLocaleOption(readingLocale)?.englishName}
-                        senderName={msg.senderName}
+                        senderName={resolveSenderDisplayName(
+                          msg.senderId,
+                          msg.senderName,
+                          currentUserId,
+                          peerDirectories,
+                          currentUserName
+                        )}
                         senderPhotoUrl={
                           !isMine && peerEntry?.uid === msg.senderId
                             ? peerEntry.avatarDataUrl || peerEntry.photoURL
@@ -3983,18 +4126,91 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         </span>
                       )}
                       <span>{formatMessageTime(msg.createdAtMs, locale)}</span>
-                      {isMine && readReceiptsEnabled && (
-                        <>
-                          {msg.status === 'queued' ? (
-                            <Clock className="h-3 w-3" aria-label="Queued offline" />
-                          ) : msg.status === 'sent' ? (
-                            <CheckCheck className="h-4 w-4 text-[#53BDEB]" aria-label="Delivered" />
-                          ) : (
-                            <Check className="h-3.5 w-3.5" />
-                          )}
-                        </>
-                      )}
+                      {isMine &&
+                        (() => {
+                          if (msg.status === 'failed') {
+                            return (
+                              <AlertCircle
+                                className="h-3.5 w-3.5 text-rose-500 shrink-0"
+                                aria-label="Failed to send"
+                              />
+                            );
+                          }
+                          if (msg.status === 'queued') {
+                            return (
+                              <Clock
+                                className="h-3 w-3 shrink-0 opacity-85"
+                                aria-label="Sending"
+                              />
+                            );
+                          }
+                          const deliveredList = msg.deliveredTo || [];
+                          const readList = msg.readBy || [];
+                          const isRead =
+                            readReceiptsEnabled &&
+                            (chat.type === 'self' ||
+                              readList.some((uid) => uid !== currentUserId));
+                          const isDelivered =
+                            chat.type === 'self' ||
+                            isRead ||
+                            deliveredList.some((uid) => uid !== currentUserId);
+                          if (isRead) {
+                            return (
+                              <CheckCheck
+                                className="h-4 w-4 text-[#53BDEB] shrink-0"
+                                aria-label="Read"
+                              />
+                            );
+                          }
+                          if (isDelivered) {
+                            return (
+                              <CheckCheck
+                                className="h-4 w-4 shrink-0 opacity-85"
+                                aria-label="Delivered"
+                              />
+                            );
+                          }
+                          return (
+                            <Check
+                              className="h-3.5 w-3.5 shrink-0 opacity-85"
+                              aria-label="Sent"
+                            />
+                          );
+                        })()}
                     </div>
+                    {isMine && msg.status === 'failed' && (
+                      <div className="mt-1.5 pt-1.5 border-t border-rose-500/25 flex flex-wrap items-center justify-between gap-2 text-[11px] font-sans">
+                        <span className="text-rose-700 dark:text-rose-300 truncate max-w-[200px]">
+                          {msg.errorMessage || 'Failed to send'}
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {onRetryFailedMessage && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void onRetryFailedMessage(msg.id);
+                              }}
+                              className="font-semibold text-[#008069] dark:text-[#00A884] hover:underline cursor-pointer"
+                            >
+                              Retry
+                            </button>
+                          )}
+                          {onDismissFailedMessage && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void onDismissFailedMessage(msg.id);
+                              }}
+                              className="font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Animated Emoji Reactions Row beneath bubble (only shown when reactions exist) */}
@@ -4086,7 +4302,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             >
               <div className="min-w-0">
                 <p className="font-semibold text-emerald-600 dark:text-emerald-400">
-                  Replying to {replyTo.senderName}
+                  Replying to{' '}
+                  {resolveSenderDisplayName(
+                    replyTo.senderId,
+                    replyTo.senderName,
+                    currentUserId,
+                    peerDirectories,
+                    currentUserName
+                  )}
                 </p>
                 <p dir="auto" className="text-slate-600 dark:text-slate-300 truncate">
                   {replyTo.text}
@@ -4122,7 +4345,13 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   animate={{ rotate: [0, 8, -8, 0] }}
                   transition={{ duration: 3, repeat: Infinity, repeatDelay: 4 }}
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0"
-                  title={`Smart reply to ${smartReplyTarget.senderName}`}
+                  title={`Smart reply to ${resolveSenderDisplayName(
+                    smartReplyTarget.senderId,
+                    smartReplyTarget.senderName,
+                    currentUserId,
+                    peerDirectories,
+                    currentUserName
+                  )}`}
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Smart Reply</span>
@@ -4941,7 +5170,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                      Send Location to {chat.title}
+                      Send Location to {chatDisplayTitle}
                     </h3>
                     <p className="text-[11px] text-[#667781] dark:text-[#8696A0] truncate">
                       Encrypted map pin, live sharing, or any worldwide place
@@ -5206,6 +5435,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             isOpen={showLiveLocationModal}
             onClose={() => setShowLiveLocationModal(false)}
             chat={chat}
+            displayTitle={chatDisplayTitle}
             currentUserId={currentUserId}
             liveShares={liveShares}
             myLiveShare={myLiveShare}
@@ -5243,7 +5473,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     Clear or Delete Chat History
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {chat.title}
+                    {chatDisplayTitle}
                   </p>
                 </div>
               </div>

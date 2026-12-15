@@ -100,6 +100,7 @@ export interface CallQualityStats {
 }
 
 export interface UseVoiceCallOptions {
+  resolveChatTitle?: (chat: ChatRoom) => string;
   onMissedCall?: (info: {
     callId: string;
     chatId: string;
@@ -246,6 +247,8 @@ export function useVoiceCall(
   const stopRingbackRef = useRef<(() => void) | null>(null);
   const dataSaverModeRef = useRef<boolean>(dataSaverMode);
   dataSaverModeRef.current = dataSaverMode;
+  const resolveChatTitleRef = useRef(options?.resolveChatTitle);
+  resolveChatTitleRef.current = options?.resolveChatTitle;
   const onMissedCallRef = useRef(options?.onMissedCall);
   onMissedCallRef.current = options?.onMissedCall;
   const onCallLoggedRef = useRef(options?.onCallLogged);
@@ -798,7 +801,10 @@ export function useVoiceCall(
         q,
         (snapshot) => {
           const chatMeta = chatsMapRef.current.get(chatId);
-          const chatTitle = chatMeta?.title || 'Encrypted Chat';
+          const chatTitle =
+            (chatMeta && resolveChatTitleRef.current?.(chatMeta)) ||
+            chatMeta?.title ||
+            'Encrypted Chat';
           const ringingDocs = snapshot.docs.filter(
             (d) => (d.data() as VoiceCallSession).status === 'ringing'
           );
@@ -947,11 +953,13 @@ export function useVoiceCall(
       setLocalStream(stream);
       startMicMeter(stream);
 
+      const resolvedTitle = resolveChatTitleRef.current?.(chat) || chat.title;
+
       if (chat.type === 'self' || chat.memberUids.length === 1) {
         setActiveCall({
           callId: `loopback_${Date.now()}`,
           chatId: chat.id,
-          chatTitle: chat.title,
+          chatTitle: resolvedTitle,
           callerId: currentUserId,
           callerName: currentUserName,
           direction: 'loopback',
@@ -1026,7 +1034,7 @@ export function useVoiceCall(
       setActiveCall({
         callId,
         chatId: chat.id,
-        chatTitle: chat.title,
+        chatTitle: resolvedTitle,
         callerId: currentUserId,
         callerName: currentUserName,
         direction: 'outgoing',
@@ -1045,9 +1053,9 @@ export function useVoiceCall(
       onCallLoggedRef.current?.({
         callId,
         chatId: chat.id,
-        chatTitle: chat.title,
+        chatTitle: resolvedTitle,
         peerUid: peerUidForLog,
-        peerName: chat.title,
+        peerName: resolvedTitle,
         direction: 'outgoing',
         callMode: mode,
         startedAtMs: Date.now(),
@@ -1059,7 +1067,7 @@ export function useVoiceCall(
         if (!current || current.callId !== callId || current.status !== 'ringing') return;
         cleanupMediaAndPeer();
         setActiveCall(null);
-        setCallError(`No answer from ${chat.title} — call marked as missed.`);
+        setCallError(`No answer from ${resolvedTitle} — call marked as missed.`);
         void updateDoc(callDocRef, {
           status: 'missed',
           updatedAt: serverTimestamp(),

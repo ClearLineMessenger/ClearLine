@@ -54,7 +54,11 @@ import {
   type WorldwidePlaceSuggestion,
 } from '../lib/geolocation';
 import { resolveCompactAuthorPhotoRef } from '../lib/profileVisuals';
-import { canViewerSeeOnlineStatus, resolveEffectivePresence } from '../lib/presence';
+import {
+  canViewerSeeOnlineStatus,
+  formatPeerLastSeenLabel,
+  resolveEffectivePresence,
+} from '../lib/presence';
 import { AnimatedPresenceBadge, AnimatedWatchingEye } from './PresenceIndicator';
 import { ProfileAvatar } from './ProfileMediaVisuals';
 import type {
@@ -83,6 +87,7 @@ interface StatusStoriesModalProps {
   phoneContacts?: PhoneContact[];
   isAdmin: boolean;
   locale: string;
+  nowMs?: number;
   statusPosts: StatusPost[];
   defaultDurationHours?: StatusDurationHours;
   allowStatuses?: boolean;
@@ -164,6 +169,7 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
   phoneContacts = [],
   isAdmin,
   locale,
+  nowMs,
   statusPosts,
   defaultDurationHours = 24,
   allowStatuses = true,
@@ -177,6 +183,7 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
   onReportTarget,
   onOpenMediaEditor,
 }) => {
+  const effectiveNowMs = nowMs ?? Date.now();
   const [mode, setMode] = useState<'hub' | 'compose' | 'view'>(
     initialMode === 'compose' && allowStatuses ? 'compose' : initialAuthorId ? 'view' : 'hub'
   );
@@ -2215,6 +2222,19 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
 
                 const renderAuthorRow = (grp: (typeof others)[number]) => {
                   const peer = peerDirectories[grp.authorId];
+                  const isSaved = savedContacts.some((c) => c.contactUid === grp.authorId);
+                  const canSee =
+                    peer &&
+                    canViewerSeeOnlineStatus(peer, profile.uid, { isSavedContact: isSaved });
+                  const authorPresence = canSee
+                    ? resolveEffectivePresence(peer, effectiveNowMs)
+                    : undefined;
+                  const presenceText =
+                    canSee && peer
+                      ? formatPeerLastSeenLabel(peer, profile.uid, locale, effectiveNowMs, {
+                          isSavedContact: isSaved,
+                        })
+                      : '';
                   const unseenCount = grp.posts.filter(
                     (p) => !(p.viewedBy || []).includes(profile.uid)
                   ).length;
@@ -2230,25 +2250,36 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                           : 'hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942]/60'
                       }`}
                     >
-                      <div
-                        className={`p-[2.5px] rounded-full shrink-0 ${
-                          grp.hasUnseen
-                            ? 'bg-gradient-to-tr from-[#25D366] to-[#00A884]'
-                            : 'bg-[#8696A0]/50 dark:bg-[#8696A0]/35'
-                        }`}
-                      >
-                        <div className="h-11 w-11 rounded-full bg-white dark:bg-[#111B21] p-[2px]">
-                          <ProfileAvatar
-                            avatarDataUrl={peer?.avatarDataUrl || grp.authorPhotoURL}
-                            photoURL={peer?.photoURL || grp.authorPhotoURL}
-                            displayName={grp.authorName}
-                            className="h-full w-full rounded-full"
-                            textClassName="text-xs font-bold"
-                            iconClassName="h-4 w-4"
-                            emojiClassName="text-lg leading-none"
-                            fallbackBgClassName="bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-white"
-                          />
+                      <div className="relative shrink-0">
+                        <div
+                          className={`p-[2.5px] rounded-full ${
+                            grp.hasUnseen
+                              ? 'bg-gradient-to-tr from-[#25D366] to-[#00A884]'
+                              : 'bg-[#8696A0]/50 dark:bg-[#8696A0]/35'
+                          }`}
+                        >
+                          <div className="h-11 w-11 rounded-full bg-white dark:bg-[#111B21] p-[2px]">
+                            <ProfileAvatar
+                              avatarDataUrl={peer?.avatarDataUrl || grp.authorPhotoURL}
+                              photoURL={peer?.photoURL || grp.authorPhotoURL}
+                              displayName={grp.authorName}
+                              className="h-full w-full rounded-full"
+                              textClassName="text-xs font-bold"
+                              iconClassName="h-4 w-4"
+                              emojiClassName="text-lg leading-none"
+                              fallbackBgClassName="bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-white"
+                            />
+                          </div>
                         </div>
+                        {authorPresence && (
+                          <AnimatedPresenceBadge
+                            presence={authorPresence}
+                            size="xs"
+                            showOffline
+                            ringClassName="ring-white dark:ring-[#111B21]"
+                            className="absolute bottom-0 right-0"
+                          />
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
@@ -2265,6 +2296,7 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                             : `${grp.posts.length} viewed update${
                                 grp.posts.length === 1 ? '' : 's'
                               }`}
+                          {presenceText ? ` · ${presenceText}` : ''}
                         </p>
                       </div>
                     </button>
@@ -2459,31 +2491,41 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
 
                   {/* Story Meta Bar */}
                   <div className="flex items-center justify-between gap-2 px-4 py-2.5 z-10">
-                    <button
-                      type="button"
-                      onClick={() => onOpenUserProfile?.(activeGroup.authorId)}
-                      disabled={!onOpenUserProfile}
-                      title={`View ${activeGroup.authorName}'s profile`}
-                      className="flex items-center gap-2.5 min-w-0 rounded-xl px-1.5 py-1 -ml-1.5 hover:bg-white/10 transition-colors text-left cursor-pointer disabled:cursor-default"
-                    >
-                      {(() => {
-                        const authorPeer =
-                          activeGroup.authorId === profile.uid
-                            ? undefined
-                            : peerDirectories[activeGroup.authorId];
-                        const isSavedAuthor = savedContacts.some(
-                          (c) => c.contactUid === activeGroup.authorId
-                        );
-                        const canSeeAuthorPresence =
-                          activeGroup.authorId !== profile.uid &&
-                          authorPeer &&
-                          canViewerSeeOnlineStatus(authorPeer, profile.uid, {
-                            isSavedContact: isSavedAuthor,
-                          });
-                        const authorPresence = canSeeAuthorPresence
-                          ? resolveEffectivePresence(authorPeer)
-                          : undefined;
-                        return (
+                    {(() => {
+                      const authorPeer =
+                        activeGroup.authorId === profile.uid
+                          ? undefined
+                          : peerDirectories[activeGroup.authorId];
+                      const isSavedAuthor = savedContacts.some(
+                        (c) => c.contactUid === activeGroup.authorId
+                      );
+                      const canSeeAuthorPresence =
+                        activeGroup.authorId !== profile.uid &&
+                        authorPeer &&
+                        canViewerSeeOnlineStatus(authorPeer, profile.uid, {
+                          isSavedContact: isSavedAuthor,
+                        });
+                      const authorPresence = canSeeAuthorPresence
+                        ? resolveEffectivePresence(authorPeer, effectiveNowMs)
+                        : undefined;
+                      const authorPresenceLabel =
+                        canSeeAuthorPresence && authorPeer
+                          ? formatPeerLastSeenLabel(
+                              authorPeer,
+                              profile.uid,
+                              locale,
+                              effectiveNowMs,
+                              { isSavedContact: isSavedAuthor }
+                            )
+                          : '';
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => onOpenUserProfile?.(activeGroup.authorId)}
+                          disabled={!onOpenUserProfile}
+                          title={`View ${activeGroup.authorName}'s profile`}
+                          className="flex items-center gap-2.5 min-w-0 rounded-xl px-1.5 py-1 -ml-1.5 hover:bg-white/10 transition-colors text-left cursor-pointer disabled:cursor-default"
+                        >
                           <div className="relative h-9 w-9 shrink-0">
                             <ProfileAvatar
                               avatarDataUrl={
@@ -2513,37 +2555,45 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                               />
                             )}
                           </div>
-                        );
-                      })()}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <p className="text-sm font-semibold truncate">
-                            {activeGroup.authorId === profile.uid
-                              ? 'My status'
-                              : activeGroup.authorName}
-                          </p>
-                          {activeGroup.authorUsername && (
-                            <span className="text-xs font-mono text-emerald-300 truncate">
-                              @{activeGroup.authorUsername}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-white/75 font-mono tabular-nums truncate flex items-center gap-1.5">
-                          <span>{formatCreated(currentStory.createdAt?.toMillis?.())}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{formatRemainingTime(currentStory.expiresAt?.toMillis?.())}</span>
-                          {currentStory.locationLabel && (
-                            <>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <p className="text-sm font-semibold truncate">
+                                {activeGroup.authorId === profile.uid
+                                  ? 'My status'
+                                  : activeGroup.authorName}
+                              </p>
+                              {activeGroup.authorUsername && (
+                                <span className="text-xs font-mono text-emerald-300 truncate">
+                                  @{activeGroup.authorUsername}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-white/75 font-mono tabular-nums truncate flex items-center gap-1.5">
+                              <span>{formatCreated(currentStory.createdAt?.toMillis?.())}</span>
+                              {authorPresenceLabel && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-emerald-300 font-sans truncate">
+                                    {authorPresenceLabel}
+                                  </span>
+                                </>
+                              )}
                               <span aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-0.5 text-emerald-300 truncate">
-                                <MapPin className="h-3 w-3 shrink-0" />
-                                {currentStory.locationLabel}
-                              </span>
-                            </>
-                          )}
-                        </p>
-                      </div>
-                    </button>
+                              <span>{formatRemainingTime(currentStory.expiresAt?.toMillis?.())}</span>
+                              {currentStory.locationLabel && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="inline-flex items-center gap-0.5 text-emerald-300 truncate">
+                                    <MapPin className="h-3 w-3 shrink-0" />
+                                    {currentStory.locationLabel}
+                                  </span>
+                                </>
+                              )}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })()}
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       {currentStory.authorId === profile.uid && (() => {
@@ -2960,13 +3010,24 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                                   const contact = savedContacts.find((c) => c.contactUid === uid);
                                   const viewerName =
                                     peer?.displayName || contact?.displayName || 'ClearLine User';
-                                  const viewerPresence =
+                                  const canSeeViewer =
                                     peer &&
                                     canViewerSeeOnlineStatus(peer, profile.uid, {
                                       isSavedContact: Boolean(contact),
-                                    })
-                                      ? resolveEffectivePresence(peer)
-                                      : undefined;
+                                    });
+                                  const viewerPresence = canSeeViewer
+                                    ? resolveEffectivePresence(peer, effectiveNowMs)
+                                    : undefined;
+                                  const viewerSeenLabel =
+                                    canSeeViewer && peer
+                                      ? formatPeerLastSeenLabel(
+                                          peer,
+                                          profile.uid,
+                                          locale,
+                                          effectiveNowMs,
+                                          { isSavedContact: Boolean(contact) }
+                                        )
+                                      : '';
                                   return (
                                     <button
                                       key={uid}
@@ -3000,11 +3061,9 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                                           <p className="text-xs font-semibold text-white truncate">
                                             {viewerName}
                                           </p>
-                                          {peer?.username && (
-                                            <p className="text-[11px] font-mono text-emerald-300 truncate">
-                                              @{peer.username}
-                                            </p>
-                                          )}
+                                          <p className="text-[11px] font-mono text-emerald-300 truncate">
+                                            {viewerSeenLabel || (peer?.username ? `@${peer.username}` : 'Viewed')}
+                                          </p>
                                         </div>
                                       </div>
                                       <AnimatedWatchingEye className="h-3.5 w-3.5 text-[#25D366] shrink-0" />

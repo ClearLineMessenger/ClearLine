@@ -22,7 +22,13 @@ import {
   type UniversalSearchCatalog,
 } from '../lib/chatService';
 import { buildOsmMapUrl, searchWorldwidePlaces, type WorldwidePlaceSuggestion } from '../lib/geolocation';
+import {
+  getDirectChatPeerUid,
+  resolveChatDisplayTitle,
+  resolveSenderDisplayName,
+} from '../lib/chatDisplay';
 import { ProfileAvatar } from './ProfileMediaVisuals';
+import { VerifiedBadge } from './VerifiedBadge';
 import type {
   ChatRoom,
   CommunityGroup,
@@ -55,6 +61,7 @@ interface UniversalSearchModalProps {
   chats: ChatRoom[];
   decryptedPreviews: Record<string, string>;
   participantNamesMap: Record<string, string[]>;
+  peerDirectories?: Record<string, UserDirectoryEntry>;
   activeChatMessages: DecryptedMessage[];
   activeChat: ChatRoom | null;
   savedContacts: UserContact[];
@@ -93,6 +100,7 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
   chats,
   decryptedPreviews,
   participantNamesMap,
+  peerDirectories = {},
   activeChatMessages,
   activeChat,
   savedContacts,
@@ -239,29 +247,42 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
     return chats
       .filter((chat) => {
         if (!qLower) return true;
+        const resolvedTitle = resolveChatDisplayTitle(chat, profile.uid, {
+          peerDirectories,
+          participantNames: participantNamesMap[chat.id],
+          currentUserDisplayName: profile.displayName,
+        }).toLowerCase();
         const preview = (decryptedPreviews[chat.id] || '').toLowerCase();
         const participants = (participantNamesMap[chat.id] || []).join(' ').toLowerCase();
         return (
-          chat.title.toLowerCase().includes(qLower) ||
+          resolvedTitle.includes(qLower) ||
           preview.includes(qLower) ||
           participants.includes(qLower)
         );
       })
       .slice(0, 12);
-  }, [chats, decryptedPreviews, participantNamesMap, qLower]);
+  }, [chats, decryptedPreviews, participantNamesMap, peerDirectories, profile.uid, profile.displayName, qLower]);
 
   const matchingActiveMessages = useMemo(() => {
     if (!qLower || !activeChat) return [];
     return activeChatMessages
-      .filter(
-        (m) =>
+      .filter((m) => {
+        const senderLabel = resolveSenderDisplayName(
+          m.senderId,
+          m.senderName,
+          profile.uid,
+          peerDirectories,
+          profile.displayName
+        ).toLowerCase();
+        return (
           m.text.toLowerCase().includes(qLower) ||
-          m.senderName.toLowerCase().includes(qLower) ||
+          senderLabel.includes(qLower) ||
           (m.mediaName || '').toLowerCase().includes(qLower)
-      )
+        );
+      })
       .slice(-8)
       .reverse();
-  }, [activeChatMessages, activeChat, qLower]);
+  }, [activeChatMessages, activeChat, peerDirectories, profile.uid, profile.displayName, qLower]);
 
   const matchingPeople = useMemo(() => {
     const map = new Map<string, UserDirectoryEntry>();
@@ -547,58 +568,85 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
                 Chats &amp; Encrypted Messages
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {matchingChats.map((chat) => (
-                  <button
-                    key={chat.id}
-                    type="button"
-                    onClick={() => {
-                      if (queryText.trim()) recordRecentQuery(queryText);
-                      onSelectChat(chat.id);
-                      onClose();
-                    }}
-                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F14] hover:border-emerald-500/50 text-left cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                        {chat.title}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                        {decryptedPreviews[chat.id] || `${chat.memberUids.length} participant(s)`}
-                      </p>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold capitalize shrink-0">
-                      {chat.type}
-                    </span>
-                  </button>
-                ))}
+                {matchingChats.map((chat) => {
+                  const displayTitle = resolveChatDisplayTitle(chat, profile.uid, {
+                    peerDirectories,
+                    participantNames: participantNamesMap[chat.id],
+                    currentUserDisplayName: profile.displayName,
+                  });
+                  const peerUid = getDirectChatPeerUid(chat, profile.uid);
+                  const peerVerified = Boolean(peerUid && peerDirectories[peerUid]?.verifiedBadge);
+                  return (
+                    <button
+                      key={chat.id}
+                      type="button"
+                      onClick={() => {
+                        if (queryText.trim()) recordRecentQuery(queryText);
+                        onSelectChat(chat.id);
+                        onClose();
+                      }}
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F14] hover:border-emerald-500/50 text-left cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900 dark:text-white truncate inline-flex items-center gap-1 max-w-full">
+                          <span className="truncate">{displayTitle}</span>
+                          {peerVerified && <VerifiedBadge size="xs" />}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                          {decryptedPreviews[chat.id] || `${chat.memberUids.length} participant(s)`}
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold capitalize shrink-0">
+                        {chat.type}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
               {matchingActiveMessages.length > 0 && activeChat && (
                 <div className="space-y-1.5 pt-1">
                   <p className="text-[11px] text-slate-400">
-                    Decrypted matches in <strong className="text-slate-700 dark:text-slate-200">{activeChat.title}</strong>:
+                    Decrypted matches in{' '}
+                    <strong className="text-slate-700 dark:text-slate-200">
+                      {resolveChatDisplayTitle(activeChat, profile.uid, {
+                        peerDirectories,
+                        participantNames: participantNamesMap[activeChat.id],
+                        currentUserDisplayName: profile.displayName,
+                      })}
+                    </strong>
+                    :
                   </p>
-                  {matchingActiveMessages.map((msg) => (
-                    <button
-                      key={msg.id}
-                      type="button"
-                      onClick={() => {
-                        if (queryText.trim()) recordRecentQuery(queryText);
-                        onSelectChat(activeChat.id);
-                        onClose();
-                      }}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F14] hover:border-emerald-500/40 text-left cursor-pointer"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                          {msg.senderName}
-                        </span>
-                        <span>{new Date(msg.createdAtMs).toLocaleString()}</span>
-                      </div>
-                      <p className="text-xs text-slate-800 dark:text-slate-200 line-clamp-2 mt-0.5">
-                        {msg.text}
-                      </p>
-                    </button>
-                  ))}
+                  {matchingActiveMessages.map((msg) => {
+                    const senderLabel = resolveSenderDisplayName(
+                      msg.senderId,
+                      msg.senderName,
+                      profile.uid,
+                      peerDirectories,
+                      profile.displayName
+                    );
+                    return (
+                      <button
+                        key={msg.id}
+                        type="button"
+                        onClick={() => {
+                          if (queryText.trim()) recordRecentQuery(queryText);
+                          onSelectChat(activeChat.id);
+                          onClose();
+                        }}
+                        className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F14] hover:border-emerald-500/40 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                            {senderLabel}
+                          </span>
+                          <span>{new Date(msg.createdAtMs).toLocaleString()}</span>
+                        </div>
+                        <p className="text-xs text-slate-800 dark:text-slate-200 line-clamp-2 mt-0.5">
+                          {msg.text}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -638,8 +686,9 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
                           fallbackBgClassName="bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
                         />
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                            {person.displayName}
+                          <p className="text-xs font-semibold text-slate-900 dark:text-white truncate inline-flex items-center gap-1 max-w-full">
+                            <span className="truncate">{person.displayName}</span>
+                            {person.verifiedBadge && <VerifiedBadge size="xs" />}
                           </p>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                             {person.username ? `@${person.username}` : person.presence}
@@ -779,9 +828,14 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
                     className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F14] hover:border-amber-500/50 text-left space-y-1 cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                      <span className="font-semibold text-slate-900 dark:text-white">
-                        {post.authorName}
-                        {post.authorUsername ? ` (@${post.authorUsername})` : ''}
+                      <span className="font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1 min-w-0">
+                        <span className="truncate">{post.authorName}</span>
+                        {peerDirectories[post.authorId]?.verifiedBadge && <VerifiedBadge size="xs" />}
+                        {post.authorUsername ? (
+                          <span className="font-normal text-slate-500 dark:text-slate-400">
+                            (@{post.authorUsername})
+                          </span>
+                        ) : null}
                       </span>
                       <div className="flex items-center gap-1.5">
                         {post.category && (
@@ -825,8 +879,9 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
                     }}
                     className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F14] hover:border-rose-500/50 text-left cursor-pointer"
                   >
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                      {st.authorName}
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1 max-w-full">
+                      <span className="truncate">{st.authorName}</span>
+                      {peerDirectories[st.authorId]?.verifiedBadge && <VerifiedBadge size="xs" />}
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
                       {st.text || `${st.kind} status`}

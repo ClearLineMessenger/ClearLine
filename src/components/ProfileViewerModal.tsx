@@ -38,6 +38,8 @@ import {
   UserPlus,
   Users,
   Video,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { doc, getDoc } from 'firebase/firestore';
@@ -49,15 +51,20 @@ import {
 import { FeedPostCommentsDrawer } from './FeedPostCommentsDrawer';
 import { AnimatedPresenceBadge, AnimatedPresenceStatus } from './PresenceIndicator';
 import { ProfileAvatar, ProfileCoverBanner } from './ProfileMediaVisuals';
+import { VerifiedBadge } from './VerifiedBadge';
 import {
   canViewerCallUser,
   canViewerSeeOnlineStatus,
   canViewerSeeProfile,
   deleteGlobalFeedPost,
+  deleteProfileView,
+  fetchProfileViews,
   fetchTargetProfileMetrics,
   followOrSubscribeUser,
   formatPeerLastSeenLabel,
   isHiddenItemActive,
+  listUserFollowEdges,
+  recordProfileView,
   resolveEffectivePresence,
   saveUserContact,
   toggleGlobalFeedReaction,
@@ -80,9 +87,11 @@ import type {
   FollowEdge,
   GlobalFeedPost,
   HiddenContentItem,
+  ProfileViewRecord,
   ReportTargetInput,
   StatusPost,
   UserDirectoryEntry,
+  UserPresence,
   UserPrivateProfile,
 } from '../types/chat';
 
@@ -97,6 +106,8 @@ interface ProfileViewerModalProps {
   isAdmin?: boolean;
   peerDirectories?: Record<string, UserDirectoryEntry>;
   savedContactUidSet?: Set<string>;
+  myProfileViews?: ProfileViewRecord[];
+  watchedPresenceUids?: string[];
   nowMs?: number;
   blockedUidSet?: Set<string>;
   hiddenContentItems?: HiddenContentItem[];
@@ -106,6 +117,10 @@ interface ProfileViewerModalProps {
   onStartDirectCall?: (peer: UserDirectoryEntry, mode: 'voice' | 'video') => Promise<void>;
   onOpenStatusViewer: (authorId: string) => void;
   onOpenEditOwnProfile: () => void;
+  onOpenProfileAlerts?: () => void;
+  onSwitchOwnPresence?: (presence: UserPresence) => Promise<void>;
+  onToggleWatchPeerPresence?: (targetUid: string, targetName?: string) => Promise<void>;
+  onDeleteProfileView?: (viewerUid: string) => Promise<void>;
   onOpenGlobalFeedComposer?: () => void;
   onOpenProfileViewer?: (uid: string) => void;
   onForwardToChat?: (payload: {
@@ -123,6 +138,7 @@ interface ProfileViewerModalProps {
 
 type ProfileSectionTab = 'posts' | 'stories' | 'about';
 type ProfileFeedFilter = 'all' | 'photos' | 'pinned';
+type ConnectionsSheetMode = 'followers' | 'subscribers' | 'following' | 'views' | null;
 
 export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   targetUid,
@@ -135,6 +151,8 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   isAdmin = false,
   peerDirectories = {},
   savedContactUidSet,
+  myProfileViews,
+  watchedPresenceUids,
   nowMs,
   blockedUidSet,
   hiddenContentItems = [],
@@ -144,6 +162,10 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   onStartDirectCall,
   onOpenStatusViewer,
   onOpenEditOwnProfile,
+  onOpenProfileAlerts,
+  onSwitchOwnPresence,
+  onToggleWatchPeerPresence,
+  onDeleteProfileView,
   onOpenGlobalFeedComposer,
   onOpenProfileViewer,
   onForwardToChat,
@@ -186,6 +208,11 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   const [translatingPostIds, setTranslatingPostIds] = useState<Record<string, boolean>>({});
   const [feedToast, setFeedToast] = useState<string | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
+  const [sheetMode, setSheetMode] = useState<ConnectionsSheetMode>(null);
+  const [sheetLoading, setSheetLoading] = useState(false);
+  const [sheetEdges, setSheetEdges] = useState<FollowEdge[]>([]);
+  const [loadedViews, setLoadedViews] = useState<ProfileViewRecord[]>([]);
+  const [switchingPresence, setSwitchingPresence] = useState(false);
 
   const showActionToast = (msg: string) => {
     setActionToast(msg);
@@ -203,6 +230,8 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
     setLoading(true);
     setError(null);
     setBioExpanded(false);
+    setSheetMode(null);
+    setSheetEdges([]);
 
     const load = async () => {
       try {
@@ -216,15 +245,26 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
         if (!cancelled) setEntry(loadedEntry);
 
         if (loadedEntry) {
-          const [m, contactSnap] = await Promise.all([
+          const isSelfTarget = loadedEntry.uid === viewerProfile.uid;
+          if (!isSelfTarget) {
+            void recordProfileView(loadedEntry.uid, viewerProfile, loadedEntry);
+          }
+          const [m, contactSnap, ownViews] = await Promise.all([
             fetchTargetProfileMetrics(targetUid, viewerProfile.uid),
-            targetUid !== viewerProfile.uid
+            !isSelfTarget
               ? getDoc(doc(db, 'users', viewerProfile.uid, 'contacts', targetUid)).catch(() => null)
+              : Promise.resolve(null),
+            isSelfTarget && !myProfileViews
+              ? fetchProfileViews(viewerProfile.uid, 80).catch(() => ({
+                  totalViews: 0,
+                  viewers: [] as ProfileViewRecord[],
+                }))
               : Promise.resolve(null),
           ]);
           if (!cancelled) {
             setMetrics(m);
             setSavedToContacts(Boolean(contactSnap && contactSnap.exists()));
+            if (ownViews) setLoadedViews(ownViews.viewers);
           }
         }
       } catch (err) {
@@ -355,6 +395,34 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
       : undefined;
   const isFollowing = Boolean(metrics.myEdge);
   const isSubscribed = Boolean(metrics.myEdge?.subscribed);
+  const activeWatchedList = watchedPresenceUids ?? viewerProfile.watchedPresenceUids ?? [];
+  const isWatchingPeerPresence = Boolean(entry && activeWatchedList.includes(entry.uid));
+  const resolvedProfileViews = myProfileViews ?? loadedViews;
+  const profileViewsEnabled = viewerProfile.profileViewsEnabled !== false;
+
+  const openConnectionsSheet = async (mode: Exclude<ConnectionsSheetMode, null>) => {
+    if (!entry) return;
+    setSheetMode(mode);
+    if (mode === 'views') {
+      if (!myProfileViews && isOwnProfile) {
+        setSheetLoading(true);
+        try {
+          const v = await fetchProfileViews(viewerProfile.uid, 100);
+          setLoadedViews(v.viewers);
+        } finally {
+          setSheetLoading(false);
+        }
+      }
+      return;
+    }
+    setSheetLoading(true);
+    try {
+      const edges = await listUserFollowEdges(entry.uid, viewerProfile.uid, mode);
+      setSheetEdges(edges);
+    } finally {
+      setSheetLoading(false);
+    }
+  };
 
   const profileBio = (entry?.bio || '').trim();
   const bioWordCount = countWords(profileBio);
@@ -859,6 +927,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                       <h1 className="text-xl sm:text-2xl font-bold text-[#111B21] dark:text-[#E9EDEF]">
                         {entry.displayName}
                       </h1>
+                      {entry.verifiedBadge && <VerifiedBadge size="md" />}
                       {effectiveVisibility !== 'public' && (
                         <Lock className="h-4 w-4 text-[#667781] dark:text-[#8696A0]" />
                       )}
@@ -878,33 +947,93 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Clean Stats */}
+                  {/* Interactive Stats Row: Followers, Subscribers, Following & Views */}
                   {canViewFull && (
-                    <div className="mt-4 flex items-center justify-center gap-6 sm:gap-10 text-center">
-                      <div>
+                    <div className="mt-4 flex items-center justify-center gap-3 sm:gap-7 text-center flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => void openConnectionsSheet('followers')}
+                        className="px-2.5 py-1 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#182229] transition-colors cursor-pointer"
+                      >
                         <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#111B21] dark:text-[#E9EDEF]">
                           {metrics.followersCount}
                         </p>
                         <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">Followers</p>
-                      </div>
+                      </button>
                       <div className="h-6 w-px bg-[#E9EDEF] dark:bg-[#222E35]" />
-                      <div>
+                      <button
+                        type="button"
+                        onClick={() => void openConnectionsSheet('subscribers')}
+                        className="px-2.5 py-1 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#182229] transition-colors cursor-pointer"
+                      >
                         <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#111B21] dark:text-[#E9EDEF]">
                           {metrics.subscribersCount}
                         </p>
                         <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">Subscribers</p>
-                      </div>
+                      </button>
                       <div className="h-6 w-px bg-[#E9EDEF] dark:bg-[#222E35]" />
-                      <div>
+                      <button
+                        type="button"
+                        onClick={() => void openConnectionsSheet('following')}
+                        className="px-2.5 py-1 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#182229] transition-colors cursor-pointer"
+                      >
                         <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#111B21] dark:text-[#E9EDEF]">
                           {metrics.followingCount}
                         </p>
                         <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">Following</p>
-                      </div>
+                      </button>
+                      {isOwnProfile && profileViewsEnabled && (
+                        <>
+                          <div className="h-6 w-px bg-[#E9EDEF] dark:bg-[#222E35]" />
+                          <button
+                            type="button"
+                            onClick={() => void openConnectionsSheet('views')}
+                            className="px-2.5 py-1 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#182229] transition-colors cursor-pointer"
+                          >
+                            <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#008069] dark:text-[#00A884]">
+                              {resolvedProfileViews.length}
+                            </p>
+                            <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">Views</p>
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
 
-                  {/* 4-Tile Quick Action Bar */}
+                  {/* Quick 1-Tap Own Presence Switcher */}
+                  {isOwnProfile && onSwitchOwnPresence && (
+                    <div className="mt-3 inline-flex items-center gap-1 p-1 rounded-full border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229]">
+                      {(['online', 'away', 'offline'] as UserPresence[]).map((mode) => {
+                        const active = (entry.presence || 'online') === mode;
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            disabled={switchingPresence}
+                            onClick={async () => {
+                              setSwitchingPresence(true);
+                              try {
+                                await onSwitchOwnPresence(mode);
+                                setEntry((curr) => (curr ? { ...curr, presence: mode } : curr));
+                                showActionToast(`Status set to ${mode}`);
+                              } finally {
+                                setSwitchingPresence(false);
+                              }
+                            }}
+                            className={`min-h-[30px] px-3 rounded-full text-[11px] font-semibold capitalize transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21]'
+                                : 'text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white'
+                            }`}
+                          >
+                            {mode}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Quick Action Bar */}
                   {!isOwnProfile ? (
                     <div className="mt-5 w-full max-w-lg space-y-2">
                       <div className="grid grid-cols-4 gap-2">
@@ -983,12 +1112,12 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                         </motion.button>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <button
                           type="button"
                           disabled={busyAction}
                           onClick={() => void handleToggleSubscribe()}
-                          className={`min-h-[42px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                          className={`min-h-[42px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
                             isSubscribed
                               ? 'border-[#008069]/45 bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884]'
                               : 'border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] text-[#111B21] dark:text-[#E9EDEF] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33]'
@@ -1002,11 +1131,45 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                           <span>{isSubscribed ? 'Subscribed' : 'Subscribe'}</span>
                         </button>
 
+                        {onToggleWatchPeerPresence && (
+                          <button
+                            type="button"
+                            disabled={busyAction}
+                            onClick={async () => {
+                              setBusyAction(true);
+                              try {
+                                await onToggleWatchPeerPresence(entry.uid, entry.displayName);
+                                showActionToast(
+                                  isWatchingPeerPresence
+                                    ? `Online/Offline alerts off for ${entry.displayName}`
+                                    : `Online/Offline alerts on for ${entry.displayName}`
+                                );
+                              } finally {
+                                setBusyAction(false);
+                              }
+                            }}
+                            className={`min-h-[42px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                              isWatchingPeerPresence || isSubscribed
+                                ? 'border-[#008069]/45 bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884]'
+                                : 'border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] text-[#111B21] dark:text-[#E9EDEF] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33]'
+                            }`}
+                          >
+                            {isWatchingPeerPresence || isSubscribed ? (
+                              <Wifi className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884]" />
+                            ) : (
+                              <WifiOff className="h-3.5 w-3.5 text-[#667781] dark:text-[#8696A0]" />
+                            )}
+                            <span>
+                              {isWatchingPeerPresence || isSubscribed ? 'Alerts On' : 'Presence Alert'}
+                            </span>
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           disabled={busyAction || savedToContacts}
                           onClick={() => void handleSaveToContacts()}
-                          className={`min-h-[42px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-default ${
+                          className={`min-h-[42px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-default whitespace-nowrap ${
                             savedToContacts
                               ? 'border-[#008069]/45 bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884]'
                               : 'border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] text-[#111B21] dark:text-[#E9EDEF] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33]'
@@ -1022,7 +1185,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                       </div>
                     </div>
                   ) : (
-                    <div className="mt-5 w-full max-w-lg grid grid-cols-3 gap-2">
+                    <div className="mt-5 w-full max-w-lg grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <button
                         type="button"
                         onClick={() => {
@@ -1049,6 +1212,22 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                           <Plus className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
                           <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
                             New Post
+                          </span>
+                        </button>
+                      )}
+
+                      {onOpenProfileAlerts && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenProfileAlerts();
+                          }}
+                          className="min-h-[60px] px-2 py-2 rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] hover:bg-[#EFEFF0] dark:hover:bg-[#202C33] flex flex-col items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Bell className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                          <span className="text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                            Alerts &amp; Views
                           </span>
                         </button>
                       )}
@@ -1393,8 +1572,9 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                                             emojiClassName="text-base leading-none"
                                           />
                                           <div className="min-w-0">
-                                            <p className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                                              {entry.displayName}
+                                            <p className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF] truncate inline-flex items-center gap-1 max-w-full">
+                                              <span className="truncate">{entry.displayName}</span>
+                                              {entry.verifiedBadge && <VerifiedBadge size="xs" />}
                                             </p>
                                             <p className="text-[11px] text-[#667781] dark:text-[#8696A0] flex flex-wrap items-center gap-x-1.5">
                                               {post.pinned && (
@@ -1858,7 +2038,9 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                             Notifications &amp; Story Alerts
                           </p>
                           <p className="text-xs text-[#667781] dark:text-[#8696A0]">
-                            {isSubscribed ? 'Subscribed to updates' : 'Tap to subscribe'}
+                            {isSubscribed
+                              ? 'Subscribed to posts, stories & presence alerts'
+                              : 'Tap to subscribe'}
                           </p>
                         </div>
                       </div>
@@ -1866,6 +2048,45 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                         {isSubscribed ? 'On' : 'Off'}
                       </span>
                     </button>
+
+                    {onToggleWatchPeerPresence && (
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={async () => {
+                          setBusyAction(true);
+                          try {
+                            await onToggleWatchPeerPresence(entry.uid, entry.displayName);
+                          } finally {
+                            setBusyAction(false);
+                          }
+                        }}
+                        className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F5F6F6] dark:hover:bg-[#182229] cursor-pointer disabled:opacity-50"
+                      >
+                        <div className="flex items-center gap-3.5">
+                          {isWatchingPeerPresence || isSubscribed ? (
+                            <Wifi className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
+                          ) : (
+                            <WifiOff className="h-5 w-5 text-[#667781] dark:text-[#8696A0]" />
+                          )}
+                          <div>
+                            <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                              Online &amp; Offline Alerts
+                            </p>
+                            <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                              {isWatchingPeerPresence
+                                ? 'Live alert whenever this person comes online or goes offline'
+                                : isSubscribed
+                                ? 'Active via Subscription (tap to also pin separately)'
+                                : 'Get notified when they come online or go offline'}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+                          {isWatchingPeerPresence || isSubscribed ? 'On' : 'Off'}
+                        </span>
+                      </button>
+                    )}
 
                     {/* Save to Contacts Row */}
                     <button
@@ -1936,6 +2157,209 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
           </div>
         )}
       </div>
+
+      {/* Interactive Connections / Profile Views Modal */}
+      {sheetMode && (
+        <div
+          onClick={() => setSheetMode(null)}
+          className="fixed inset-0 z-[58] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-lg max-h-[80dvh] rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#111B21] border border-[#E9EDEF] dark:border-[#222E35] shadow-2xl flex flex-col overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-[#E9EDEF] dark:border-[#222E35] flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                  {sheetMode === 'followers'
+                    ? 'Followers'
+                    : sheetMode === 'subscribers'
+                    ? 'Subscribers'
+                    : sheetMode === 'following'
+                    ? 'Following'
+                    : 'Profile Views'}
+                </h3>
+                <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                  {sheetMode === 'views'
+                    ? `${resolvedProfileViews.length} recent visitor${resolvedProfileViews.length === 1 ? '' : 's'}`
+                    : `${sheetEdges.length} connection${sheetEdges.length === 1 ? '' : 's'}`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSheetMode(null)}
+                aria-label="Close list"
+                className="min-h-[36px] min-w-[36px] rounded-full flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-[#E9EDEF] dark:divide-[#222E35]">
+              {sheetLoading ? (
+                <p className="p-8 text-center text-xs text-[#667781] dark:text-[#8696A0]">
+                  Loading list...
+                </p>
+              ) : sheetMode === 'views' ? (
+                resolvedProfileViews.length === 0 ? (
+                  <p className="p-8 text-center text-xs text-[#667781] dark:text-[#8696A0]">
+                    No recorded profile views yet.
+                  </p>
+                ) : (
+                  resolvedProfileViews.map((v) => {
+                    const peer = peerDirectories[v.viewerUid];
+                    const isSaved = Boolean(savedContactUidSet?.has(v.viewerUid));
+                    const canSee =
+                      peer &&
+                      canViewerSeeOnlineStatus(peer, viewerProfile.uid, {
+                        isSavedContact: isSaved,
+                      });
+                    const pres = canSee ? resolveEffectivePresence(peer, effectiveNowMs) : undefined;
+                    const seenLbl = canSee && peer
+                      ? formatPeerLastSeenLabel(peer, viewerProfile.uid, locale, effectiveNowMs, {
+                          isSavedContact: isSaved,
+                        })
+                      : '';
+                    return (
+                      <div
+                        key={v.id}
+                        className="px-4 py-3 flex items-center justify-between gap-2 hover:bg-[#F7F8FA] dark:hover:bg-[#182229]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSheetMode(null);
+                            onOpenProfileViewer?.(v.viewerUid);
+                          }}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <div className="relative h-10 w-10 shrink-0">
+                            <ProfileAvatar
+                              avatarDataUrl={peer?.avatarDataUrl || v.viewerPhotoRef}
+                              photoURL={peer?.photoURL || v.viewerPhotoRef}
+                              displayName={peer?.displayName || v.viewerName}
+                              className="h-10 w-10 rounded-full"
+                              textClassName="text-xs font-bold"
+                            />
+                            {pres && (
+                              <AnimatedPresenceBadge
+                                presence={pres}
+                                size="xs"
+                                showOffline
+                                ringClassName="ring-white dark:ring-[#111B21]"
+                                className="absolute -bottom-0.5 -right-0.5"
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate inline-flex items-center gap-1 max-w-full">
+                              <span className="truncate">{peer?.displayName || v.viewerName}</span>
+                              {peer?.verifiedBadge && <VerifiedBadge size="xs" />}
+                            </p>
+                            <p className="text-[11px] text-[#667781] dark:text-[#8696A0] truncate">
+                              {v.viewCount > 1 ? `${v.viewCount} views` : '1 view'}
+                              {seenLbl ? ` · ${seenLbl}` : v.viewerUsername ? ` · @${v.viewerUsername}` : ''}
+                            </p>
+                          </div>
+                        </button>
+                        {isOwnProfile && (
+                          <button
+                            type="button"
+                            aria-label="Remove view record"
+                            onClick={async () => {
+                              if (onDeleteProfileView) {
+                                await onDeleteProfileView(v.viewerUid);
+                              } else {
+                                await deleteProfileView(viewerProfile.uid, v.viewerUid);
+                                setLoadedViews((prev) =>
+                                  prev.filter((item) => item.viewerUid !== v.viewerUid)
+                                );
+                              }
+                            }}
+                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full text-[#667781] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )
+              ) : sheetEdges.length === 0 ? (
+                <p className="p-8 text-center text-xs text-[#667781] dark:text-[#8696A0]">
+                  No {sheetMode} yet.
+                </p>
+              ) : (
+                sheetEdges.map((edge) => {
+                  const otherUid = sheetMode === 'following' ? edge.targetUid : edge.followerUid;
+                  const fallbackName =
+                    sheetMode === 'following' ? edge.targetName : edge.followerName;
+                  const peer = peerDirectories[otherUid];
+                  const isSaved = Boolean(savedContactUidSet?.has(otherUid));
+                  const canSee =
+                    peer &&
+                    canViewerSeeOnlineStatus(peer, viewerProfile.uid, {
+                      isSavedContact: isSaved,
+                    });
+                  const pres = canSee ? resolveEffectivePresence(peer, effectiveNowMs) : undefined;
+                  const seenLbl = canSee && peer
+                    ? formatPeerLastSeenLabel(peer, viewerProfile.uid, locale, effectiveNowMs, {
+                        isSavedContact: isSaved,
+                      })
+                    : '';
+                  return (
+                    <button
+                      key={edge.id}
+                      type="button"
+                      onClick={() => {
+                        setSheetMode(null);
+                        onOpenProfileViewer?.(otherUid);
+                      }}
+                      className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8FA] dark:hover:bg-[#182229] cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="relative h-10 w-10 shrink-0">
+                          <ProfileAvatar
+                            avatarDataUrl={peer?.avatarDataUrl}
+                            photoURL={peer?.photoURL}
+                            displayName={peer?.displayName || fallbackName}
+                            className="h-10 w-10 rounded-full"
+                            textClassName="text-xs font-bold"
+                          />
+                          {pres && (
+                            <AnimatedPresenceBadge
+                              presence={pres}
+                              size="xs"
+                              showOffline
+                              ringClassName="ring-white dark:ring-[#111B21]"
+                              className="absolute -bottom-0.5 -right-0.5"
+                            />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate inline-flex items-center gap-1 max-w-full">
+                            <span className="truncate">{peer?.displayName || fallbackName}</span>
+                            {peer?.verifiedBadge && <VerifiedBadge size="xs" />}
+                          </p>
+                          <p className="text-[11px] text-[#667781] dark:text-[#8696A0] truncate">
+                            {seenLbl ||
+                              (peer?.username ? `@${peer.username}` : edge.subscribed ? 'Subscribed' : 'Follower')}
+                          </p>
+                        </div>
+                      </div>
+                      {edge.subscribed && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#E7FCE3] dark:bg-[#0A332C] text-[10px] font-bold text-[#008069] dark:text-[#00A884] shrink-0">
+                          Subscribed
+                        </span>
+                      )}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Photo Lightbox */}
       {lightboxImage && (

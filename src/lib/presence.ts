@@ -144,3 +144,73 @@ export function formatPeerLastSeenLabel(
   });
   return `last seen ${dateStr} at ${timeStr}`;
 }
+
+export type PresenceTransitionAlertKind = 'came_online' | 'went_offline';
+
+export function detectPresenceTransitionAlert(input: {
+  prevPresence: UserPresence | 'hidden' | undefined;
+  nextEntry:
+    | (Pick<
+        UserDirectoryEntry,
+        | 'uid'
+        | 'presence'
+        | 'onlineVisibility'
+        | 'onlineVisibleUids'
+        | 'onlineExceptUids'
+        | 'onlineShareMode'
+      > & {
+        updatedAt?: { toMillis?: () => number; seconds?: number } | number | null;
+      })
+    | null
+    | undefined;
+  viewerUid: string;
+  isSavedContact: boolean;
+  isWatchedOrSubscribed: boolean;
+  notifyOnOnline: boolean;
+  notifyOnOffline: boolean;
+  nowMs?: number;
+}): { event: PresenceTransitionAlertKind | null; nextEffective: UserPresence | 'hidden' } {
+  const {
+    prevPresence,
+    nextEntry,
+    viewerUid,
+    isSavedContact,
+    isWatchedOrSubscribed,
+    notifyOnOnline,
+    notifyOnOffline,
+    nowMs = Date.now(),
+  } = input;
+
+  if (!nextEntry || !viewerUid || nextEntry.uid === viewerUid) {
+    return { event: null, nextEffective: 'hidden' };
+  }
+
+  const canSee = canViewerSeeOnlineStatus(nextEntry, viewerUid, { isSavedContact });
+  if (!canSee) {
+    return { event: null, nextEffective: 'hidden' };
+  }
+
+  const nextEffective = resolveEffectivePresence(nextEntry, nowMs);
+
+  // Skip initial hydration or peers not watched/subscribed
+  if (!prevPresence || prevPresence === 'hidden' || !isWatchedOrSubscribed) {
+    return {
+      event: null,
+      nextEffective,
+    };
+  }
+
+  if (prevPresence !== 'online' && nextEffective === 'online' && notifyOnOnline) {
+    return { event: 'came_online', nextEffective };
+  }
+
+  if (prevPresence !== 'offline' && nextEffective === 'offline' && notifyOnOffline) {
+    return { event: 'went_offline', nextEffective };
+  }
+
+  return {
+    event: null,
+    nextEffective,
+  };
+}
+

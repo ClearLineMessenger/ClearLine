@@ -34,6 +34,7 @@ interface LiveLocationModalProps {
   isOpen: boolean;
   onClose: () => void;
   chat: ChatRoom;
+  displayTitle?: string;
   currentUserId: string;
   liveShares: LiveLocationShare[];
   myLiveShare: LiveLocationShare | null;
@@ -122,6 +123,7 @@ export const LiveLocationModal: React.FC<LiveLocationModalProps> = ({
   isOpen,
   onClose,
   chat,
+  displayTitle,
   currentUserId,
   liveShares,
   myLiveShare,
@@ -259,7 +261,7 @@ export const LiveLocationModal: React.FC<LiveLocationModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-white truncate">
-                Live Mutual Location · {chat.title}
+                Live Mutual Location · {displayTitle || chat.title}
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 Track each other live (1 min to 24 hrs max) with real-time distance &amp; ping count

@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Forward, Lock, Search, Users, Bookmark, X } from 'lucide-react';
-import type { ChatRoom, DecryptedMessage } from '../types/chat';
+import { VerifiedBadge } from './VerifiedBadge';
+import { getDirectChatPeerUid, resolveChatDisplayTitle } from '../lib/chatDisplay';
+import type { ChatRoom, DecryptedMessage, UserDirectoryEntry } from '../types/chat';
 
 interface ForwardMessageModalProps {
   isOpen: boolean;
@@ -8,6 +10,8 @@ interface ForwardMessageModalProps {
   chats: ChatRoom[];
   archivedChatIds: string[];
   participantNamesMap: Record<string, string[]>;
+  currentUserId?: string;
+  peerDirectories?: Record<string, UserDirectoryEntry>;
   onClose: () => void;
   onConfirmForward: (message: DecryptedMessage, targetChatIds: string[]) => Promise<void>;
 }
@@ -18,6 +22,8 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
   chats,
   archivedChatIds,
   participantNamesMap,
+  currentUserId,
+  peerDirectories,
   onClose,
   onConfirmForward,
 }) => {
@@ -33,20 +39,32 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
     setError(null);
   }, [isOpen, message?.id]);
 
+  const chatTitleMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    chats.forEach((chat) => {
+      map[chat.id] = resolveChatDisplayTitle(chat, currentUserId, {
+        peerDirectories,
+        participantNames: participantNamesMap[chat.id],
+      });
+    });
+    return map;
+  }, [chats, currentUserId, peerDirectories, participantNamesMap]);
+
   const filteredChats = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return chats
       .filter((chat) => {
         if (!q) return true;
+        const resolved = (chatTitleMap[chat.id] || chat.title).toLowerCase();
         const participants = (participantNamesMap[chat.id] || []).join(' ').toLowerCase();
-        return chat.title.toLowerCase().includes(q) || participants.includes(q);
+        return resolved.includes(q) || participants.includes(q);
       })
       .sort((a, b) => {
         const aTime = a.lastMessageAt?.toMillis?.() ?? a.updatedAt?.toMillis?.() ?? 0;
         const bTime = b.lastMessageAt?.toMillis?.() ?? b.updatedAt?.toMillis?.() ?? 0;
         return bTime - aTime;
       });
-  }, [chats, participantNamesMap, searchQuery]);
+  }, [chats, chatTitleMap, participantNamesMap, searchQuery]);
 
   if (!isOpen || !message) return null;
 
@@ -137,6 +155,9 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
                 const selected = selectedIds.includes(chat.id);
                 const isArchived = archivedChatIds.includes(chat.id);
                 const participants = participantNamesMap[chat.id] || [];
+                const displayTitle = chatTitleMap[chat.id] || chat.title;
+                const peerUid = getDirectChatPeerUid(chat, currentUserId);
+                const peerVerified = Boolean(peerUid && peerDirectories?.[peerUid]?.verifiedBadge);
                 return (
                   <button
                     key={chat.id}
@@ -163,12 +184,13 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
                         ) : chat.type === 'group' ? (
                           <Users className="h-4 w-4" />
                         ) : (
-                          chat.title.slice(0, 2).toUpperCase()
+                          displayTitle.slice(0, 2).toUpperCase()
                         )}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
-                          {chat.title}
+                        <p className="text-sm font-medium text-slate-900 dark:text-white truncate inline-flex items-center gap-1 max-w-full">
+                          <span className="truncate">{displayTitle}</span>
+                          {peerVerified && <VerifiedBadge size="xs" />}
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                           {isArchived ? 'Archived · ' : ''}

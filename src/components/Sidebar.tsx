@@ -10,6 +10,8 @@ import {
   BookUser,
   CalendarClock,
   Camera,
+  Check,
+  CheckCheck,
   Clock,
   Compass,
   Eraser,
@@ -54,6 +56,8 @@ import { useTranslation } from '../lib/i18n';
 import { resolveAvatarAppearance } from '../lib/profileVisuals';
 import { ProfileAvatar } from './ProfileMediaVisuals';
 import { SegmentedStoryRing } from './UpdatesHubPanel';
+import { VerifiedBadge } from './VerifiedBadge';
+import { resolveChatDisplayTitle } from '../lib/chatDisplay';
 import type {
   CallMode,
   ChatCustomization,
@@ -129,6 +133,7 @@ interface SidebarProps {
   unreadCounts?: Record<string, number>;
   onEnableBrowserNotifications?: () => Promise<void>;
   allowStatuses?: boolean;
+  myVerifiedBadge?: boolean;
 }
 
 function formatShortTime(tsMs: number | undefined, locale: string): string {
@@ -209,6 +214,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   unreadCounts,
   onEnableBrowserNotifications,
   allowStatuses = true,
+  myVerifiedBadge = false,
 }) => {
   const { t } = useTranslation(locale);
   const [searchQuery, setSearchQuery] = useState('');
@@ -279,6 +285,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [statusPosts, profile.uid]);
 
+  const chatDisplayTitles = useMemo(() => {
+    const map: Record<string, string> = {};
+    chats.forEach((chat) => {
+      map[chat.id] = resolveChatDisplayTitle(chat, profile.uid, {
+        peerDirectories,
+        participantNames: participantNamesMap[chat.id],
+        currentUserDisplayName: profile.displayName,
+      });
+    });
+    return map;
+  }, [chats, profile.uid, profile.displayName, peerDirectories, participantNamesMap]);
+
   const filteredChats = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return chats
@@ -299,8 +317,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         const rawPreview = clearedAt > 0 && lastMs <= clearedAt ? '' : decryptedPreviews[chat.id] || '';
         const preview = rawPreview.toLowerCase();
         const participants = (participantNamesMap[chat.id] || []).join(' ').toLowerCase();
+        const resolvedTitle = (chatDisplayTitles[chat.id] || chat.title).toLowerCase();
+        const peerUid =
+          chat.type === 'direct' ? chat.memberUids.find((u) => u !== profile.uid) : undefined;
+        const peerUsername = peerUid ? (peerDirectories[peerUid]?.username || '').toLowerCase() : '';
         return (
-          chat.title.toLowerCase().includes(q) ||
+          resolvedTitle.includes(q) ||
+          peerUsername.includes(q) ||
           participants.includes(q) ||
           preview.includes(q)
         );
@@ -316,10 +339,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [
     archivedChatIds,
     chatCustomizations,
+    chatDisplayTitles,
     chats,
     decryptedPreviews,
     filter,
     participantNamesMap,
+    peerDirectories,
+    profile.uid,
     searchQuery,
     unreadCounts,
   ]);
@@ -558,8 +584,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             title="Edit User Profile, @username & Wall Cover"
             className="min-w-0 min-h-[44px] rounded-xl px-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-left cursor-pointer"
           >
-            <h1 className="text-[17px] font-bold tracking-tight text-[#111B21] dark:text-[#E9EDEF] truncate">
-              ClearLine
+            <h1 className="text-[17px] font-bold tracking-tight text-[#111B21] dark:text-[#E9EDEF] truncate inline-flex items-center gap-1 max-w-full">
+              <span className="truncate">ClearLine</span>
+              {myVerifiedBadge && <VerifiedBadge size="xs" />}
             </h1>
             <div className="text-xs text-[#667781] dark:text-[#8696A0] truncate flex items-center gap-1.5">
               <span className="truncate">
@@ -970,6 +997,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
             const hasActiveStatusRing = Boolean(authorStatus && authorStatus.total > 0);
             const hasDisappearingTimer = (chat.disappearingTimerSec ?? 0) > 0;
 
+            const displayTitle = chatDisplayTitles[chat.id] || chat.title;
+            const isPeerVerified =
+              chat.type === 'direct'
+                ? Boolean(peerEntry?.verifiedBadge)
+                : chat.type === 'self'
+                ? myVerifiedBadge
+                : false;
+            const showPreviewTick =
+              !isClearedPreview &&
+              Boolean(decryptedPreviews[chat.id]) &&
+              chat.lastMessageSenderId === profile.uid;
+            const previewReadByPeer =
+              showPreviewTick &&
+              profile.readReceiptsEnabled !== false &&
+              (chat.type === 'self' ||
+                (chat.lastMessageReadBy || []).some((u) => u !== profile.uid));
+            const previewDeliveredToPeer =
+              showPreviewTick &&
+              (chat.type === 'self' ||
+                previewReadByPeer ||
+                (chat.lastMessageDeliveredTo || []).some((u) => u !== profile.uid));
+
             const avatarVisual =
               chat.type === 'self' && !hasCustomOrPresetAvatar ? (
                 <Bookmark className="h-5 w-5" />
@@ -981,7 +1030,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     chat.type === 'self' ? profile.avatarDataUrl : peerEntry?.avatarDataUrl
                   }
                   photoURL={chat.type === 'self' ? profile.photoURL : peerEntry?.photoURL}
-                  displayName={chat.title}
+                  displayName={displayTitle}
                   className={hasActiveStatusRing ? 'h-11 w-11 rounded-full' : 'h-12 w-12 rounded-full'}
                   textClassName="text-sm font-semibold"
                   iconClassName="h-5 w-5"
@@ -1015,17 +1064,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }}
                     aria-label={
                       hasActiveStatusRing
-                        ? `Watch ${chat.title} status update`
+                        ? `Watch ${displayTitle} status update`
                         : avatarTargetUid
-                        ? `View ${chat.title} profile`
-                        : `Open ${chat.title}`
+                        ? `View ${displayTitle} profile`
+                        : `Open ${displayTitle}`
                     }
                     title={
                       hasActiveStatusRing
-                        ? `${chat.title} · Tap to view status`
+                        ? `${displayTitle} · Tap to view status`
                         : avatarTargetUid
-                        ? `${chat.title}${peerStatusTooltip ? ` · ${peerStatusTooltip}` : ''}`
-                        : chat.title
+                        ? `${displayTitle}${peerStatusTooltip ? ` · ${peerStatusTooltip}` : ''}`
+                        : displayTitle
                     }
                     className={`relative h-12 w-12 rounded-full flex items-center justify-center shrink-0 text-sm font-semibold cursor-pointer ${
                       hasActiveStatusRing
@@ -1075,11 +1124,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <div className="flex items-baseline justify-between gap-2">
                       <span
-                        className={`text-[15px] text-[#111B21] dark:text-[#E9EDEF] truncate inline-flex items-center gap-1.5 min-w-0 ${
+                        className={`text-[15px] text-[#111B21] dark:text-[#E9EDEF] truncate inline-flex items-center gap-1 min-w-0 ${
                           unreadCount > 0 ? 'font-bold' : 'font-semibold'
                         }`}
                       >
-                        <span className="truncate">{chat.title}</span>
+                        <span className="truncate">{displayTitle}</span>
+                        {isPeerVerified && <VerifiedBadge size="xs" />}
                         {chat.type === 'group' && (
                           <span className="font-mono text-[11px] font-normal text-[#667781] dark:text-[#8696A0] shrink-0">
                             ({chat.memberUids.length})
@@ -1098,20 +1148,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
 
                     <div className="mt-0.5 flex items-center justify-between gap-2 text-[13px] text-[#667781] dark:text-[#8696A0]">
-                      <span
-                        dir="auto"
-                        className={`truncate flex-1 ${
-                          isClearedPreview
-                            ? 'italic opacity-75'
-                            : unreadCount > 0
-                            ? 'font-medium text-[#111B21] dark:text-[#E9EDEF]'
-                            : ''
-                        }`}
-                      >
-                        {participantSubtitle && searchQuery.trim()
-                          ? `${participantSubtitle} · ${preview}`
-                          : preview}
-                      </span>
+                      <div className="flex items-center gap-1 min-w-0 flex-1">
+                        {showPreviewTick &&
+                          (previewReadByPeer ? (
+                            <CheckCheck
+                              className="h-3.5 w-3.5 text-[#53BDEB] shrink-0"
+                              aria-label="Read"
+                            />
+                          ) : previewDeliveredToPeer ? (
+                            <CheckCheck
+                              className="h-3.5 w-3.5 text-[#8696A0] shrink-0"
+                              aria-label="Delivered"
+                            />
+                          ) : (
+                            <Check
+                              className="h-3.5 w-3.5 text-[#8696A0] shrink-0"
+                              aria-label="Sent"
+                            />
+                          ))}
+                        <span
+                          dir="auto"
+                          className={`truncate flex-1 ${
+                            isClearedPreview
+                              ? 'italic opacity-75'
+                              : unreadCount > 0
+                              ? 'font-medium text-[#111B21] dark:text-[#E9EDEF]'
+                              : ''
+                          }`}
+                        >
+                          {participantSubtitle && searchQuery.trim()
+                            ? `${participantSubtitle} · ${preview}`
+                            : preview}
+                        </span>
+                      </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
                         {isMuted && (
@@ -1142,8 +1211,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           e.stopPropagation();
                           onStartChatCall(chat, 'voice');
                         }}
-                        title={`Voice call ${chat.title}`}
-                        aria-label={`Voice call ${chat.title}`}
+                        title={`Voice call ${displayTitle}`}
+                        aria-label={`Voice call ${displayTitle}`}
                         className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/15 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer"
                       >
                         <Phone className="h-4 w-4" />
@@ -1154,8 +1223,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           e.stopPropagation();
                           onStartChatCall(chat, 'video');
                         }}
-                        title={`Video call ${chat.title}`}
-                        aria-label={`Video call ${chat.title}`}
+                        title={`Video call ${displayTitle}`}
+                        aria-label={`Video call ${displayTitle}`}
                         className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-sky-600 dark:text-sky-400 hover:bg-sky-500/15 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer"
                       >
                         <Video className="h-4 w-4" />
@@ -1164,7 +1233,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   )}
                   <div className="opacity-70 sm:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                     <ActionMenu
-                      ariaLabel={`Actions for ${chat.title}`}
+                      ariaLabel={`Actions for ${displayTitle}`}
                       title="Chat options"
                       items={[
                         {
@@ -1295,8 +1364,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     emojiClassName="text-base leading-none"
                   />
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                      {inlinePeopleMatch.displayName}
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate inline-flex items-center gap-1 max-w-full">
+                      <span className="truncate">{inlinePeopleMatch.displayName}</span>
+                      {inlinePeopleMatch.verifiedBadge && <VerifiedBadge size="xs" />}
                     </p>
                     <p className="text-[11px] text-emerald-600 dark:text-emerald-400 truncate">
                       {inlinePeopleMatch.username && inlinePeopleMatch.allowSearchByUsername !== false

@@ -3,12 +3,14 @@ import {
   Archive,
   ArrowLeft,
   Ban,
+  Bell,
   BookUser,
   Bot,
   CalendarClock,
   Check,
   ChevronRight,
   Compass,
+  Eye,
   Globe,
   HelpCircle,
   KeyRound,
@@ -27,31 +29,42 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  Trash2,
   X,
 } from 'lucide-react';
-import { AnimatedPresenceStatus } from './PresenceIndicator';
+import { AnimatedPresenceBadge, AnimatedPresenceStatus } from './PresenceIndicator';
 import { ProfileAvatar } from './ProfileMediaVisuals';
+import { VerifiedBadge } from './VerifiedBadge';
 import { getLocaleOption } from '../lib/locales';
+import { canViewerSeeOnlineStatus, resolveEffectivePresence } from '../lib/presence';
 import type {
   CallPermission,
+  FollowEdge,
   OnlineShareMode,
   OnlineVisibility,
+  ProfileViewRecord,
   StatusVisibility,
   ThemePreference,
   UserContact,
+  UserDirectoryEntry,
   UserPresence,
   UserPrivateProfile,
 } from '../types/chat';
 
-export type YouHubSubView = 'main' | 'privacy' | 'last_seen';
+export type YouHubSubView = 'main' | 'privacy' | 'last_seen' | 'alerts_views';
 
 interface YouHubPanelProps {
   profile: UserPrivateProfile;
   currentPresence: UserPresence;
+  myVerifiedBadge?: boolean;
   locale: string;
   theme: ThemePreference;
   isAdmin: boolean;
   savedContacts: UserContact[];
+  peerDirectories?: Record<string, UserDirectoryEntry>;
+  followersEdges?: FollowEdge[];
+  followingEdges?: FollowEdge[];
+  profileViews?: ProfileViewRecord[];
   blockedCount: number;
   pendingScheduledCount: number;
   archivedCount: number;
@@ -71,9 +84,27 @@ interface YouHubPanelProps {
         | 'typingIndicatorsEnabled'
         | 'statusVisibility'
         | 'callPermission'
+        | 'profileViewsEnabled'
       >
     >
   ) => Promise<void>;
+  onUpdateNotificationPrefs?: (
+    patch: Partial<
+      Pick<
+        UserPrivateProfile,
+        | 'profileViewsEnabled'
+        | 'notifyOnFollow'
+        | 'notifyOnOnline'
+        | 'notifyOnOffline'
+        | 'notifySubscribedContent'
+        | 'notifyOnProfileView'
+        | 'watchedPresenceUids'
+      >
+    >
+  ) => Promise<void>;
+  onSwitchPresence?: (presence: UserPresence) => Promise<void>;
+  onDeleteProfileView?: (viewerUid: string) => Promise<void>;
+  onOpenProfileAlerts?: () => void;
   onQuickSaveStatusMessage: (statusMessage: string) => Promise<void>;
   onToggleTheme: () => void;
   onOpenProfile: () => void;
@@ -118,10 +149,15 @@ const QUICK_MOODS = [
 export const YouHubPanel: React.FC<YouHubPanelProps> = ({
   profile,
   currentPresence,
+  myVerifiedBadge = false,
   locale,
   theme,
   isAdmin,
   savedContacts,
+  peerDirectories = {},
+  followersEdges = [],
+  followingEdges = [],
+  profileViews = [],
   blockedCount,
   pendingScheduledCount,
   archivedCount,
@@ -130,6 +166,10 @@ export const YouHubPanel: React.FC<YouHubPanelProps> = ({
   hasKeyBackup,
   initialView = 'main',
   onUpdatePrivacyPrefs,
+  onUpdateNotificationPrefs,
+  onSwitchPresence,
+  onDeleteProfileView,
+  onOpenProfileAlerts,
   onQuickSaveStatusMessage,
   onToggleTheme,
   onOpenProfile,
@@ -162,6 +202,7 @@ export const YouHubPanel: React.FC<YouHubPanelProps> = ({
   const [savingMood, setSavingMood] = useState(false);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [switchingPresence, setSwitchingPresence] = useState(false);
 
   const onlineVis: OnlineVisibility = profile.onlineVisibility || 'everyone';
   const onlineShareMode: OnlineShareMode =
@@ -169,6 +210,13 @@ export const YouHubPanel: React.FC<YouHubPanelProps> = ({
   const exceptUids = profile.onlineExceptUids || [];
   const visibleUids = profile.onlineVisibleUids || [];
   const localeName = getLocaleOption(locale)?.nativeName || locale;
+  const followersCount = followersEdges.length;
+  const subscribersCount = followersEdges.filter((e) => e.subscribed).length;
+  const watchedCount = (profile.watchedPresenceUids || []).length;
+  const savedContactUidSet = useMemo(
+    () => new Set(savedContacts.map((c) => c.contactUid)),
+    [savedContacts]
+  );
 
   const handleShareProfile = async () => {
     const shareText = profile.username
@@ -243,6 +291,14 @@ export const YouHubPanel: React.FC<YouHubPanelProps> = ({
         subtitle: `Last seen: ${LAST_SEEN_LABELS[onlineVis]} · ${blockedCount} blocked`,
         icon: <Lock className="h-5 w-5 text-[#54656F] dark:text-[#AEBAC1]" />,
         onClick: () => setSubView('privacy'),
+      },
+      {
+        id: 'alerts-views',
+        title: 'Profile Views & Presence Alerts',
+        subtitle: `${profileViews.length} view${profileViews.length === 1 ? '' : 's'} · ${watchedCount} watched contact${watchedCount === 1 ? '' : 's'} · Follow & online alerts`,
+        icon: <Bell className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />,
+        badge: profileViews.length > 0 ? String(profileViews.length) : undefined,
+        onClick: () => setSubView('alerts_views'),
       },
       {
         id: 'account',
@@ -380,6 +436,8 @@ export const YouHubPanel: React.FC<YouHubPanelProps> = ({
     [
       onlineVis,
       blockedCount,
+      profileViews.length,
+      watchedCount,
       hasKeyBackup,
       savedContacts.length,
       archivedCount,
@@ -413,6 +471,211 @@ export const YouHubPanel: React.FC<YouHubPanelProps> = ({
       (r) => r.title.toLowerCase().includes(q) || r.subtitle.toLowerCase().includes(q)
     );
   }, [mainRows, searchQuery]);
+
+  // SUB-VIEW 3: PROFILE VIEWS & PRESENCE ALERTS
+  if (subView === 'alerts_views') {
+    const togglePref = async (
+      key:
+        | 'profileViewsEnabled'
+        | 'notifyOnProfileView'
+        | 'notifyOnFollow'
+        | 'notifyOnOnline'
+        | 'notifyOnOffline'
+        | 'notifySubscribedContent',
+      nextVal: boolean
+    ) => {
+      if (!onUpdateNotificationPrefs) return;
+      setSavingPrivacy(true);
+      try {
+        await onUpdateNotificationPrefs({ [key]: nextVal });
+      } finally {
+        setSavingPrivacy(false);
+      }
+    };
+
+    return (
+      <div className="flex-1 flex flex-col h-full w-full bg-white dark:bg-[#111B21] overflow-hidden">
+        <header className="px-4 sm:px-6 py-3 border-b border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#111B21] shrink-0">
+          <div className="max-w-3xl mx-auto w-full flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setSubView('main')}
+                aria-label="Back to You hub"
+                className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-[#F0F2F5] dark:hover:bg-[#202C33] cursor-pointer"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+              <h2 className="text-lg font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                Views &amp; Presence Alerts
+              </h2>
+            </div>
+            {onOpenProfileAlerts && (
+              <button
+                type="button"
+                onClick={onOpenProfileAlerts}
+                className="min-h-[36px] px-3.5 rounded-full bg-[#D8FDD2] dark:bg-[#0A332C] text-xs font-semibold text-[#008069] dark:text-[#00A884] shrink-0 cursor-pointer"
+              >
+                Watched Contacts
+              </button>
+            )}
+          </div>
+        </header>
+
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 pb-16">
+          <div className="max-w-3xl mx-auto w-full space-y-5">
+            <div className="space-y-1 divide-y divide-[#E9EDEF] dark:divide-[#222E35] rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] px-4">
+              {[
+                {
+                  key: 'profileViewsEnabled' as const,
+                  title: 'Track & Share Profile Views',
+                  desc: 'Count profile visitors & share visits when viewing peers',
+                  checked: profile.profileViewsEnabled !== false,
+                },
+                {
+                  key: 'notifyOnProfileView' as const,
+                  title: 'Profile View Notifications',
+                  desc: 'Alert when someone opens your profile',
+                  checked: profile.notifyOnProfileView !== false,
+                },
+                {
+                  key: 'notifyOnFollow' as const,
+                  title: 'Follower & Subscriber Alerts',
+                  desc: 'Alert when someone follows or subscribes to you',
+                  checked: profile.notifyOnFollow !== false,
+                },
+                {
+                  key: 'notifyOnOnline' as const,
+                  title: 'Contact Came Online Alerts',
+                  desc: 'Notify when watched or subscribed peers come online',
+                  checked: profile.notifyOnOnline !== false,
+                },
+                {
+                  key: 'notifyOnOffline' as const,
+                  title: 'Contact Went Offline Alerts',
+                  desc: 'Notify when watched or subscribed peers go offline',
+                  checked: profile.notifyOnOffline !== false,
+                },
+                {
+                  key: 'notifySubscribedContent' as const,
+                  title: 'Subscribed Story & Feed Alerts',
+                  desc: 'Notify on new stories or posts from subscribed peers',
+                  checked: profile.notifySubscribedContent !== false,
+                },
+              ].map((item) => (
+                <div key={item.key} className="py-3 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      {item.title}
+                    </p>
+                    <p className="text-xs text-[#667781] dark:text-[#8696A0]">{item.desc}</p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    disabled={savingPrivacy || !onUpdateNotificationPrefs}
+                    aria-checked={item.checked}
+                    aria-label={item.title}
+                    onClick={() => void togglePref(item.key, !item.checked)}
+                    className={`relative h-7 w-12 rounded-full transition-colors cursor-pointer shrink-0 disabled:opacity-50 ${
+                      item.checked ? 'bg-[#25D366]' : 'bg-[#CBD5E1] dark:bg-[#2A3942]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                        item.checked ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#667781] dark:text-[#8696A0] flex items-center gap-1.5">
+                  <Eye className="h-3.5 w-3.5 text-[#00A884]" />
+                  <span>Recent Profile Viewers ({profileViews.length})</span>
+                </p>
+                <span className="text-[11px] font-mono text-[#667781] dark:text-[#8696A0]">
+                  {followingEdges.length} following · {followersCount} followers
+                </span>
+              </div>
+
+              {profileViews.length === 0 ? (
+                <div className="rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-6 text-center text-xs text-[#667781] dark:text-[#8696A0]">
+                  No profile visits recorded yet. When someone views your profile, they appear here.
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] divide-y divide-[#E9EDEF] dark:divide-[#222E35] overflow-hidden">
+                  {profileViews.map((v) => {
+                    const peer = peerDirectories[v.viewerUid];
+                    const canSee =
+                      peer &&
+                      canViewerSeeOnlineStatus(peer, profile.uid, {
+                        isSavedContact: savedContactUidSet.has(v.viewerUid),
+                      });
+                    const pres = canSee ? resolveEffectivePresence(peer) : undefined;
+                    return (
+                      <div
+                        key={v.id}
+                        className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F7F8FA] dark:hover:bg-[#182229]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfileViewer(v.viewerUid)}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <div className="relative h-10 w-10 shrink-0">
+                            <ProfileAvatar
+                              avatarDataUrl={peer?.avatarDataUrl || v.viewerPhotoRef}
+                              photoURL={peer?.photoURL || v.viewerPhotoRef}
+                              displayName={peer?.displayName || v.viewerName}
+                              className="h-10 w-10 rounded-full"
+                              textClassName="text-xs font-bold"
+                            />
+                            {pres && (
+                              <AnimatedPresenceBadge
+                                presence={pres}
+                                size="xs"
+                                showOffline
+                                ringClassName="ring-white dark:ring-[#111B21]"
+                                className="absolute -bottom-0.5 -right-0.5"
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate inline-flex items-center gap-1 max-w-full">
+                              <span className="truncate">{peer?.displayName || v.viewerName}</span>
+                              {peer?.verifiedBadge && <VerifiedBadge size="xs" />}
+                            </p>
+                            <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
+                              {v.viewCount > 1 ? `${v.viewCount} views` : '1 view'}
+                              {v.viewerUsername ? ` · @${v.viewerUsername}` : ''}
+                            </p>
+                          </div>
+                        </button>
+                        {onDeleteProfileView && (
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteProfileView(v.viewerUid)}
+                            aria-label="Remove view record"
+                            className="min-h-[34px] min-w-[34px] rounded-full flex items-center justify-center text-[#667781] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // SUB-VIEW 2: LAST SEEN AND ONLINE
   if (subView === 'last_seen') {
@@ -1054,12 +1317,80 @@ export const YouHubPanel: React.FC<YouHubPanelProps> = ({
                 </button>
               </div>
 
-              <h2 className="mt-3 text-xl font-bold text-[#111B21] dark:text-[#E9EDEF] truncate max-w-full">
-                {profile.displayName}
+              <h2 className="mt-3 text-xl font-bold text-[#111B21] dark:text-[#E9EDEF] truncate max-w-full inline-flex items-center justify-center gap-1.5">
+                <span className="truncate">{profile.displayName}</span>
+                {myVerifiedBadge && <VerifiedBadge size="sm" />}
               </h2>
               <p className="text-xs text-[#667781] dark:text-[#8696A0]">
                 {profile.username ? `@${profile.username}` : profile.email}
               </p>
+
+              {/* 1-Tap Live Presence Switcher */}
+              {onSwitchPresence && (
+                <div className="mt-2.5 inline-flex items-center gap-1 p-1 rounded-full bg-white dark:bg-[#202C33] border border-[#E9EDEF] dark:border-[#2A3942] shadow-xs">
+                  {(['online', 'away', 'offline'] as UserPresence[]).map((mode) => {
+                    const active = currentPresence === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        disabled={switchingPresence}
+                        onClick={async () => {
+                          setSwitchingPresence(true);
+                          try {
+                            await onSwitchPresence(mode);
+                          } finally {
+                            setSwitchingPresence(false);
+                          }
+                        }}
+                        className={`min-h-[30px] px-3 rounded-full text-[11px] font-semibold capitalize transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21]'
+                            : 'text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white'
+                        }`}
+                      >
+                        {mode}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Quick Followers · Subscribers · Views Strip */}
+              <div className="mt-3 flex items-center justify-center gap-4 text-xs">
+                <button
+                  type="button"
+                  onClick={() => onOpenProfileViewer(profile.uid)}
+                  className="px-2 py-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <span className="font-bold font-mono tabular-nums text-[#111B21] dark:text-[#E9EDEF]">
+                    {followersCount}
+                  </span>{' '}
+                  <span className="text-[#667781] dark:text-[#8696A0]">Followers</span>
+                </button>
+                <span className="h-3.5 w-px bg-[#D1D7DB] dark:bg-[#2A3942]" />
+                <button
+                  type="button"
+                  onClick={() => onOpenProfileViewer(profile.uid)}
+                  className="px-2 py-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <span className="font-bold font-mono tabular-nums text-[#111B21] dark:text-[#E9EDEF]">
+                    {subscribersCount}
+                  </span>{' '}
+                  <span className="text-[#667781] dark:text-[#8696A0]">Subscribers</span>
+                </button>
+                <span className="h-3.5 w-px bg-[#D1D7DB] dark:bg-[#2A3942]" />
+                <button
+                  type="button"
+                  onClick={() => setSubView('alerts_views')}
+                  className="px-2 py-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <span className="font-bold font-mono tabular-nums text-[#008069] dark:text-[#00A884]">
+                    {profileViews.length}
+                  </span>{' '}
+                  <span className="text-[#667781] dark:text-[#8696A0]">Views</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -91,6 +91,13 @@ export interface UserPrivateProfile {
   statusVisibility?: StatusVisibility;
   statusVisibleUids?: string[];
   showSafetyNumberPublicly?: boolean;
+  profileViewsEnabled?: boolean;
+  notifyOnFollow?: boolean;
+  notifyOnOnline?: boolean;
+  notifyOnOffline?: boolean;
+  notifySubscribedContent?: boolean;
+  notifyOnProfileView?: boolean;
+  watchedPresenceUids?: string[];
   archivedChatIds?: string[];
   customContactLists?: string[];
   themePreference: ThemePreference;
@@ -128,10 +135,23 @@ export interface UserDirectoryEntry {
   statusVisibility?: StatusVisibility;
   statusVisibleUids?: string[];
   showSafetyNumberPublicly?: boolean;
+  profileViewsEnabled?: boolean;
   verifiedBadge?: boolean;
   accountStatus?: AccountModerationStatus;
   moderationNote?: string;
   updatedAt: Timestamp;
+}
+
+export interface ProfileViewRecord {
+  id: string;
+  targetUid: string;
+  viewerUid: string;
+  viewerName: string;
+  viewerUsername?: string;
+  viewerPhotoRef?: string;
+  viewCount: number;
+  viewedAt: Timestamp | null;
+  updatedAt: Timestamp | null;
 }
 
 export type AccountModerationStatus = 'active' | 'restricted' | 'suspended';
@@ -184,6 +204,8 @@ export interface ChatRoom {
   lastMessageCiphertext?: string;
   lastMessageIv?: string;
   lastMessageSenderId?: string;
+  lastMessageDeliveredTo?: string[];
+  lastMessageReadBy?: string[];
   lastMessageAt?: Timestamp;
   createdAt: Timestamp;
   updatedAt: Timestamp;
@@ -198,6 +220,7 @@ export interface ChatMember {
   wrappedRoomKeyCiphertext: string;
   wrappedRoomKeyIv: string;
   senderPublicKeyJwk: JsonWebKey;
+  recipientPublicKeyFingerprint?: string;
   joinedAt: Timestamp;
 }
 
@@ -230,6 +253,8 @@ export interface EncryptedMessageDoc {
   replyToId?: string;
   clientMessageId: string;
   reactions?: Record<string, string[]>;
+  deliveredTo?: string[];
+  readBy?: string[];
   editCount?: number;
   lastEditedAtMs?: number;
   expiresAtMs?: number;
@@ -271,11 +296,14 @@ export interface DecryptedMessage {
   forwarded?: boolean;
   sticker?: StickerMessageMeta;
   reactions?: Record<string, string[]>;
+  deliveredTo?: string[];
+  readBy?: string[];
   editCount?: number;
   lastEditedAtMs?: number;
   expiresAtMs?: number;
   createdAtMs: number;
   status: 'queued' | 'sent' | 'failed';
+  errorMessage?: string;
   decryptionError?: boolean;
 }
 
@@ -314,10 +342,11 @@ export interface CallLogEntry {
   id: string;
   chatId: string;
   peerUid?: string;
-  title: string;
-  mode: CallMode;
+  peerName: string;
+  peerAvatarDataUrl?: string;
+  callMode: CallMode;
   direction: 'outgoing' | 'incoming' | 'missed';
-  timestampMs: number;
+  startedAtMs: number;
 }
 
 export type ChatWallpaperPatternId =

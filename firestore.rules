@@ -126,7 +126,7 @@ service cloud.firestore {
 
     function isValidUserPrivateProfile(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'biometricEnabled', 'pushEnabled', 'themePreference', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'locale', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'biometricEnabled', 'biometricCredentialId', 'pushEnabled', 'typingIndicatorsEnabled', 'readReceiptsEnabled', 'phoneNumber', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'archivedChatIds', 'customContactLists', 'themePreference', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'locale', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'biometricEnabled', 'biometricCredentialId', 'pushEnabled', 'typingIndicatorsEnabled', 'readReceiptsEnabled', 'phoneNumber', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'profileViewsEnabled', 'notifyOnFollow', 'notifyOnOnline', 'notifyOnOffline', 'notifySubscribedContent', 'notifyOnProfileView', 'watchedPresenceUids', 'archivedChatIds', 'customContactLists', 'themePreference', 'createdAt', 'updatedAt']) &&
         data.uid is string && data.uid == userId && isValidId(data.uid) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
@@ -161,6 +161,13 @@ service cloud.firestore {
         (!('statusVisibility' in data) || data.statusVisibility in ['everyone', 'contacts', 'specific', 'nobody']) &&
         (!('statusVisibleUids' in data) || isValidStringArray(data.statusVisibleUids, 100)) &&
         (!('showSafetyNumberPublicly' in data) || data.showSafetyNumberPublicly is bool) &&
+        (!('profileViewsEnabled' in data) || data.profileViewsEnabled is bool) &&
+        (!('notifyOnFollow' in data) || data.notifyOnFollow is bool) &&
+        (!('notifyOnOnline' in data) || data.notifyOnOnline is bool) &&
+        (!('notifyOnOffline' in data) || data.notifyOnOffline is bool) &&
+        (!('notifySubscribedContent' in data) || data.notifySubscribedContent is bool) &&
+        (!('notifyOnProfileView' in data) || data.notifyOnProfileView is bool) &&
+        (!('watchedPresenceUids' in data) || isValidStringArray(data.watchedPresenceUids, 100)) &&
         (!('archivedChatIds' in data) || isValidStringArray(data.archivedChatIds, 200)) &&
         (!('customContactLists' in data) || isValidStringArray(data.customContactLists, 30)) &&
         data.themePreference in ['dark', 'light'] &&
@@ -226,7 +233,7 @@ service cloud.firestore {
 
     function isValidUserDirectoryEntry(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'publicKeyJwk', 'safetyFingerprint', 'presence', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'publicKeyJwk', 'safetyFingerprint', 'presence', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'verifiedBadge', 'accountStatus', 'moderationNote', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'publicKeyJwk', 'safetyFingerprint', 'presence', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'profileViewsEnabled', 'verifiedBadge', 'accountStatus', 'moderationNote', 'updatedAt']) &&
         data.uid is string && data.uid == userId && isValidId(data.uid) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         (!('username' in data) || isValidUsername(data.username)) &&
@@ -256,9 +263,24 @@ service cloud.firestore {
         (!('statusVisibility' in data) || data.statusVisibility in ['everyone', 'contacts', 'specific', 'nobody']) &&
         (!('statusVisibleUids' in data) || isValidStringArray(data.statusVisibleUids, 100)) &&
         (!('showSafetyNumberPublicly' in data) || data.showSafetyNumberPublicly is bool) &&
+        (!('profileViewsEnabled' in data) || data.profileViewsEnabled is bool) &&
         (!('verifiedBadge' in data) || data.verifiedBadge is bool) &&
         (!('accountStatus' in data) || data.accountStatus in ['active', 'restricted', 'suspended']) &&
         (!('moderationNote' in data) || (data.moderationNote is string && data.moderationNote.size() <= 300)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProfileView(data, userId, viewerId) {
+      return data.keys().hasAll(['targetUid', 'viewerUid', 'viewerName', 'viewCount', 'viewedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['targetUid', 'viewerUid', 'viewerName', 'viewerUsername', 'viewerPhotoRef', 'viewCount', 'viewedAt', 'updatedAt']) &&
+        data.targetUid is string && data.targetUid == userId && isValidId(data.targetUid) &&
+        data.viewerUid is string && data.viewerUid == viewerId && data.viewerUid == request.auth.uid && isValidId(data.viewerUid) &&
+        data.targetUid != data.viewerUid &&
+        data.viewerName is string && data.viewerName.size() >= 1 && data.viewerName.size() <= 80 &&
+        (!('viewerUsername' in data) || data.viewerUsername == '' || isValidUsername(data.viewerUsername)) &&
+        (!('viewerPhotoRef' in data) || (isSafeAuthorPhotoRef(data.viewerPhotoRef) && data.viewerPhotoRef.size() <= 512)) &&
+        data.viewCount is number && data.viewCount >= 1 && data.viewCount <= 1000000 &&
+        data.viewedAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
@@ -308,7 +330,7 @@ service cloud.firestore {
 
     function isValidChatRoom(data) {
       return data.keys().hasAll(['type', 'title', 'createdBy', 'memberUids', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['type', 'title', 'createdBy', 'memberUids', 'disappearingTimerSec', 'lastMessageCiphertext', 'lastMessageIv', 'lastMessageSenderId', 'lastMessageAt', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['type', 'title', 'createdBy', 'memberUids', 'disappearingTimerSec', 'lastMessageCiphertext', 'lastMessageIv', 'lastMessageSenderId', 'lastMessageDeliveredTo', 'lastMessageReadBy', 'lastMessageAt', 'createdAt', 'updatedAt']) &&
         data.type in ['direct', 'group', 'self'] &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
         data.createdBy is string && isValidId(data.createdBy) &&
@@ -317,6 +339,8 @@ service cloud.firestore {
         (!('lastMessageCiphertext' in data) || (data.lastMessageCiphertext is string && data.lastMessageCiphertext.size() <= 2048)) &&
         (!('lastMessageIv' in data) || (data.lastMessageIv is string && data.lastMessageIv.size() <= 64)) &&
         (!('lastMessageSenderId' in data) || (data.lastMessageSenderId is string && isValidId(data.lastMessageSenderId))) &&
+        (!('lastMessageDeliveredTo' in data) || isValidStringArray(data.lastMessageDeliveredTo, 25)) &&
+        (!('lastMessageReadBy' in data) || isValidStringArray(data.lastMessageReadBy, 25)) &&
         (!('lastMessageAt' in data) || data.lastMessageAt is timestamp) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -324,7 +348,7 @@ service cloud.firestore {
 
     function isValidChatMember(data, memberId) {
       return data.keys().hasAll(['uid', 'displayName', 'role', 'memberUids', 'wrappedRoomKeyCiphertext', 'wrappedRoomKeyIv', 'senderPublicKeyJwk', 'joinedAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'role', 'memberUids', 'wrappedRoomKeyCiphertext', 'wrappedRoomKeyIv', 'senderPublicKeyJwk', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'memberUids', 'wrappedRoomKeyCiphertext', 'wrappedRoomKeyIv', 'senderPublicKeyJwk', 'recipientPublicKeyFingerprint', 'joinedAt']) &&
         data.uid is string && data.uid == memberId && isValidId(data.uid) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         data.role in ['admin', 'member'] &&
@@ -332,6 +356,7 @@ service cloud.firestore {
         data.wrappedRoomKeyCiphertext is string && data.wrappedRoomKeyCiphertext.size() >= 1 && data.wrappedRoomKeyCiphertext.size() <= 2048 &&
         data.wrappedRoomKeyIv is string && data.wrappedRoomKeyIv.size() >= 8 && data.wrappedRoomKeyIv.size() <= 64 &&
         data.senderPublicKeyJwk is map && data.senderPublicKeyJwk.keys().size() <= 12 &&
+        (!('recipientPublicKeyFingerprint' in data) || (data.recipientPublicKeyFingerprint is string && data.recipientPublicKeyFingerprint.size() <= 128)) &&
         data.joinedAt is timestamp;
     }
 
@@ -362,7 +387,7 @@ service cloud.firestore {
 
     function isValidEncryptedMessage(data) {
       return data.keys().hasAll(['senderId', 'senderName', 'memberUids', 'kind', 'ciphertext', 'iv', 'clientMessageId', 'createdAt']) &&
-        data.keys().hasOnly(['senderId', 'senderName', 'memberUids', 'kind', 'ciphertext', 'iv', 'mediaMimeType', 'mediaName', 'mediaSize', 'chunkCount', 'replyToId', 'clientMessageId', 'reactions', 'editCount', 'lastEditedAtMs', 'expiresAtMs', 'createdAt']) &&
+        data.keys().hasOnly(['senderId', 'senderName', 'memberUids', 'kind', 'ciphertext', 'iv', 'mediaMimeType', 'mediaName', 'mediaSize', 'chunkCount', 'replyToId', 'clientMessageId', 'reactions', 'deliveredTo', 'readBy', 'editCount', 'lastEditedAtMs', 'expiresAtMs', 'createdAt']) &&
         data.senderId is string && isValidId(data.senderId) &&
         data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
         isValidMemberList(data.memberUids) &&
@@ -376,10 +401,23 @@ service cloud.firestore {
         (!('replyToId' in data) || (data.replyToId is string && isValidId(data.replyToId))) &&
         data.clientMessageId is string && data.clientMessageId.size() >= 1 && data.clientMessageId.size() <= 128 &&
         (!('reactions' in data) || (data.reactions is map && data.reactions.keys().size() <= 16)) &&
+        (!('deliveredTo' in data) || isValidStringArray(data.deliveredTo, 25)) &&
+        (!('readBy' in data) || isValidStringArray(data.readBy, 25)) &&
         (!('editCount' in data) || (data.editCount is number && data.editCount >= 0 && data.editCount <= 1000)) &&
         (!('lastEditedAtMs' in data) || (data.lastEditedAtMs is number && data.lastEditedAtMs > 0)) &&
         (!('expiresAtMs' in data) || (data.expiresAtMs is number && data.expiresAtMs > 0)) &&
         data.createdAt is timestamp;
+    }
+
+    function isOnlyAddingSelfToOptionalList(hasPrev, prevList, hasNext, nextList) {
+      return !hasNext || (
+        (!hasPrev && nextList.size() == 1 && nextList[0] == request.auth.uid) ||
+        (hasPrev &&
+         nextList.size() >= prevList.size() &&
+         nextList.size() <= prevList.size() + 1 &&
+         nextList.toSet().difference(prevList.toSet()).hasOnly([request.auth.uid]) &&
+         prevList.toSet().difference(nextList.toSet()).size() == 0)
+      );
     }
 
     function isValidChatMessageChunk(data) {
@@ -888,7 +926,7 @@ service cloud.firestore {
         (!('profileCreatedAtMs' in existing()) || !('profileCreatedAtMs' in incoming()) || incoming().profileCreatedAtMs == existing().profileCreatedAtMs) &&
         (!('usernameChangeCount' in existing()) || !('usernameChangeCount' in incoming()) || incoming().usernameChangeCount >= existing().usernameChangeCount) &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'locale', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'biometricEnabled', 'biometricCredentialId', 'pushEnabled', 'typingIndicatorsEnabled', 'readReceiptsEnabled', 'phoneNumber', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'archivedChatIds', 'customContactLists', 'themePreference', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'locale', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'biometricEnabled', 'biometricCredentialId', 'pushEnabled', 'typingIndicatorsEnabled', 'readReceiptsEnabled', 'phoneNumber', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'profileViewsEnabled', 'notifyOnFollow', 'notifyOnOnline', 'notifyOnOffline', 'notifySubscribedContent', 'notifyOnProfileView', 'watchedPresenceUids', 'archivedChatIds', 'customContactLists', 'themePreference', 'updatedAt']);
       allow delete: if false;
 
       // Saved E2EE contacts
@@ -1201,28 +1239,49 @@ service cloud.firestore {
         (request.auth.uid in existing().memberUids || isAdmin()) &&
         incoming().createdBy == existing().createdBy &&
         incoming().type == existing().type &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time && (
+        incoming().createdAt == existing().createdAt && (
           // Action 1: Any member updates last message preview
-          (incoming().memberUids == existing().memberUids &&
+          (incoming().updatedAt == request.time &&
+           incoming().memberUids == existing().memberUids &&
            incoming().title == existing().title &&
-           incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageCiphertext', 'lastMessageIv', 'lastMessageSenderId', 'lastMessageAt', 'updatedAt'])) ||
+           incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageCiphertext', 'lastMessageIv', 'lastMessageSenderId', 'lastMessageDeliveredTo', 'lastMessageReadBy', 'lastMessageAt', 'updatedAt'])) ||
           // Action 2: Group creator or admin manages title or members
-          (existing().type == 'group' && (existing().createdBy == request.auth.uid || isAdmin()) &&
+          (incoming().updatedAt == request.time &&
+           existing().type == 'group' && (existing().createdBy == request.auth.uid || isAdmin()) &&
            request.auth.uid in incoming().memberUids &&
            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'memberUids', 'updatedAt'])) ||
           // Action 3: Any active member updates disappearing messages timer
-          (request.auth.uid in existing().memberUids &&
+          (incoming().updatedAt == request.time &&
+           request.auth.uid in existing().memberUids &&
            incoming().memberUids == existing().memberUids &&
            incoming().title == existing().title &&
            incoming().diff(existing()).affectedKeys().hasOnly(['disappearingTimerSec', 'updatedAt'])) ||
           // Action 4: Non-self member removes only themselves from chat
-          (existing().type != 'self' &&
+          (incoming().updatedAt == request.time &&
+           existing().type != 'self' &&
            request.auth.uid in existing().memberUids &&
            !(request.auth.uid in incoming().memberUids) &&
            existing().memberUids.toSet().difference(incoming().memberUids.toSet()).hasOnly([request.auth.uid]) &&
            incoming().memberUids.toSet().difference(existing().memberUids.toSet()).size() == 0 &&
-           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])) ||
+          // Action 5: Recipient acknowledges delivery or read receipt on last message preview
+          (incoming().updatedAt == existing().updatedAt &&
+           request.auth.uid in existing().memberUids &&
+           incoming().memberUids == existing().memberUids &&
+           incoming().title == existing().title &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageDeliveredTo', 'lastMessageReadBy']) &&
+           (!('lastMessageDeliveredTo' in incoming()) || isOnlyAddingSelfToOptionalList(
+             'lastMessageDeliveredTo' in existing(),
+             'lastMessageDeliveredTo' in existing() ? existing().lastMessageDeliveredTo : [],
+             'lastMessageDeliveredTo' in incoming(),
+             incoming().lastMessageDeliveredTo
+           )) &&
+           (!('lastMessageReadBy' in incoming()) || isOnlyAddingSelfToOptionalList(
+             'lastMessageReadBy' in existing(),
+             'lastMessageReadBy' in existing() ? existing().lastMessageReadBy : [],
+             'lastMessageReadBy' in incoming(),
+             incoming().lastMessageReadBy
+           )))
         );
       allow delete: if isValidId(chatId) && isVerifiedUser() && (
         existing().createdBy == request.auth.uid ||
@@ -1237,18 +1296,23 @@ service cloud.firestore {
         allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
         allow create: if isValidId(chatId) && isValidId(memberId) && isVerifiedUser() &&
           isValidChatMember(incoming(), memberId) &&
-          incoming().joinedAt == request.time &&
-          existsAfter(/databases/$(database)/documents/chats/$(chatId)) &&
-          getAfter(/databases/$(database)/documents/chats/$(chatId)).data.createdBy == request.auth.uid &&
-          incoming().memberUids == getAfter(/databases/$(database)/documents/chats/$(chatId)).data.memberUids &&
-          memberId in incoming().memberUids;
+          incoming().joinedAt == request.time && (
+            (existsAfter(/databases/$(database)/documents/chats/$(chatId)) &&
+             getAfter(/databases/$(database)/documents/chats/$(chatId)).data.createdBy == request.auth.uid &&
+             incoming().memberUids == getAfter(/databases/$(database)/documents/chats/$(chatId)).data.memberUids &&
+             memberId in incoming().memberUids) ||
+            (exists(/databases/$(database)/documents/chats/$(chatId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberUids &&
+             incoming().memberUids == get(/databases/$(database)/documents/chats/$(chatId)).data.memberUids &&
+             memberId in incoming().memberUids)
+          );
         allow update: if isValidId(chatId) && isValidId(memberId) && isVerifiedUser() &&
           isValidChatMember(incoming(), memberId) &&
           incoming().uid == existing().uid &&
           incoming().joinedAt == existing().joinedAt &&
           exists(/databases/$(database)/documents/chats/$(chatId)) &&
-          (get(/databases/$(database)/documents/chats/$(chatId)).data.createdBy == request.auth.uid || isAdmin()) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['wrappedRoomKeyCiphertext', 'wrappedRoomKeyIv', 'senderPublicKeyJwk', 'memberUids', 'displayName']);
+          (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberUids || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['wrappedRoomKeyCiphertext', 'wrappedRoomKeyIv', 'senderPublicKeyJwk', 'recipientPublicKeyFingerprint', 'memberUids', 'displayName']);
         allow delete: if isValidId(chatId) && isValidId(memberId) && isVerifiedUser() &&
           exists(/databases/$(database)/documents/chats/$(chatId)) &&
           (get(/databases/$(database)/documents/chats/$(chatId)).data.createdBy == request.auth.uid || request.auth.uid == memberId || isAdmin());
@@ -1302,7 +1366,21 @@ service cloud.firestore {
             (existing().senderId == request.auth.uid &&
              existing().kind == 'text' &&
              (!('editCount' in existing()) || !('editCount' in incoming()) || incoming().editCount >= existing().editCount) &&
-             incoming().diff(existing()).affectedKeys().hasOnly(['ciphertext', 'iv', 'editCount', 'lastEditedAtMs']))
+             incoming().diff(existing()).affectedKeys().hasOnly(['ciphertext', 'iv', 'editCount', 'lastEditedAtMs'])) ||
+            (request.auth.uid != existing().senderId &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['deliveredTo', 'readBy']) &&
+             (!('deliveredTo' in incoming()) || isOnlyAddingSelfToOptionalList(
+               'deliveredTo' in existing(),
+               'deliveredTo' in existing() ? existing().deliveredTo : [],
+               'deliveredTo' in incoming(),
+               incoming().deliveredTo
+             )) &&
+             (!('readBy' in incoming()) || isOnlyAddingSelfToOptionalList(
+               'readBy' in existing(),
+               'readBy' in existing() ? existing().readBy : [],
+               'readBy' in incoming(),
+               incoming().readBy
+             )))
           );
         allow delete: if isValidId(chatId) && isValidId(messageId) && isVerifiedUser() &&
           exists(/databases/$(database)/documents/chats/$(chatId)) && (
