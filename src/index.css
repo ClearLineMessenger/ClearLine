@@ -161,3 +161,217 @@
 .clearline-anim-shimmer {
   animation: clearlineShimmerSweep 4.2s ease-in-out infinite;
 }
+
+@keyframes clearlineEmojiHeartbeat {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  18% {
+    transform: scale(1.22);
+  }
+  32% {
+    transform: scale(0.96);
+  }
+  48% {
+    transform: scale(1.16);
+  }
+  65% {
+    transform: scale(1);
+  }
+}
+
+@keyframes clearlineEmojiLaugh {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  20% {
+    transform: translateY(-4px) rotate(-10deg) scale(1.08);
+  }
+  40% {
+    transform: translateY(1px) rotate(9deg) scale(1.04);
+  }
+  60% {
+    transform: translateY(-3px) rotate(-7deg) scale(1.07);
+  }
+  80% {
+    transform: translateY(0) rotate(5deg) scale(1.02);
+  }
+}
+
+@keyframes clearlineEmojiFlame {
+  0%,
+  100% {
+    transform: scale(1) translateY(0px) rotate(0deg);
+    filter: drop-shadow(0 0 0px rgba(249, 115, 22, 0));
+  }
+  33% {
+    transform: scale(1.09, 1.14) translateY(-2.5px) rotate(-3deg);
+    filter: drop-shadow(0 4px 10px rgba(249, 115, 22, 0.38));
+  }
+  66% {
+    transform: scale(0.96, 1.07) translateY(-1px) rotate(3deg);
+    filter: drop-shadow(0 2px 6px rgba(251, 146, 60, 0.25));
+  }
+}
+
+@keyframes clearlineEmojiCelebrate {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  25% {
+    transform: translateY(-5px) rotate(-12deg) scale(1.12);
+  }
+  50% {
+    transform: translateY(0) rotate(10deg) scale(0.98);
+  }
+  75% {
+    transform: translateY(-3px) rotate(-6deg) scale(1.08);
+  }
+}
+
+@keyframes clearlineEmojiBounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  40% {
+    transform: translateY(-4.5px) scale(1.07);
+  }
+  70% {
+    transform: translateY(1px) scale(0.97);
+  }
+}
+
+@keyframes clearlineStickerWave {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-11deg);
+  }
+  50% {
+    transform: rotate(9deg);
+  }
+  75% {
+    transform: rotate(-7deg);
+  }
+}
+
+@keyframes clearlineStickerRocket {
+  0%,
+  100% {
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+  25% {
+    transform: translate(1px, -3px) rotate(2deg);
+  }
+  50% {
+    transform: translate(-1px, -5px) rotate(-1.5deg);
+  }
+  75% {
+    transform: translate(1px, -2px) rotate(1deg);
+  }
+}
+
+@keyframes clearlineStickerTwinkle {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.1) rotate(6deg);
+    opacity: 0.88;
+  }
+}
+
+@keyframes clearlineStickerPopIn {
+  0% {
+    transform: scale(0.72) rotate(-6deg);
+    opacity: 0.2;
+  }
+  65% {
+    transform: scale(1.08) rotate(2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+.clearline-emoji-heartbeat {
+  display: inline-block;
+  animation: clearlineEmojiHeartbeat 1.55s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.clearline-emoji-laugh {
+  display: inline-block;
+  animation: clearlineEmojiLaugh 1.35s ease-in-out infinite;
+}
+
+.clearline-emoji-flame {
+  display: inline-block;
+  animation: clearlineEmojiFlame 1.45s ease-in-out infinite;
+}
+
+.clearline-emoji-celebrate {
+  display: inline-block;
+  animation: clearlineEmojiCelebrate 1.6s ease-in-out infinite;
+}
+
+.clearline-emoji-bounce {
+  display: inline-block;
+  animation: clearlineEmojiBounce 2.1s ease-in-out infinite;
+}
+
+.clearline-sticker-wave {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: clearlineStickerWave 1.6s ease-in-out infinite;
+}
+
+.clearline-sticker-heartbeat {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: clearlineEmojiHeartbeat 1.7s ease-in-out infinite;
+}
+
+.clearline-sticker-float {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: clearlineEmojiBounce 2.2s ease-in-out infinite;
+}
+
+.clearline-sticker-rocket {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: clearlineStickerRocket 1.4s ease-in-out infinite;
+}
+
+.clearline-sticker-flame {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: clearlineEmojiFlame 1.35s ease-in-out infinite;
+}
+
+.clearline-sticker-laugh {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: clearlineEmojiLaugh 1.45s ease-in-out infinite;
+}
+
+.clearline-sticker-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: clearlineStickerTwinkle 2s ease-in-out infinite;
+}
+
+.clearline-sticker-pop-in {
+  animation: clearlineStickerPopIn 0.36s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
