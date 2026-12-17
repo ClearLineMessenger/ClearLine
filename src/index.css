@@ -375,3 +375,81 @@
   animation: clearlineStickerPopIn 0.36s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@keyframes clearlineGifFloatUp {
+  0% {
+    transform: translateY(6px) scale(0.85);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(-14px) scale(1.15);
+    opacity: 0;
+  }
+}
+
+@keyframes clearlineGifHop {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-3deg) scale(1);
+  }
+  30% {
+    transform: translateY(-9px) rotate(4deg) scale(1.09);
+  }
+  60% {
+    transform: translateY(1px) rotate(-2deg) scale(0.97);
+  }
+}
+
+@keyframes clearlineGifKiss {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+  28% {
+    transform: scale(1.16) rotate(-6deg);
+  }
+  55% {
+    transform: scale(1.06) rotate(4deg);
+  }
+}
+
+@keyframes clearlineGifConfetti {
+  0% {
+    transform: translateY(-4px) rotate(0deg) scale(0.9);
+    opacity: 0.8;
+  }
+  50% {
+    transform: translateY(6px) rotate(18deg) scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-4px) rotate(-12deg) scale(0.92);
+    opacity: 0.85;
+  }
+}
+
+.clearline-gif-float-up {
+  display: inline-block;
+  animation: clearlineGifFloatUp 2.1s ease-in-out infinite;
+}
+
+.clearline-gif-hop {
+  display: inline-block;
+  animation: clearlineGifHop 1.3s ease-in-out infinite;
+}
+
+.clearline-gif-kiss {
+  display: inline-block;
+  animation: clearlineGifKiss 1.5s ease-in-out infinite;
+}
+
+.clearline-gif-confetti {
+  display: inline-block;
+  animation: clearlineGifConfetti 1.6s ease-in-out infinite;
+}
+

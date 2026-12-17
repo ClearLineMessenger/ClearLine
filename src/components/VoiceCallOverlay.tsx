@@ -51,6 +51,8 @@ interface VoiceCallOverlayProps {
   audioPrefs?: AudioProcessingPrefs;
   dataSaverMode?: boolean;
   callQualityStats?: CallQualityStats;
+  remoteVolume?: number;
+  onChangeRemoteVolume?: (volume: number) => void;
   onClearError: () => void;
   onAnswer: () => void;
   onDecline: () => void;
@@ -86,6 +88,8 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
   audioPrefs = { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   dataSaverMode = false,
   callQualityStats,
+  remoteVolume = 1,
+  onChangeRemoteVolume,
   onClearError,
   onAnswer,
   onDecline,
@@ -106,6 +110,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
   const [fullscreenDesktop, setFullscreenDesktop] = useState(false);
   const [showStudioDrawer, setShowStudioDrawer] = useState(false);
   const [fitRemoteVideo, setFitRemoteVideo] = useState(false);
+  const [swapVideoFeeds, setSwapVideoFeeds] = useState(false);
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -131,6 +136,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
       setMinimized(false);
       setFullscreenDesktop(false);
       setShowStudioDrawer(false);
+      setSwapVideoFeeds(false);
     }
   }, [activeCall?.callId]);
 
@@ -155,6 +161,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
     activeCall?.callId,
     minimized,
     fullscreenDesktop,
+    swapVideoFeeds,
     activeCall?.isVideoEnabled,
     activeCall?.isScreenSharing,
   ]);
@@ -162,8 +169,9 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
   useEffect(() => {
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = remoteStream;
+      remoteVideoRef.current.volume = Math.max(0, Math.min(1, remoteVolume));
     }
-  }, [remoteStream, activeCall?.callId, minimized, fullscreenDesktop]);
+  }, [remoteStream, remoteVolume, activeCall?.callId, minimized, fullscreenDesktop, swapVideoFeeds]);
 
   if (callError && !activeCall && !incomingCall) {
     return (
@@ -453,6 +461,11 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                       HD
                     </span>
                   ) : null}
+                  {callQualityStats?.bitrateKbps ? (
+                    <span className="ml-1 hidden sm:inline text-[9px] font-mono text-slate-200">
+                      {callQualityStats.bitrateKbps}kbps
+                    </span>
+                  ) : null}
                 </span>
               )}
             </div>
@@ -548,6 +561,16 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                     activeCall.isScreenSharing ? 'object-contain' : 'object-cover'
                   } ${selfViewMirrorClass}`}
                 />
+              ) : swapVideoFeeds && hasLocalVideo && activeCall.isVideoEnabled ? (
+                <video
+                  ref={localVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className={`h-full w-full ${
+                    activeCall.isScreenSharing || fitRemoteVideo ? 'object-contain' : 'object-cover'
+                  } ${selfViewMirrorClass}`}
+                />
               ) : hasRemoteVideo ? (
                 <video
                   ref={remoteVideoRef}
@@ -582,31 +605,60 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                 </div>
               )}
 
-              {/* Local PiP self-view */}
+              {/* Tap-to-swap PiP View */}
               {activeCall.direction !== 'loopback' && hasLocalVideo && activeCall.isVideoEnabled && (
-                <div
-                  className={`absolute bottom-4 right-4 z-10 rounded-2xl overflow-hidden border-2 border-white/80 bg-black shadow-2xl ${
+                <button
+                  type="button"
+                  onClick={() => hasRemoteVideo && setSwapVideoFeeds((v) => !v)}
+                  aria-label="Swap main and picture-in-picture video"
+                  title={hasRemoteVideo ? 'Tap to swap camera views' : undefined}
+                  className={`absolute bottom-4 right-4 z-10 rounded-2xl overflow-hidden border-2 border-white/80 bg-black shadow-2xl transition-transform active:scale-95 ${
+                    hasRemoteVideo ? 'cursor-pointer' : 'cursor-default'
+                  } ${
                     activeCall.isScreenSharing
                       ? 'h-28 w-44 sm:h-36 sm:w-56'
                       : 'h-32 w-24 sm:h-44 sm:w-32'
                   }`}
                 >
-                  <video
-                    ref={localVideoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    className={`h-full w-full ${
-                      activeCall.isScreenSharing ? 'object-contain' : 'object-cover'
-                    } ${selfViewMirrorClass}`}
-                  />
-                  {activeCall.isScreenSharing && (
-                    <span className="absolute bottom-1.5 left-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                      Your Screen
-                    </span>
+                  {swapVideoFeeds && hasRemoteVideo ? (
+                    <video
+                      ref={remoteVideoRef}
+                      autoPlay
+                      playsInline
+                      muted={activeCall.isSpeakerMuted || activeCall.isOnHold}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <video
+                      ref={localVideoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className={`h-full w-full ${
+                        activeCall.isScreenSharing ? 'object-contain' : 'object-cover'
+                      } ${selfViewMirrorClass}`}
+                    />
                   )}
-                </div>
+                  <span className="absolute bottom-1.5 left-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    {swapVideoFeeds ? activeCall.chatTitle : activeCall.isScreenSharing ? 'Your Screen' : 'You'}
+                  </span>
+                </button>
               )}
+
+              {onReconnect &&
+                activeCall.direction !== 'loopback' &&
+                (callQualityStats?.connectionState === 'disconnected' ||
+                  callQualityStats?.connectionState === 'failed' ||
+                  callQualityStats?.connectionState === 'reconnecting') && (
+                  <button
+                    type="button"
+                    onClick={onReconnect}
+                    className="absolute top-4 left-1/2 -translate-x-1/2 z-20 min-h-[38px] px-4 rounded-full bg-amber-500/90 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-xl cursor-pointer"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                    <span>Reconnecting · Tap to Retry</span>
+                  </button>
+                )}
 
               {activeCall.isOnHold && (
                 <div className="absolute inset-0 bg-black/70 backdrop-blur-xs flex flex-col items-center justify-center gap-2 text-white">
@@ -839,6 +891,26 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                       </button>
                     )}
                   </div>
+                  {onChangeRemoteVolume && (
+                    <div className="pt-1.5 flex items-center gap-2.5">
+                      <Volume2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      <label htmlFor="call-remote-volume" className="text-[11px] text-slate-300 shrink-0">
+                        Speaker Level
+                      </label>
+                      <input
+                        id="call-remote-volume"
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={Math.round(remoteVolume * 100)}
+                        onChange={(e) => onChangeRemoteVolume(Number(e.target.value) / 100)}
+                        className="flex-1 accent-[#00A884] cursor-pointer"
+                      />
+                      <span className="text-[11px] font-mono tabular-nums text-emerald-300 w-9 text-right">
+                        {Math.round(remoteVolume * 100)}%
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

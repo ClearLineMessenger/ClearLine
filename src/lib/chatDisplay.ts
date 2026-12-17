@@ -6,13 +6,32 @@ const MAX_REVERSE_TIMESTAMP_MS = 9_999_999_999_999;
  * Generates a lexicographically descending-by-time client message ID so
  * Firestore `limit(...)` queries on `chats/{chatId}/messages` always return
  * the newest messages first without requiring extra composite indexes.
+ * Note: Always shares the uniform `m_` prefix so forwarded/location/regular
+ * messages interleave chronologically under Firestore's `__name__` order.
  */
 export function createClientMessageId(prefix: 'm' | 'fwd' | 'loc' = 'm', nowMs = Date.now()): string {
-  const safePrefix = prefix === 'fwd' || prefix === 'loc' ? prefix : 'm';
+  const safeTag = prefix === 'fwd' ? 'f' : prefix === 'loc' ? 'l' : '';
   const clampedNow = Math.max(0, Math.min(MAX_REVERSE_TIMESTAMP_MS, Math.floor(nowMs)));
   const reverseBase36 = (MAX_REVERSE_TIMESTAMP_MS - clampedNow).toString(36).padStart(9, '0');
   const randomSuffix = Math.random().toString(36).slice(2, 7).padEnd(5, '0');
-  return `${safePrefix}_${reverseBase36}_${randomSuffix}`;
+  return safeTag
+    ? `m_${reverseBase36}_${safeTag}_${randomSuffix}`
+    : `m_${reverseBase36}_${randomSuffix}`;
+}
+
+export function parseTimestampFromClientMessageId(id?: string | null): number | null {
+  if (!id || typeof id !== 'string') return null;
+  const parts = id.split('_');
+  if (parts.length < 3) return null;
+  const reverseBase36 = parts[1];
+  if (!reverseBase36 || !/^[0-9a-z]{6,12}$/i.test(reverseBase36)) return null;
+  const parsed = Number.parseInt(reverseBase36, 36);
+  if (!Number.isFinite(parsed)) return null;
+  const decoded = MAX_REVERSE_TIMESTAMP_MS - parsed;
+  if (!Number.isFinite(decoded) || decoded <= 0 || decoded > MAX_REVERSE_TIMESTAMP_MS) {
+    return null;
+  }
+  return decoded;
 }
 
 export function getDirectChatPeerUid(chat: Pick<ChatRoom, 'type' | 'memberUids'>, currentUid?: string): string | undefined {

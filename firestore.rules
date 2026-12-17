@@ -1078,11 +1078,36 @@ service cloud.firestore {
            (!('verifiedBadge' in existing()) ? !('verifiedBadge' in incoming()) : incoming().verifiedBadge == existing().verifiedBadge) &&
            (!('accountStatus' in existing()) ? !('accountStatus' in incoming()) : incoming().accountStatus == existing().accountStatus) &&
            (!('moderationNote' in existing()) ? !('moderationNote' in incoming()) : incoming().moderationNote == existing().moderationNote) &&
-           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'publicKeyJwk', 'safetyFingerprint', 'presence', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'updatedAt'])) ||
+           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'publicKeyJwk', 'safetyFingerprint', 'presence', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'profileViewsEnabled', 'updatedAt'])) ||
           (isAdmin() &&
            incoming().diff(existing()).affectedKeys().hasOnly(['verifiedBadge', 'accountStatus', 'moderationNote', 'updatedAt']))
         );
       allow delete: if false;
+
+      match /profileViews/{viewerId} {
+        allow get: if isValidId(userId) && isValidId(viewerId) && isSignedIn() &&
+          (request.auth.uid == viewerId || request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() &&
+          (existing().targetUid == request.auth.uid || existing().viewerUid == request.auth.uid || isAdmin());
+        allow create: if isValidId(userId) && isValidId(viewerId) && isVerifiedUser() &&
+          viewerId == request.auth.uid &&
+          isValidProfileView(incoming(), userId, viewerId) &&
+          incoming().viewedAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/userDirectory/$(userId));
+        allow update: if isValidId(userId) && isValidId(viewerId) && isVerifiedUser() &&
+          viewerId == request.auth.uid &&
+          isValidProfileView(incoming(), userId, viewerId) &&
+          incoming().targetUid == existing().targetUid &&
+          incoming().viewerUid == existing().viewerUid &&
+          incoming().viewedAt == existing().viewedAt &&
+          incoming().viewCount >= existing().viewCount &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/userDirectory/$(userId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['viewerName', 'viewerUsername', 'viewerPhotoRef', 'viewCount', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(viewerId) && isVerifiedUser() &&
+          (request.auth.uid == userId || request.auth.uid == viewerId || isAdmin());
+      }
     }
 
     // 3. SHA-256 Email & Phone Lookup Pointers (No List Enumeration)

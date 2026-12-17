@@ -1,15 +1,37 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { ChevronDown, ChevronUp, Search, Smile, Sparkles, Sticker, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Film,
+  Search,
+  Smile,
+  Sparkles,
+  Star,
+  Sticker,
+  X,
+} from 'lucide-react';
 import {
   STICKER_CATALOG,
   STICKER_PACKS,
+  getEmojiAnimationClass,
+  getFavoriteStickerIds,
   getRecentStickerIds,
   recordRecentStickerId,
+  toggleFavoriteStickerId,
   type StickerDefinition,
   type StickerPack,
 } from '../lib/stickers';
+import {
+  GIF_CATEGORIES,
+  GIF_CATALOG,
+  getRecentGifIds,
+  recordRecentGifId,
+  type GifCategoryId,
+  type GifDefinition,
+} from '../lib/animatedGifs';
 import { StickerGraphic } from './StickerGraphic';
+import { AnimatedGifCard } from './AnimatedGifCard';
 
 export const QUICK_REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉'];
 
@@ -19,13 +41,60 @@ export const REACTION_CATEGORIES: { label: string; emojis: string[] }[] = [
     emojis: ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉'],
   },
   {
-    label: 'Love & Cheers',
-    emojis: ['😍', '🥰', '💖', '👏', '🙌', '🤗', '💐', '✨'],
+    label: 'Couples & Love',
+    emojis: ['😍', '🥰', '😘', '💖', '💞', '💋', '🫶', '🌹', '🫂', '💌'],
   },
   {
-    label: 'Fun & Energy',
-    emojis: ['🤣', '🤩', '🥳', '🤯', '💯', '🚀', '⚡', '🏆'],
+    label: 'Kids & Play',
+    emojis: ['🦄', '🦖', '🐶', '🌈', '🎈', '🍦', '⭐', '🐣', '🛸', '🧸'],
   },
+  {
+    label: 'Youth & Hype',
+    emojis: ['🤣', '🤩', '😎', '🤯', '🎧', '👑', '⚡', '💯', '🚀', '🥳'],
+  },
+  {
+    label: 'Adults & Work',
+    emojis: ['🤝', '💪', '🫡', '👌', '☕', '💼', '📅', '✅', '🥂', '🌴'],
+  },
+  {
+    label: 'Moods & Care',
+    emojis: ['😱', '😭', '🥺', '🤔', '😅', '😴', '🤗', '✨', '👏', '🙌'],
+  },
+];
+
+export const ANIMATED_QUICK_COMBOS: Array<{
+  value: string;
+  label: string;
+  keywords: string;
+}> = [
+  { value: '❤️', label: 'Beating Heart', keywords: 'heart love couple' },
+  { value: '😘', label: 'Sweet Kiss', keywords: 'kiss lover couple romance' },
+  { value: '😂', label: 'Laughing', keywords: 'lol haha funny' },
+  { value: '🔥', label: 'Fire', keywords: 'hot lit flame youth' },
+  { value: '🥳', label: 'Party Face', keywords: 'celebrate birthday' },
+  { value: '🦄', label: 'Magic Unicorn', keywords: 'kids child unicorn rainbow' },
+  { value: '🦖', label: 'Happy Dino', keywords: 'kids child dinosaur play' },
+  { value: '🐶', label: 'Cute Puppy', keywords: 'kids puppy dog pet' },
+  { value: '🎧', label: 'Vibing', keywords: 'music headphones youth chill' },
+  { value: '👑', label: 'Iconic', keywords: 'crown queen king youth' },
+  { value: '👍', label: 'Thumbs Up', keywords: 'ok yes good' },
+  { value: '😍', label: 'Heart Eyes', keywords: 'love adore couple' },
+  { value: '☕', label: 'Coffee Time', keywords: 'adult work morning coffee' },
+  { value: '🤝', label: 'Agreed', keywords: 'adult work deal handshake' },
+  { value: '😭', label: 'Big Cry', keywords: 'sad tears' },
+  { value: '🤯', label: 'Mind Blown', keywords: 'whoa shock' },
+  { value: '🙏', label: 'Thank You', keywords: 'please pray thanks' },
+  { value: '💯', label: '100 Percent', keywords: 'win perfect' },
+  { value: '🚀', label: 'Rocket Launch', keywords: 'go ship fast kids' },
+  { value: '👏', label: 'Applause', keywords: 'clap bravo' },
+  { value: '❤️🥰', label: 'Big Love', keywords: 'love sweet care couple' },
+  { value: '💞💋', label: 'Forever Kiss', keywords: 'couple lover kiss romance' },
+  { value: '😂🤣', label: 'Crack Up', keywords: 'laugh funny lol' },
+  { value: '🔥💯', label: 'On Fire', keywords: 'lit epic win youth' },
+  { value: '🎉🥳', label: 'Celebrate!', keywords: 'party congrats yay' },
+  { value: '🌈🦄', label: 'Kids Magic', keywords: 'kids rainbow unicorn fun' },
+  { value: '✨🌟', label: 'Sparkle', keywords: 'shine magic star' },
+  { value: '😴💤', label: 'Sleepy', keywords: 'goodnight tired' },
 ];
 
 export interface EmojiCatalogItem {
@@ -45,25 +114,48 @@ export const EMOJI_PICKER_CATEGORIES: Array<{
     icon: '😊',
     items: [
       { char: '😀', name: 'grin smile happy' },
+      { char: '😄', name: 'smile joy happy' },
       { char: '😂', name: 'laugh joy lol' },
       { char: '🤣', name: 'rofl haha funny' },
       { char: '😊', name: 'blush warm smile' },
+      { char: '😇', name: 'angel innocent' },
+      { char: '😉', name: 'wink flirt' },
       { char: '😍', name: 'heart eyes love' },
       { char: '🥰', name: 'adore love hearts' },
+      { char: '😘', name: 'kiss blow love' },
+      { char: '😋', name: 'yum tasty tongue' },
+      { char: '😜', name: 'crazy wink tongue' },
+      { char: '🤪', name: 'zany silly goofy' },
       { char: '😎', name: 'cool sunglasses' },
       { char: '🤩', name: 'star struck wow' },
       { char: '🥳', name: 'party celebrate' },
-      { char: '😇', name: 'angel innocent' },
-      { char: '🤔', name: 'think hmm' },
+      { char: '😏', name: 'smirk sly' },
+      { char: '😌', name: 'relieved calm' },
+      { char: '🤗', name: 'hug warm' },
+      { char: '😅', name: 'sweat oops awkward' },
+    ],
+  },
+  {
+    id: 'moods',
+    label: 'Moods',
+    icon: '🤯',
+    items: [
+      { char: '🤔', name: 'think hmm wonder' },
       { char: '😮', name: 'surprised wow' },
+      { char: '😲', name: 'astonished shock' },
+      { char: '🤯', name: 'mind blown shock' },
+      { char: '🥺', name: 'pleading puppy eyes sorry' },
       { char: '😢', name: 'cry sad tear' },
       { char: '😭', name: 'sob crying' },
+      { char: '😤', name: 'huff proud angry' },
+      { char: '😡', name: 'angry mad' },
+      { char: '😱', name: 'scream fear omg' },
       { char: '😴', name: 'sleep tired night' },
-      { char: '🤯', name: 'mind blown shock' },
-      { char: '🤗', name: 'hug warm' },
-      { char: '😉', name: 'wink flirt' },
-      { char: '😌', name: 'relieved calm' },
-      { char: '😅', name: 'sweat oops' },
+      { char: '🫠', name: 'melting hot awkward' },
+      { char: '🙄', name: 'eye roll whatever' },
+      { char: '😬', name: 'grimace yikes' },
+      { char: '🤐', name: 'zip secret quiet' },
+      { char: '🤧', name: 'sneeze tissue sick' },
     ],
   },
   {
@@ -74,34 +166,137 @@ export const EMOJI_PICKER_CATEGORIES: Array<{
       { char: '👍', name: 'thumbs up ok yes' },
       { char: '👎', name: 'thumbs down no' },
       { char: '🙏', name: 'pray please thanks' },
-      { char: '👏', name: 'clap applause' },
+      { char: '👏', name: 'clap applause bravo' },
       { char: '🙌', name: 'hands celebrate hooray' },
+      { char: '🫶', name: 'heart hands love' },
       { char: '🤝', name: 'handshake deal agree' },
       { char: '👋', name: 'wave hi hello bye' },
       { char: '✌️', name: 'peace victory' },
       { char: '🤞', name: 'crossed fingers luck' },
       { char: '👌', name: 'ok perfect' },
+      { char: '🤙', name: 'call me hang loose' },
       { char: '💪', name: 'strong muscle gym' },
       { char: '🫡', name: 'salute respect' },
+      { char: '☝️', name: 'point up idea' },
+      { char: '✍️', name: 'write note' },
     ],
   },
   {
     id: 'hearts',
-    label: 'Hearts & Vibes',
+    label: 'Hearts',
     icon: '💚',
     items: [
       { char: '❤️', name: 'red heart love' },
-      { char: '💚', name: 'green heart clearline messenger' },
-      { char: '🩵', name: 'blue heart' },
+      { char: '💚', name: 'green heart clearline' },
+      { char: '🩵', name: 'light blue heart' },
+      { char: '💙', name: 'blue heart' },
       { char: '💜', name: 'purple heart' },
+      { char: '🩷', name: 'pink heart' },
       { char: '💖', name: 'sparkling heart' },
+      { char: '💗', name: 'growing heart' },
+      { char: '💓', name: 'beating heart' },
+      { char: '💞', name: 'revolving hearts' },
+      { char: '🤍', name: 'white heart' },
+      { char: '💔', name: 'broken heart' },
+    ],
+  },
+  {
+    id: 'celebrate',
+    label: 'Party & Fire',
+    icon: '🎉',
+    items: [
       { char: '🔥', name: 'fire hot lit' },
       { char: '✨', name: 'sparkles shine magic' },
       { char: '💯', name: 'hundred perfect win' },
       { char: '🎉', name: 'party popper confetti' },
       { char: '🎊', name: 'confetti celebration' },
       { char: '🏆', name: 'trophy winner champion' },
+      { char: '🥇', name: 'gold medal first' },
+      { char: '👑', name: 'crown king queen' },
+      { char: '⚡', name: 'lightning energy fast' },
+      { char: '💥', name: 'boom explosion' },
       { char: '🚀', name: 'rocket launch go' },
+      { char: '🎈', name: 'balloon party' },
+      { char: '🎁', name: 'gift present' },
+      { char: '🎶', name: 'music notes song' },
+    ],
+  },
+  {
+    id: 'animals',
+    label: 'Cute & Nature',
+    icon: '🐱',
+    items: [
+      { char: '🐱', name: 'cat cute meow' },
+      { char: '🐶', name: 'dog puppy cute' },
+      { char: '🐻', name: 'bear hug cute' },
+      { char: '🦊', name: 'fox clever' },
+      { char: '🐸', name: 'frog ribbit chill' },
+      { char: '🦋', name: 'butterfly pretty' },
+      { char: '🌸', name: 'cherry blossom flower' },
+      { char: '🌹', name: 'rose flower love' },
+      { char: '💐', name: 'flowers bouquet gift' },
+      { char: '🍀', name: 'four leaf clover luck' },
+      { char: '🌟', name: 'star bright' },
+      { char: '☀️', name: 'sun morning weather' },
+      { char: '🌙', name: 'moon night' },
+      { char: '🌈', name: 'rainbow hope' },
+    ],
+  },
+  {
+    id: 'couples',
+    label: 'Couples & Love',
+    icon: '💞',
+    items: [
+      { char: '💑', name: 'couple love date' },
+      { char: '💋', name: 'kiss lips romance' },
+      { char: '🫂', name: 'hug embrace cuddle' },
+      { char: '💌', name: 'love letter romance' },
+      { char: '💐', name: 'flowers bouquet gift' },
+      { char: '🌹', name: 'rose flower valentine' },
+      { char: '💍', name: 'ring promise engaged' },
+      { char: '🥂', name: 'cheers toast date night' },
+      { char: '🫶', name: 'heart hands love' },
+      { char: '😘', name: 'blow kiss sweet' },
+      { char: '🥰', name: 'adore crush blush' },
+      { char: '😍', name: 'heart eyes adore' },
+    ],
+  },
+  {
+    id: 'kids',
+    label: 'Kids & Fun',
+    icon: '🧸',
+    items: [
+      { char: '🧸', name: 'teddy bear toy kids' },
+      { char: '🦄', name: 'unicorn magic kids' },
+      { char: '🦖', name: 'dinosaur dino kids' },
+      { char: '🌈', name: 'rainbow bright kids' },
+      { char: '🎈', name: 'balloon party kids' },
+      { char: '🍭', name: 'lollipop candy kids' },
+      { char: '🍦', name: 'ice cream sweet kids' },
+      { char: '🐶', name: 'puppy dog pet kids' },
+      { char: '🐣', name: 'chick cute kids' },
+      { char: '🚀', name: 'rocket space kids' },
+      { char: '🛸', name: 'ufo space toy kids' },
+      { char: '🎨', name: 'paint art draw kids' },
+    ],
+  },
+  {
+    id: 'adults',
+    label: 'Adults & Work',
+    icon: '💼',
+    items: [
+      { char: '💼', name: 'briefcase work office adult' },
+      { char: '💻', name: 'laptop work tech adult' },
+      { char: '☕', name: 'coffee morning work adult' },
+      { char: '📅', name: 'calendar schedule meeting adult' },
+      { char: '✅', name: 'check done approved adult' },
+      { char: '🤝', name: 'handshake deal agree adult' },
+      { char: '📞', name: 'phone call work adult' },
+      { char: '✈️', name: 'flight travel work trip adult' },
+      { char: '🌴', name: 'vacation weekend relax adult' },
+      { char: '🏡', name: 'home house family adult' },
+      { char: '🧘', name: 'calm relax focus adult' },
+      { char: '🍷', name: 'wine dinner evening adult' },
     ],
   },
   {
@@ -110,17 +305,19 @@ export const EMOJI_PICKER_CATEGORIES: Array<{
     icon: '☕',
     items: [
       { char: '☕', name: 'coffee morning cafe' },
+      { char: '🍵', name: 'tea green match' },
       { char: '🍕', name: 'pizza food dinner' },
       { char: '🍔', name: 'burger lunch' },
+      { char: '🌮', name: 'taco food' },
+      { char: '🍰', name: 'cake dessert' },
       { char: '🎂', name: 'cake birthday' },
-      { char: '💐', name: 'flowers bouquet gift' },
-      { char: '🌟', name: 'star bright' },
-      { char: '☀️', name: 'sun morning weather' },
-      { char: '🌙', name: 'moon night' },
-      { char: '🌧️', name: 'rain weather' },
+      { char: '🍦', name: 'ice cream sweet' },
+      { char: '🍿', name: 'popcorn movie' },
+      { char: '🥂', name: 'cheers toast celebrate' },
       { char: '📍', name: 'pin location map' },
       { char: '📞', name: 'phone call' },
       { char: '🔒', name: 'lock security privacy' },
+      { char: '✈️', name: 'plane travel trip' },
     ],
   },
 ];
@@ -134,7 +331,7 @@ export function getRecentEmojis(): string[] {
     if (!raw) return ['👍', '❤️', '😂', '🙏', '🔥', '🎉'];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed.filter((e): e is string => typeof e === 'string').slice(0, 12);
+      return parsed.filter((e): e is string => typeof e === 'string').slice(0, 14);
     }
   } catch {
     // Fallback
@@ -144,7 +341,7 @@ export function getRecentEmojis(): string[] {
 
 export function recordRecentEmoji(emoji: string): string[] {
   if (typeof window === 'undefined' || !emoji) return [];
-  const next = [emoji, ...getRecentEmojis().filter((e) => e !== emoji)].slice(0, 12);
+  const next = [emoji, ...getRecentEmojis().filter((e) => e !== emoji)].slice(0, 14);
   try {
     window.localStorage.setItem(RECENT_EMOJIS_KEY, JSON.stringify(next));
   } catch {
@@ -200,26 +397,27 @@ export const AnimatedEmojiReactionsBar: React.FC<AnimatedEmojiReactionsBarProps>
       const batch = ++seqRef.current;
       const now = Date.now();
       const offsets = [
-        { dx: -22, dy: -38, rotate: -22, scale: 0.95 },
-        { dx: 0, dy: -50, rotate: 6, scale: 1.2 },
-        { dx: 22, dy: -36, rotate: 24, scale: 0.95 },
-        { dx: -10, dy: -26, rotate: -10, scale: 0.8 },
+        { dx: -24, dy: -40, rotate: -24, scale: 0.95 },
+        { dx: 0, dy: -54, rotate: 6, scale: 1.24 },
+        { dx: 24, dy: -38, rotate: 24, scale: 0.95 },
+        { dx: -12, dy: -28, rotate: -10, scale: 0.8 },
+        { dx: 12, dy: -24, rotate: 14, scale: 0.78 },
       ];
       const nextParticles: ParticleItem[] = offsets.map((cfg, idx) => ({
         id: `rxp_${batch}_${idx}_${now}`,
         emoji,
         ...cfg,
       }));
-      setParticles((prev) => [...prev.slice(-6), ...nextParticles]);
+      setParticles((prev) => [...prev.slice(-8), ...nextParticles]);
       window.setTimeout(() => {
         setParticles((prev) =>
           prev.filter((p) => !nextParticles.some((np) => np.id === p.id))
         );
-      }, 650);
+      }, 680);
     }
     window.setTimeout(() => {
       setBurstingEmoji((curr) => (curr === emoji ? null : curr));
-    }, 450);
+    }, 480);
   };
 
   return (
@@ -243,7 +441,7 @@ export const AnimatedEmojiReactionsBar: React.FC<AnimatedEmojiReactionsBarProps>
                   rotate: p.rotate,
                 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.62, ease: 'easeOut' }}
+                transition={{ duration: 0.65, ease: 'easeOut' }}
                 className="absolute text-base select-none drop-shadow-xs"
               >
                 {p.emoji}
@@ -255,7 +453,7 @@ export const AnimatedEmojiReactionsBar: React.FC<AnimatedEmojiReactionsBarProps>
 
       <motion.div
         layout={animateRich}
-        className={`flex flex-wrap items-center gap-1.5 ${
+        className={`flex flex-wrap items-center gap-1 ${
           align === 'end' ? 'justify-end' : 'justify-start'
         }`}
       >
@@ -276,30 +474,33 @@ export const AnimatedEmojiReactionsBar: React.FC<AnimatedEmojiReactionsBarProps>
                   triggerBurst(emoji);
                   void onToggleReaction(emoji);
                 }}
-                initial={animateRich ? { scale: 0.55, opacity: 0 } : false}
-                animate={{ scale: 1, opacity: 1 }}
+                initial={animateRich ? { scale: 0.5, opacity: 0, y: 4 } : false}
+                animate={{ scale: 1, opacity: 1, y: 0 }}
                 exit={animateRich ? { scale: 0.45, opacity: 0 } : undefined}
-                whileHover={animateRich ? { scale: 1.09, y: -1 } : undefined}
-                whileTap={animateRich ? { scale: 0.86 } : undefined}
-                transition={{ type: 'spring', stiffness: 460, damping: 24 }}
+                whileHover={animateRich ? { scale: 1.12, y: -1.5 } : undefined}
+                whileTap={animateRich ? { scale: 0.85 } : undefined}
+                transition={{ type: 'spring', stiffness: 480, damping: 24 }}
                 aria-label={`Toggle ${emoji} reaction (${uids.length})`}
                 aria-pressed={reactedByMe}
+                title={reactedByMe ? `Tap to remove ${emoji}` : `Tap to react with ${emoji}`}
                 className={`${
                   compact ? 'min-h-[26px] px-2 text-xs' : 'min-h-[30px] px-2.5 text-xs'
                 } inline-flex items-center gap-1 rounded-full border transition-colors cursor-pointer disabled:opacity-60 ${
                   reactedByMe
-                    ? 'border-emerald-500/60 bg-emerald-500/18 text-emerald-700 dark:text-emerald-200 font-semibold shadow-xs'
-                    : 'border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-[#151D28]/95 text-slate-700 dark:text-slate-200 hover:border-emerald-500/40'
+                    ? 'border-[#00A884]/70 bg-[#E7FCEB] dark:bg-[#005C4B]/90 text-[#008069] dark:text-[#D9FDD3] font-semibold shadow-sm'
+                    : 'border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-[#202C33]/95 text-slate-700 dark:text-slate-200 hover:border-[#00A884]/50 shadow-xs'
                 }`}
               >
                 <motion.span
                   animate={
                     animateRich && isBurst
-                      ? { scale: [1, 1.6, 0.92, 1.12, 1], rotate: [0, -16, 16, -6, 0] }
+                      ? { scale: [1, 1.65, 0.9, 1.15, 1], rotate: [0, -16, 16, -6, 0] }
                       : { scale: 1, rotate: 0 }
                   }
-                  transition={{ duration: 0.45 }}
-                  className="inline-block leading-none text-sm select-none"
+                  transition={{ duration: 0.46 }}
+                  className={`inline-block leading-none text-sm select-none ${
+                    animateRich && reactedByMe ? getEmojiAnimationClass(emoji) : ''
+                  }`}
                 >
                   {emoji}
                 </motion.span>
@@ -364,7 +565,9 @@ export const AnimatedEmojiPickerTray: React.FC<AnimatedEmojiPickerTrayProps> = (
               initial={animateRich ? { opacity: 0, y: 6 } : false}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: animateRich ? idx * 0.02 : 0, type: 'spring', stiffness: 420 }}
-              whileHover={animateRich ? { scale: 1.28, y: -3, rotate: idx % 2 === 0 ? -8 : 8 } : undefined}
+              whileHover={
+                animateRich ? { scale: 1.28, y: -3, rotate: idx % 2 === 0 ? -8 : 8 } : undefined
+              }
               whileTap={animateRich ? { scale: 0.85 } : undefined}
               onClick={() => void onSelectEmoji(emoji)}
               aria-label={`React with ${emoji}`}
@@ -426,30 +629,63 @@ export const AnimatedEmojiPickerTray: React.FC<AnimatedEmojiPickerTrayProps> = (
   );
 };
 
-interface DoubleTapHeartBurstProps {
+interface MessageReactionBurstProps {
   visible: boolean;
   emoji?: string;
+  burstKey?: number | string;
 }
 
-export const DoubleTapHeartBurst: React.FC<DoubleTapHeartBurstProps> = ({
+const BURST_PARTICLE_ANGLES = [
+  { x: -34, y: -28, r: -22, s: 0.72 },
+  { x: 34, y: -26, r: 22, s: 0.72 },
+  { x: -26, y: 24, r: -14, s: 0.65 },
+  { x: 26, y: 22, r: 16, s: 0.65 },
+  { x: 0, y: -40, r: 8, s: 0.78 },
+];
+
+export const MessageReactionBurst: React.FC<MessageReactionBurstProps> = ({
   visible,
   emoji = '❤️',
+  burstKey = 'burst',
 }) => {
   const prefersReduced = useReducedMotion();
   return (
     <AnimatePresence>
       {visible && (
         <motion.div
+          key={`${burstKey}-${emoji}`}
           initial={prefersReduced ? { opacity: 0.9 } : { opacity: 0, scale: 0.4, rotate: -14 }}
           animate={
             prefersReduced
               ? { opacity: [0.9, 1, 0] }
-              : { opacity: [0, 1, 1, 0], scale: [0.5, 1.45, 1.2, 0.9], rotate: [-14, 10, -4, 0] }
+              : {
+                  opacity: [0, 1, 1, 0],
+                  scale: [0.45, 1.5, 1.18, 0.9],
+                  rotate: [-14, 10, -4, 0],
+                }
           }
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.7, ease: 'easeOut' }}
+          transition={{ duration: 0.74, ease: 'easeOut' }}
           className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
         >
+          {!prefersReduced &&
+            BURST_PARTICLE_ANGLES.map((cfg, idx) => (
+              <motion.span
+                key={idx}
+                initial={{ opacity: 0.95, x: 0, y: 0, scale: 0.35, rotate: 0 }}
+                animate={{
+                  opacity: [0.95, 1, 0],
+                  x: cfg.x,
+                  y: cfg.y,
+                  scale: [0.45, cfg.s, 0.5],
+                  rotate: cfg.r,
+                }}
+                transition={{ duration: 0.68, ease: 'easeOut' }}
+                className="absolute text-xl select-none drop-shadow-sm"
+              >
+                {emoji}
+              </motion.span>
+            ))}
           <span className="text-5xl drop-shadow-lg select-none">{emoji}</span>
         </motion.div>
       )}
@@ -457,29 +693,101 @@ export const DoubleTapHeartBurst: React.FC<DoubleTapHeartBurstProps> = ({
   );
 };
 
+export const DoubleTapHeartBurst = MessageReactionBurst;
+
+interface AnimatedSoloEmojisProps {
+  emojis: string[];
+  animated?: boolean;
+  align?: 'start' | 'end';
+}
+
+export const AnimatedSoloEmojis: React.FC<AnimatedSoloEmojisProps> = ({
+  emojis,
+  animated = true,
+  align = 'start',
+}) => {
+  const prefersReduced = useReducedMotion();
+  const canAnimate = animated && !prefersReduced;
+  const [replayCount, setReplayCount] = useState(0);
+  const single = emojis.length === 1;
+
+  return (
+    <div
+      key={replayCount}
+      onClick={
+        canAnimate
+          ? () => {
+              setReplayCount((c) => c + 1);
+            }
+          : undefined
+      }
+      title={canAnimate ? 'Tap to replay animation' : undefined}
+      className={`inline-flex items-center gap-1.5 py-0.5 select-none ${
+        align === 'end' ? 'justify-end' : 'justify-start'
+      }`}
+    >
+      {emojis.map((em, idx) => (
+        <motion.span
+          key={`${em}-${idx}`}
+          initial={canAnimate ? { scale: 0.55, opacity: 0, y: 6 } : false}
+          animate={{ scale: 1, opacity: 1, y: 0 }}
+          transition={{
+            type: 'spring',
+            stiffness: 420,
+            damping: 18,
+            delay: canAnimate ? idx * 0.05 : 0,
+          }}
+          whileTap={canAnimate ? { scale: 1.25 } : undefined}
+          style={canAnimate ? { animationDelay: `${idx * 140}ms` } : undefined}
+          className={`leading-none drop-shadow-sm ${
+            single ? 'text-[52px] sm:text-[58px]' : 'text-[38px] sm:text-[42px]'
+          } ${canAnimate ? getEmojiAnimationClass(em) : ''}`}
+        >
+          {em}
+        </motion.span>
+      ))}
+    </div>
+  );
+};
+
 interface EmojiAndStickerPickerProps {
+  initialTab?: 'emoji' | 'animated' | 'stickers' | 'gifs';
   allowStickers?: boolean;
   animationsEnabled?: boolean;
   onSelectEmoji: (emoji: string) => void;
+  onSendAnimatedEmoji?: (emoji: string) => void | Promise<void>;
   onSelectSticker?: (sticker: StickerDefinition) => void;
+  onSelectGif?: (gif: GifDefinition) => void;
   onClose?: () => void;
 }
 
 export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
+  initialTab = 'emoji',
   allowStickers = true,
   animationsEnabled = true,
   onSelectEmoji,
+  onSendAnimatedEmoji,
   onSelectSticker,
+  onSelectGif,
   onClose,
 }) => {
   const prefersReduced = useReducedMotion();
   const animateRich = animationsEnabled && !prefersReduced;
-  const [activeTab, setActiveTab] = useState<'emoji' | 'stickers'>('emoji');
+  const [activeTab, setActiveTab] = useState<'emoji' | 'animated' | 'stickers' | 'gifs'>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('all');
-  const [activePack, setActivePack] = useState<'all' | StickerPack['id']>('all');
+  const [activePack, setActivePack] = useState<'all' | 'favorites' | StickerPack['id']>('all');
+  const [activeGifCat, setActiveGifCat] = useState<'all' | GifCategoryId>('all');
   const [recentEmojis, setRecentEmojis] = useState<string[]>(() => getRecentEmojis());
   const [recentStickerIds, setRecentStickerIds] = useState<string[]>(() => getRecentStickerIds());
+  const [recentGifIds, setRecentGifIds] = useState<string[]>(() => getRecentGifIds());
+  const [favoriteStickerIds, setFavoriteStickerIds] = useState<string[]>(() =>
+    getFavoriteStickerIds()
+  );
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -500,10 +808,22 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
       .filter((cat) => cat.items.length > 0);
   }, [activeCategory, normalizedQuery]);
 
+  const filteredAnimatedCombos = useMemo(() => {
+    if (!normalizedQuery) return ANIMATED_QUICK_COMBOS;
+    return ANIMATED_QUICK_COMBOS.filter(
+      (item) =>
+        item.label.toLowerCase().includes(normalizedQuery) ||
+        item.keywords.toLowerCase().includes(normalizedQuery) ||
+        item.value.includes(normalizedQuery)
+    );
+  }, [normalizedQuery]);
+
   const filteredStickers = useMemo(() => {
     const base =
       activePack === 'all'
         ? STICKER_CATALOG
+        : activePack === 'favorites'
+        ? STICKER_CATALOG.filter((st) => favoriteStickerIds.includes(st.id))
         : STICKER_CATALOG.filter((st) => st.packId === activePack);
     if (!normalizedQuery) return base;
     return base.filter(
@@ -512,7 +832,21 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
         st.caption.toLowerCase().includes(normalizedQuery) ||
         st.keywords.some((kw) => kw.includes(normalizedQuery))
     );
-  }, [activePack, normalizedQuery]);
+  }, [activePack, favoriteStickerIds, normalizedQuery]);
+
+  const filteredGifs = useMemo(() => {
+    const base =
+      activeGifCat === 'all'
+        ? GIF_CATALOG
+        : GIF_CATALOG.filter((gif) => gif.category === activeGifCat);
+    if (!normalizedQuery) return base;
+    return base.filter(
+      (gif) =>
+        gif.title.toLowerCase().includes(normalizedQuery) ||
+        gif.subtitle.toLowerCase().includes(normalizedQuery) ||
+        gif.keywords.some((kw) => kw.includes(normalizedQuery))
+    );
+  }, [activeGifCat, normalizedQuery]);
 
   const recentStickerDefs = useMemo(
     () =>
@@ -522,17 +856,26 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
     [recentStickerIds]
   );
 
-  const effectiveTab = allowStickers ? activeTab : 'emoji';
+  const recentGifDefs = useMemo(
+    () =>
+      recentGifIds
+        .map((id) => GIF_CATALOG.find((g) => g.id === id))
+        .filter((g): g is GifDefinition => Boolean(g)),
+    [recentGifIds]
+  );
+
+  const effectiveTab: 'emoji' | 'animated' | 'stickers' | 'gifs' =
+    !allowStickers && (activeTab === 'stickers' || activeTab === 'gifs') ? 'emoji' : activeTab;
 
   return (
     <div className="mb-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#171F2C] p-3 shadow-lg">
       {/* Header tabs + Search */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-        <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#111722] p-0.5">
+        <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#111722] p-0.5 overflow-x-auto max-w-full">
           <button
             type="button"
             onClick={() => setActiveTab('emoji')}
-            className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               effectiveTab === 'emoji'
                 ? 'bg-emerald-500 text-slate-950 shadow-xs'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -541,11 +884,25 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
             <Smile className="h-3.5 w-3.5" />
             Emoji
           </button>
+          {onSendAnimatedEmoji && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('animated')}
+              className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                effectiveTab === 'animated'
+                  ? 'bg-emerald-500 text-slate-950 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Animated
+            </button>
+          )}
           {allowStickers && onSelectSticker && (
             <button
               type="button"
               onClick={() => setActiveTab('stickers')}
-              className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                 effectiveTab === 'stickers'
                   ? 'bg-emerald-500 text-slate-950 shadow-xs'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -555,16 +912,38 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
               Stickers
             </button>
           )}
+          {allowStickers && onSelectGif && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('gifs')}
+              className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                effectiveTab === 'gifs'
+                  ? 'bg-emerald-500 text-slate-950 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Film className="h-3.5 w-3.5" />
+              GIFs
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center gap-1.5 flex-1 min-w-[160px] max-w-[260px]">
+        <div className="flex items-center gap-1.5 flex-1 min-w-[150px] max-w-[260px]">
           <div className="relative flex-1">
             <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={effectiveTab === 'stickers' ? 'Search stickers...' : 'Search emoji...'}
+              placeholder={
+                effectiveTab === 'gifs'
+                  ? 'Search animated GIFs...'
+                  : effectiveTab === 'stickers'
+                  ? 'Search animated stickers...'
+                  : effectiveTab === 'animated'
+                  ? 'Search animated emoji...'
+                  : 'Search emoji...'
+              }
               className="w-full h-9 pl-8 pr-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101621] text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
             />
             {searchQuery && (
@@ -632,7 +1011,7 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
                     <motion.button
                       key={`rec-${emoji}`}
                       type="button"
-                      whileHover={animateRich ? { scale: 1.18, y: -1 } : undefined}
+                      whileHover={animateRich ? { scale: 1.24, y: -2 } : undefined}
                       whileTap={animateRich ? { scale: 0.88 } : undefined}
                       onClick={() => {
                         setRecentEmojis(recordRecentEmoji(emoji));
@@ -661,7 +1040,7 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
                         key={`${cat.id}-${item.char}`}
                         type="button"
                         title={item.name}
-                        whileHover={animateRich ? { scale: 1.18, y: -1 } : undefined}
+                        whileHover={animateRich ? { scale: 1.24, y: -2 } : undefined}
                         whileTap={animateRich ? { scale: 0.88 } : undefined}
                         onClick={() => {
                           setRecentEmojis(recordRecentEmoji(item.char));
@@ -678,6 +1057,133 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
             )}
           </div>
         </div>
+      ) : effectiveTab === 'animated' ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-0.5">
+            <span>Tap any animated emoji or combo to send immediately</span>
+          </div>
+          <div className="max-h-56 overflow-y-auto pr-1">
+            {filteredAnimatedCombos.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 py-5 text-center">
+                No matching animated emoji found.
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                {filteredAnimatedCombos.map((item) => {
+                  const firstChar = Array.from(item.value)[0] || item.value;
+                  return (
+                    <motion.button
+                      key={item.value}
+                      type="button"
+                      whileHover={animateRich ? { scale: 1.07, y: -2 } : undefined}
+                      whileTap={animateRich ? { scale: 0.9 } : undefined}
+                      onClick={() => {
+                        setRecentEmojis(recordRecentEmoji(firstChar));
+                        void onSendAnimatedEmoji?.(item.value);
+                      }}
+                      title={`Send ${item.label}`}
+                      className="min-h-[68px] p-2 rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/70 dark:bg-[#101621]/70 hover:border-emerald-500/50 hover:bg-emerald-500/5 flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <span
+                        className={`text-2xl leading-none select-none ${
+                          animateRich ? getEmojiAnimationClass(firstChar) : ''
+                        }`}
+                      >
+                        {item.value}
+                      </span>
+                      <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-full">
+                        {item.label}
+                      </span>
+                    </motion.button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : effectiveTab === 'gifs' ? (
+        <div className="space-y-2.5">
+          {/* GIF Category Pills */}
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveGifCat('all')}
+              className={`h-8 px-2.5 rounded-lg text-xs font-medium shrink-0 cursor-pointer transition-colors ${
+                activeGifCat === 'all'
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
+                  : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              All ({GIF_CATALOG.length})
+            </button>
+            {GIF_CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setActiveGifCat(cat.id)}
+                className={`h-8 px-2.5 rounded-lg text-xs font-medium shrink-0 inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  activeGifCat === cat.id
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
+                    : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span>{cat.badgeEmoji}</span>
+                <span>{cat.title}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="max-h-60 overflow-y-auto space-y-3 pr-1">
+            {!normalizedQuery && activeGifCat === 'all' && recentGifDefs.length > 0 && (
+              <div>
+                <p className="text-[11px] font-semibold text-slate-400 mb-1.5">Recently Sent GIFs</p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {recentGifDefs.map((gif) => (
+                    <motion.button
+                      key={`recent-gif-${gif.id}`}
+                      type="button"
+                      whileHover={animateRich ? { scale: 1.03, y: -1 } : undefined}
+                      whileTap={animateRich ? { scale: 0.96 } : undefined}
+                      onClick={() => {
+                        setRecentGifIds(recordRecentGifId(gif.id));
+                        onSelectGif?.(gif);
+                      }}
+                      title={`Send GIF: ${gif.title}`}
+                      className="cursor-pointer rounded-xl overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                    >
+                      <AnimatedGifCard gif={gif} size="picker" animated={animateRich} />
+                    </motion.button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {filteredGifs.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 py-5 text-center">
+                No matching animated GIFs found.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {filteredGifs.map((gif) => (
+                  <motion.button
+                    key={gif.id}
+                    type="button"
+                    whileHover={animateRich ? { scale: 1.03, y: -1 } : undefined}
+                    whileTap={animateRich ? { scale: 0.96 } : undefined}
+                    onClick={() => {
+                      setRecentGifIds(recordRecentGifId(gif.id));
+                      onSelectGif?.(gif);
+                    }}
+                    title={`Send GIF: ${gif.title}`}
+                    className="cursor-pointer rounded-xl overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                  >
+                    <AnimatedGifCard gif={gif} size="picker" animated={animateRich} />
+                  </motion.button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       ) : (
         <div className="space-y-2.5">
           {/* Pack tabs */}
@@ -691,7 +1197,19 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
                   : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              All Packs
+              All ({STICKER_CATALOG.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActivePack('favorites')}
+              className={`h-8 px-2.5 rounded-lg text-xs font-medium shrink-0 inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                activePack === 'favorites'
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
+                  : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Star className="h-3 w-3 text-amber-500 fill-amber-500" />
+              <span>Favorites</span>
             </button>
             {STICKER_PACKS.map((pack) => (
               <button
@@ -728,7 +1246,12 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
                       title={st.label}
                       className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex flex-col items-center justify-center cursor-pointer"
                     >
-                      <StickerGraphic stickerId={st.id} size="md" labelFallback={st.caption} />
+                      <StickerGraphic
+                        stickerId={st.id}
+                        size="md"
+                        labelFallback={st.caption}
+                        animated={animateRich}
+                      />
                     </motion.button>
                   ))}
                 </div>
@@ -737,26 +1260,53 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
 
             {filteredStickers.length === 0 ? (
               <p className="text-xs text-slate-500 dark:text-slate-400 py-5 text-center">
-                No matching stickers found.
+                {activePack === 'favorites'
+                  ? 'Tap the star icon on any sticker to save it to Favorites.'
+                  : 'No matching animated stickers found.'}
               </p>
             ) : (
               <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-                {filteredStickers.map((st) => (
-                  <motion.button
-                    key={st.id}
-                    type="button"
-                    whileHover={animateRich ? { scale: 1.07, y: -2 } : undefined}
-                    whileTap={animateRich ? { scale: 0.92 } : undefined}
-                    onClick={() => {
-                      setRecentStickerIds(recordRecentStickerId(st.id));
-                      onSelectSticker?.(st);
-                    }}
-                    title={st.label}
-                    className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex flex-col items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <StickerGraphic stickerId={st.id} size="md" labelFallback={st.caption} />
-                  </motion.button>
-                ))}
+                {filteredStickers.map((st) => {
+                  const isFav = favoriteStickerIds.includes(st.id);
+                  return (
+                    <div key={st.id} className="group/stk relative">
+                      <motion.button
+                        type="button"
+                        whileHover={animateRich ? { scale: 1.07, y: -2 } : undefined}
+                        whileTap={animateRich ? { scale: 0.92 } : undefined}
+                        onClick={() => {
+                          setRecentStickerIds(recordRecentStickerId(st.id));
+                          onSelectSticker?.(st);
+                        }}
+                        title={`${st.label} (Tap to send)`}
+                        className="w-full p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex flex-col items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <StickerGraphic
+                          stickerId={st.id}
+                          size="md"
+                          labelFallback={st.caption}
+                          animated={animateRich}
+                        />
+                      </motion.button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFavoriteStickerIds(toggleFavoriteStickerId(st.id));
+                        }}
+                        aria-label={isFav ? `Unpin ${st.label}` : `Pin ${st.label} to favorites`}
+                        title={isFav ? 'Remove from Favorites' : 'Save to Favorites'}
+                        className={`absolute top-0.5 right-0.5 h-5 w-5 rounded-full flex items-center justify-center bg-white/90 dark:bg-slate-900/90 shadow-xs transition-opacity cursor-pointer ${
+                          isFav
+                            ? 'opacity-100 text-amber-500'
+                            : 'opacity-0 group-hover/stk:opacity-100 focus:opacity-100 text-slate-400 hover:text-amber-500'
+                        }`}
+                      >
+                        <Star className={`h-3 w-3 ${isFav ? 'fill-amber-500' : ''}`} />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -765,3 +1315,4 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
     </div>
   );
 };
+

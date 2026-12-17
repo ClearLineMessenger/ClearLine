@@ -33,7 +33,13 @@ import {
   unwrapRoomKey,
   wrapRoomKeyForMember,
 } from './crypto';
-import { db, handleFirestoreError, isFirestoreUnavailableError, OperationType } from './firebase';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isFirestoreUnavailableError,
+  OperationType,
+} from './firebase';
 import { clearOfflineMessagesForChat, sendEncryptedMessageBatch } from './offlineQueue';
 import {
   countWords,
@@ -343,24 +349,30 @@ export async function initializeUserIdentityAndProfile(
       handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}`);
     }
   } else {
-    // If profile was read from offline cache and appears to need a backfill/patch,
-    // verify against the live server copy first so stale cache never conflicts with
-    // immutable server fields (e.g., profileCreatedAtMs) or monotonic counters.
+    // If profile was read from offline cache, verify against the live server copy
+    // when backfilling or when required schema fields might be missing/stale.
     const needsServerCheck =
       loadedFromCache &&
       (Boolean(draftPhone && !existingProfile.phoneNumber) ||
         Boolean(claimedDraftUsername && !existingProfile.username) ||
         typeof existingProfile.profileCreatedAtMs !== 'number' ||
         typeof existingProfile.usernameChangeCount !== 'number' ||
+        typeof existingProfile.biometricEnabled !== 'boolean' ||
+        typeof existingProfile.pushEnabled !== 'boolean' ||
+        (existingProfile.themePreference !== 'dark' &&
+          existingProfile.themePreference !== 'light') ||
         existingProfile.username === '');
 
     let canSafelyPatch = !loadedFromCache;
+    let missingOnServer = false;
     if (needsServerCheck) {
       try {
         const freshSnap = await getDocFromServer(userRef);
         if (freshSnap.exists()) {
           existingProfile = freshSnap.data() as UserPrivateProfile;
           canSafelyPatch = true;
+        } else {
+          missingOnServer = true;
         }
       } catch {
         // Offline / server unreachable: keep cached profile and skip speculative backfill
@@ -368,7 +380,81 @@ export async function initializeUserIdentityAndProfile(
       }
     }
 
-    if (canSafelyPatch) {
+    if (missingOnServer) {
+      const recreatePayload: Record<string, unknown> = {
+        uid: user.uid,
+        email: email || existingProfile.email || `${user.uid}@clearline.local`,
+        displayName: existingProfile.displayName || defaultName,
+        usernameChangeCount: existingProfile.usernameChangeCount ?? 0,
+        profileCreatedAtMs: existingProfile.profileCreatedAtMs || Date.now(),
+        bio: existingProfile.bio || '',
+        socialLinks: Array.isArray(existingProfile.socialLinks) ? existingProfile.socialLinks : [],
+        statusMessage: existingProfile.statusMessage || 'Available on ClearLine',
+        locale: existingProfile.locale || browserLocale,
+        biometricEnabled: Boolean(existingProfile.biometricEnabled),
+        pushEnabled:
+          typeof existingProfile.pushEnabled === 'boolean'
+            ? existingProfile.pushEnabled
+            : typeof Notification !== 'undefined' && Notification.permission === 'granted',
+        typingIndicatorsEnabled: existingProfile.typingIndicatorsEnabled ?? true,
+        readReceiptsEnabled: existingProfile.readReceiptsEnabled ?? true,
+        onlineVisibility: existingProfile.onlineVisibility || draftVisibility,
+        onlineVisibleUids: Array.isArray(existingProfile.onlineVisibleUids)
+          ? existingProfile.onlineVisibleUids
+          : [],
+        onlineExceptUids: Array.isArray(existingProfile.onlineExceptUids)
+          ? existingProfile.onlineExceptUids
+          : [],
+        onlineShareMode:
+          existingProfile.onlineShareMode === 'everyone' ? 'everyone' : 'same_as_last_seen',
+        profileVisibility: existingProfile.profileVisibility || draftProfileVisibility,
+        profileVisibleUids: Array.isArray(existingProfile.profileVisibleUids)
+          ? existingProfile.profileVisibleUids
+          : [],
+        allowSearchByUsername: existingProfile.allowSearchByUsername ?? draftSearchUsername,
+        allowSearchByEmail: existingProfile.allowSearchByEmail ?? draftSearchEmail,
+        allowSearchByPhone: existingProfile.allowSearchByPhone ?? draftSearchPhone,
+        messagePermission: existingProfile.messagePermission || draftMessagePermission,
+        callPermission: existingProfile.callPermission || draftCallPermission,
+        groupInvitePermission: existingProfile.groupInvitePermission || draftGroupInvitePermission,
+        statusVisibility: existingProfile.statusVisibility || draftStatusVisibility,
+        statusVisibleUids: Array.isArray(existingProfile.statusVisibleUids)
+          ? existingProfile.statusVisibleUids
+          : [],
+        showSafetyNumberPublicly:
+          existingProfile.showSafetyNumberPublicly ?? draftShowSafetyNumberPublicly,
+        archivedChatIds: Array.isArray(existingProfile.archivedChatIds)
+          ? existingProfile.archivedChatIds
+          : [],
+        customContactLists: Array.isArray(existingProfile.customContactLists)
+          ? existingProfile.customContactLists
+          : [],
+        themePreference:
+          existingProfile.themePreference === 'light' || existingProfile.themePreference === 'dark'
+            ? existingProfile.themePreference
+            : defaultTheme,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (photoURL) recreatePayload.photoURL = photoURL;
+      if (draftPhone || existingProfile.phoneNumber) {
+        recreatePayload.phoneNumber = existingProfile.phoneNumber || draftPhone;
+      }
+      if (claimedDraftUsername || (existingProfile.username && isValidUsernameFormat(existingProfile.username))) {
+        recreatePayload.username = claimedDraftUsername || normalizeUsername(existingProfile.username || '');
+      }
+      try {
+        await setDoc(userRef, recreatePayload);
+        const createdSnap = await getDoc(userRef);
+        if (createdSnap.exists()) {
+          existingProfile = createdSnap.data() as UserPrivateProfile;
+        }
+      } catch (error) {
+        if (!isFirestoreUnavailableError(error)) {
+          handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}`);
+        }
+      }
+    } else if (canSafelyPatch) {
       const patch: Record<string, unknown> = {};
       if (draftPhone && !existingProfile.phoneNumber) {
         patch.phoneNumber = draftPhone;
@@ -378,7 +464,7 @@ export async function initializeUserIdentityAndProfile(
       } else if (existingProfile.username === '') {
         patch.username = deleteField();
       }
-      if (typeof existingProfile.profileCreatedAtMs !== 'number') {
+      if (typeof existingProfile.profileCreatedAtMs !== 'number' || existingProfile.profileCreatedAtMs <= 0) {
         const createdMs =
           typeof existingProfile.createdAt?.toMillis === 'function'
             ? existingProfile.createdAt.toMillis()
@@ -387,6 +473,19 @@ export async function initializeUserIdentityAndProfile(
       }
       if (typeof existingProfile.usernameChangeCount !== 'number') {
         patch.usernameChangeCount = 0;
+      }
+      if (typeof existingProfile.biometricEnabled !== 'boolean') {
+        patch.biometricEnabled = false;
+      }
+      if (typeof existingProfile.pushEnabled !== 'boolean') {
+        patch.pushEnabled =
+          typeof Notification !== 'undefined' && Notification.permission === 'granted';
+      }
+      if (
+        existingProfile.themePreference !== 'dark' &&
+        existingProfile.themePreference !== 'light'
+      ) {
+        patch.themePreference = defaultTheme;
       }
       if (Object.keys(patch).length > 0) {
         try {
@@ -768,7 +867,7 @@ export async function updateUserPreferences(
   }
 
   try {
-    await updateDoc(userRef, {
+    await updateUserDocWithRepair(uid, {
       ...sanitized,
       updatedAt: serverTimestamp(),
     });
@@ -780,6 +879,89 @@ export async function updateUserPreferences(
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
+async function updateUserDocWithRepair(
+  uid: string,
+  payload: Record<string, unknown>
+): Promise<void> {
+  const userRef = doc(db, 'users', uid);
+  try {
+    await updateDoc(userRef, payload);
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    const shouldCheckServer =
+      code === 'not-found' ||
+      code === 'permission-denied' ||
+      msg.includes('not found') ||
+      msg.includes('permission');
+    if (!shouldCheckServer) {
+      throw err;
+    }
+
+    const serverSnap = await getDocFromServer(userRef).catch(() => null);
+    if (serverSnap && !serverSnap.exists()) {
+      const currentUser = auth.currentUser;
+      if (currentUser && currentUser.uid === uid) {
+        const safePayload: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(payload)) {
+          if (k === 'updatedAt' || k === 'createdAt') continue;
+          if (v !== undefined) safePayload[k] = v;
+        }
+        await setDoc(userRef, {
+          uid,
+          email: (currentUser.email || `${uid}@clearline.local`).trim().toLowerCase(),
+          displayName: cleanDisplayName(currentUser),
+          biometricEnabled: false,
+          pushEnabled: typeof Notification !== 'undefined' && Notification.permission === 'granted',
+          themePreference: 'dark',
+          ...safePayload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      }
+      throw err;
+    }
+
+    if (serverSnap?.exists()) {
+      const existingData = serverSnap.data() as Record<string, unknown>;
+      const repairPatch: Record<string, unknown> = {};
+      if (existingData.username === '') {
+        repairPatch.username = deleteField();
+      } else if (
+        typeof existingData.username === 'string' &&
+        !/^[a-z0-9_]{3,24}$/.test(existingData.username)
+      ) {
+        const normalized = normalizeUsername(existingData.username);
+        repairPatch.username = isValidUsernameFormat(normalized) ? normalized : deleteField();
+      }
+      if (typeof existingData.biometricEnabled !== 'boolean') {
+        repairPatch.biometricEnabled = false;
+      }
+      if (typeof existingData.pushEnabled !== 'boolean') {
+        repairPatch.pushEnabled = false;
+      }
+      if (existingData.themePreference !== 'dark' && existingData.themePreference !== 'light') {
+        repairPatch.themePreference = 'dark';
+      }
+      if (existingData.photoURL === null) {
+        repairPatch.photoURL = deleteField();
+      }
+      if (Object.keys(repairPatch).length > 0) {
+        await updateDoc(userRef, {
+          ...repairPatch,
+          ...payload,
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      }
+    }
+
+    throw err;
   }
 }
 
@@ -1118,7 +1300,7 @@ export async function updateUserProfileAndDirectory(
 
   // Update private profile document first with exact error attribution
   try {
-    await updateDoc(userRef, userUpdate);
+    await updateUserDocWithRepair(uid, userUpdate);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
   }
@@ -2010,7 +2192,12 @@ export async function rewrapRoomKeyForMember(input: {
     const snap = await getDoc(targetMemberRef);
     if (snap.exists()) {
       const existing = snap.data() as Partial<ChatMember>;
+      const existingUids = Array.isArray(existing.memberUids) ? existing.memberUids : [];
+      const sameMembers =
+        existingUids.length === input.memberUids.length &&
+        input.memberUids.every((uid) => existingUids.includes(uid));
       if (
+        sameMembers &&
         existing.recipientPublicKeyFingerprint === targetFingerprint &&
         existing.wrappedRoomKeyCiphertext &&
         existing.wrappedRoomKeyIv
@@ -2051,8 +2238,9 @@ export async function resyncDirectChatRoomKey(input: {
   myPrivateKey: CryptoKey;
   myPublicKeyJwk: JsonWebKey;
   peer?: UserDirectoryEntry;
+  forceRotate?: boolean;
 }): Promise<CryptoKey> {
-  const { chat, me, myPrivateKey, myPublicKeyJwk } = input;
+  const { chat, me, myPrivateKey, myPublicKeyJwk, forceRotate } = input;
   const peerUid = chat.memberUids.find((uid) => uid !== me.uid);
   let peerEntry = input.peer;
   if (!peerEntry && peerUid) {
@@ -2062,7 +2250,11 @@ export async function resyncDirectChatRoomKey(input: {
     }
   }
 
-  const roomKey = await generateRoomKey();
+  // First try unwrapping the existing room key so prior encrypted history remains readable.
+  const existingKey = !forceRotate
+    ? await resolveRoomKeyForChat(chat, me.uid, myPrivateKey).catch(() => null)
+    : null;
+  const roomKey = existingKey || (await generateRoomKey());
   const myName = cleanDisplayName(me);
   const myFingerprint = await computeSafetyFingerprint(myPublicKeyJwk);
   const myWrapped = await wrapRoomKeyForMember(roomKey, myPrivateKey, myPublicKeyJwk);
@@ -3128,7 +3320,7 @@ export async function saveCustomContactLists(
     new Set(customContactLists.map((l) => l.trim().slice(0, 40)).filter(Boolean))
   ).slice(0, 30);
   try {
-    await updateDoc(doc(db, 'users', uid), {
+    await updateUserDocWithRepair(uid, {
       customContactLists: safeLists,
       updatedAt: serverTimestamp(),
     });
@@ -3243,15 +3435,23 @@ export async function toggleArchiveChat(
   chatId: string,
   currentArchivedIds: string[]
 ): Promise<string[]> {
-  const cleanCurrent = currentArchivedIds.filter(
-    (id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128
+  const cleanCurrent = Array.from(
+    new Set(
+      currentArchivedIds.filter(
+        (id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128
+      )
+    )
   );
-  const exists = cleanCurrent.includes(chatId);
+  const safeChatId = typeof chatId === 'string' ? chatId.trim() : '';
+  if (!safeChatId || safeChatId.length > 128) {
+    return cleanCurrent;
+  }
+  const exists = cleanCurrent.includes(safeChatId);
   const nextIds = exists
-    ? cleanCurrent.filter((id) => id !== chatId)
-    : [...cleanCurrent, chatId].filter(Boolean).slice(0, 200);
+    ? cleanCurrent.filter((id) => id !== safeChatId)
+    : [...cleanCurrent, safeChatId].slice(0, 200);
   try {
-    await updateDoc(doc(db, 'users', uid), {
+    await updateUserDocWithRepair(uid, {
       archivedChatIds: nextIds,
       updatedAt: serverTimestamp(),
     });

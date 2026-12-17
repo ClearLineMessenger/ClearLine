@@ -15,12 +15,19 @@ import {
   PinOff,
   Plus,
   Reply,
+  Search,
   Share2,
   Sticker,
   Trash2,
   X,
 } from 'lucide-react';
-import { REACTION_CATEGORIES } from './AnimatedEmojiReactions';
+import {
+  EMOJI_PICKER_CATEGORIES,
+  REACTION_CATEGORIES,
+  getRecentEmojis,
+  recordRecentEmoji,
+} from './AnimatedEmojiReactions';
+import { getEmojiAnimationClass } from '../lib/stickers';
 import type { DecryptedMessage } from '../types/chat';
 
 const QUICK_REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -133,6 +140,8 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
   const animateRich = animatedReactionsEnabled && !prefersReduced;
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [showMoreEmojis, setShowMoreEmojis] = useState(false);
+  const [reactionSearch, setReactionSearch] = useState('');
+  const [recentReactionEmojis, setRecentReactionEmojis] = useState<string[]>(() => getRecentEmojis());
   const [isMobileSheet, setIsMobileSheet] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 640 : false
   );
@@ -144,6 +153,7 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
 
   useEffect(() => {
     setShowMoreEmojis(false);
+    setReactionSearch('');
   }, [message?.id]);
 
   const recomputePosition = useCallback(() => {
@@ -440,9 +450,10 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
                         initial={animateRich ? { opacity: 0, scale: 0.7 } : false}
                         animate={{ opacity: 1, scale: 1 }}
                         transition={{ delay: animateRich ? idx * 0.02 : 0 }}
-                        whileHover={animateRich ? { scale: 1.25, y: -2 } : undefined}
+                        whileHover={animateRich ? { scale: 1.28, y: -3 } : undefined}
                         whileTap={animateRich ? { scale: 0.85 } : undefined}
                         onClick={() => {
+                          setRecentReactionEmojis(recordRecentEmoji(emoji));
                           onClose();
                           void onToggleReaction(message.id, emoji);
                         }}
@@ -453,7 +464,9 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
                             : 'hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                       >
-                        {emoji}
+                        <span className={animateRich && already ? getEmojiAnimationClass(emoji) : ''}>
+                          {emoji}
+                        </span>
                       </motion.button>
                     );
                   })}
@@ -478,36 +491,143 @@ export const MessageActionsPopover: React.FC<MessageActionsPopoverProps> = ({
 
                 {showMoreEmojis && (
                   <div className="mt-2 pt-2 border-t border-slate-200 dark:border-slate-700/80 space-y-2">
-                    {REACTION_CATEGORIES.map((cat) => (
-                      <div key={cat.label} className="space-y-1">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 px-1">
-                          {cat.label}
-                        </p>
-                        <div className="flex flex-wrap gap-1">
-                          {cat.emojis.map((emoji) => {
-                            const already = message.reactions?.[emoji]?.includes(currentUserId);
+                    <div className="relative">
+                      <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={reactionSearch}
+                        onChange={(e) => setReactionSearch(e.target.value)}
+                        placeholder="Search any reaction emoji..."
+                        className="w-full h-8 pl-8 pr-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#111722] text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
+                      />
+                      {reactionSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setReactionSearch('')}
+                          aria-label="Clear reaction search"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="max-h-52 overflow-y-auto space-y-2 pr-0.5">
+                      {!reactionSearch.trim() ? (
+                        <>
+                          {recentReactionEmojis.length > 0 && (
+                            <div className="space-y-1">
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 px-1">
+                                Recent
+                              </p>
+                              <div className="flex flex-wrap gap-1">
+                                {recentReactionEmojis.slice(0, 10).map((emoji) => {
+                                  const already = message.reactions?.[emoji]?.includes(currentUserId);
+                                  return (
+                                    <motion.button
+                                      key={`rec-${emoji}`}
+                                      type="button"
+                                      whileHover={animateRich ? { scale: 1.22, y: -2 } : undefined}
+                                      whileTap={animateRich ? { scale: 0.85 } : undefined}
+                                      onClick={() => {
+                                        setRecentReactionEmojis(recordRecentEmoji(emoji));
+                                        onClose();
+                                        void onToggleReaction(message.id, emoji);
+                                      }}
+                                      aria-label={`React with ${emoji}`}
+                                      className={`h-8 w-8 flex items-center justify-center rounded-lg text-lg cursor-pointer ${
+                                        already
+                                          ? 'bg-emerald-500/20 ring-1 ring-emerald-500/60'
+                                          : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                                      }`}
+                                    >
+                                      {emoji}
+                                    </motion.button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                          {REACTION_CATEGORIES.map((cat) => (
+                            <div key={cat.label} className="space-y-1">
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 px-1">
+                                {cat.label}
+                              </p>
+                              <div className="flex flex-wrap gap-1">
+                                {cat.emojis.map((emoji) => {
+                                  const already = message.reactions?.[emoji]?.includes(currentUserId);
+                                  return (
+                                    <motion.button
+                                      key={`${cat.label}-${emoji}`}
+                                      type="button"
+                                      whileHover={animateRich ? { scale: 1.22, y: -2 } : undefined}
+                                      whileTap={animateRich ? { scale: 0.85 } : undefined}
+                                      onClick={() => {
+                                        setRecentReactionEmojis(recordRecentEmoji(emoji));
+                                        onClose();
+                                        void onToggleReaction(message.id, emoji);
+                                      }}
+                                      aria-label={`React with ${emoji}`}
+                                      className={`h-8 w-8 flex items-center justify-center rounded-lg text-lg cursor-pointer ${
+                                        already
+                                          ? 'bg-emerald-500/20 ring-1 ring-emerald-500/60'
+                                          : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                                      }`}
+                                    >
+                                      {emoji}
+                                    </motion.button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                        </>
+                      ) : (
+                        (() => {
+                          const q = reactionSearch.trim().toLowerCase();
+                          const matches = EMOJI_PICKER_CATEGORIES.flatMap((c) => c.items).filter(
+                            (it) => it.name.toLowerCase().includes(q) || it.char.includes(q)
+                          );
+                          if (matches.length === 0) {
                             return (
-                              <button
-                                key={`${cat.label}-${emoji}`}
-                                type="button"
-                                onClick={() => {
-                                  onClose();
-                                  void onToggleReaction(message.id, emoji);
-                                }}
-                                aria-label={`React with ${emoji}`}
-                                className={`h-9 w-9 flex items-center justify-center rounded-lg text-lg cursor-pointer ${
-                                  already
-                                    ? 'bg-emerald-500/20 ring-1 ring-emerald-500/60'
-                                    : 'hover:bg-slate-100 dark:hover:bg-slate-800'
-                                }`}
-                              >
-                                {emoji}
-                              </button>
+                              <p className="text-xs text-slate-400 py-3 text-center">
+                                No matching emoji found.
+                              </p>
                             );
-                          })}
-                        </div>
-                      </div>
-                    ))}
+                          }
+                          return (
+                            <div className="flex flex-wrap gap-1">
+                              {matches.slice(0, 48).map((item) => {
+                                const already =
+                                  message.reactions?.[item.char]?.includes(currentUserId);
+                                return (
+                                  <motion.button
+                                    key={`srch-${item.char}`}
+                                    type="button"
+                                    title={item.name}
+                                    whileHover={animateRich ? { scale: 1.22, y: -2 } : undefined}
+                                    whileTap={animateRich ? { scale: 0.85 } : undefined}
+                                    onClick={() => {
+                                      setRecentReactionEmojis(recordRecentEmoji(item.char));
+                                      onClose();
+                                      void onToggleReaction(message.id, item.char);
+                                    }}
+                                    aria-label={`React with ${item.char}`}
+                                    className={`h-8 w-8 flex items-center justify-center rounded-lg text-lg cursor-pointer ${
+                                      already
+                                        ? 'bg-emerald-500/20 ring-1 ring-emerald-500/60'
+                                        : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                                    }`}
+                                  >
+                                    {item.char}
+                                  </motion.button>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

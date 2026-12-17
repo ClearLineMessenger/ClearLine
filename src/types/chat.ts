@@ -273,11 +273,26 @@ export interface StickerMessageMeta {
   label: string;
 }
 
+export interface GifMessageMeta {
+  id: string;
+  title: string;
+  category: string;
+  caption?: string;
+  palette?: string;
+}
+
 export interface DecryptedPayload {
   text: string;
   mediaDataUrl?: string;
   forwarded?: boolean;
   sticker?: StickerMessageMeta;
+  gif?: GifMessageMeta;
+  clientCreatedAtMs?: number;
+  mediaDurationSec?: number;
+  mediaWidth?: number;
+  mediaHeight?: number;
+  videoPosterDataUrl?: string;
+  waveform?: number[];
 }
 
 export interface DecryptedMessage {
@@ -291,10 +306,16 @@ export interface DecryptedMessage {
   mediaMimeType?: string;
   mediaName?: string;
   mediaSize?: number;
+  mediaDurationSec?: number;
+  mediaWidth?: number;
+  mediaHeight?: number;
+  videoPosterDataUrl?: string;
+  waveform?: number[];
   chunkCount?: number;
   replyToId?: string;
   forwarded?: boolean;
   sticker?: StickerMessageMeta;
+  gif?: GifMessageMeta;
   reactions?: Record<string, string[]>;
   deliveredTo?: string[];
   readBy?: string[];
@@ -429,8 +450,14 @@ export interface OfflineOutboxItem {
   replyToId?: string;
   forwarded?: boolean;
   sticker?: StickerMessageMeta;
+  gif?: GifMessageMeta;
   localTextPreview: string;
   localMediaDataUrl?: string;
+  localVideoPosterDataUrl?: string;
+  localMediaDurationSec?: number;
+  localMediaWidth?: number;
+  localMediaHeight?: number;
+  localWaveform?: number[];
   expiresAtMs?: number;
   createdAtMs: number;
 }

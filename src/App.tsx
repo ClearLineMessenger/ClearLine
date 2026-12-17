@@ -169,6 +169,7 @@ import {
   unblockUserAccount,
   unhideContentItem,
   updateChatDisappearingTimer,
+  updateContactListTags,
   updateUserPreferences,
   updateUserPresence,
   updateUserProfileAndDirectory,
@@ -177,6 +178,7 @@ import {
 import {
   createClientMessageId,
   getDirectChatPeerUid,
+  parseTimestampFromClientMessageId,
   resolveChatDisplayTitle,
 } from './lib/chatDisplay';
 import {
@@ -185,6 +187,7 @@ import {
   encryptMediaChunks,
   encryptPayload,
   normalizePhoneNumber,
+  unwrapRoomKey,
 } from './lib/crypto';
 import {
   auth,
@@ -253,14 +256,17 @@ import type {
   CallPermission,
   ChatBubbleStyle,
   ChatCustomization,
+  ChatMember,
   ChatRoom,
   ChatWallpaperPatternId,
   CommunityGroup,
   CommunityPage,
   ContentReport,
   DecryptedMessage,
+  DecryptedPayload,
   EncryptedMessageDoc,
   FollowEdge,
+  GifMessageMeta,
   GlobalFeedAudience,
   GroupInvitePermission,
   HiddenContentItem,
@@ -303,7 +309,14 @@ async function buildEncryptedOutboxPayload(
     text: string;
     mediaDataUrl?: string;
     sticker?: StickerMessageMeta;
+    gif?: GifMessageMeta;
     forwarded?: boolean;
+    clientCreatedAtMs?: number;
+    mediaDurationSec?: number;
+    mediaWidth?: number;
+    mediaHeight?: number;
+    videoPosterDataUrl?: string;
+    waveform?: number[];
   }
 ): Promise<{
   ciphertext: string;
@@ -311,11 +324,28 @@ async function buildEncryptedOutboxPayload(
   chunkCount?: number;
   encryptedChunks?: { index: number; ciphertext: string; iv: string }[];
 }> {
+  const richMeta = {
+    ...(input.sticker ? { sticker: input.sticker } : {}),
+    ...(input.gif ? { gif: input.gif } : {}),
+    ...(input.forwarded ? { forwarded: true } : {}),
+    ...(typeof input.clientCreatedAtMs === 'number'
+      ? { clientCreatedAtMs: input.clientCreatedAtMs }
+      : {}),
+    ...(typeof input.mediaDurationSec === 'number'
+      ? { mediaDurationSec: input.mediaDurationSec }
+      : {}),
+    ...(typeof input.mediaWidth === 'number' ? { mediaWidth: input.mediaWidth } : {}),
+    ...(typeof input.mediaHeight === 'number' ? { mediaHeight: input.mediaHeight } : {}),
+    ...(input.videoPosterDataUrl ? { videoPosterDataUrl: input.videoPosterDataUrl } : {}),
+    ...(Array.isArray(input.waveform) && input.waveform.length > 0
+      ? { waveform: input.waveform.slice(0, 48) }
+      : {}),
+  };
+
   const direct = await encryptPayload(roomKey, {
     text: input.text,
     mediaDataUrl: input.mediaDataUrl,
-    ...(input.sticker ? { sticker: input.sticker } : {}),
-    ...(input.forwarded ? { forwarded: true } : {}),
+    ...richMeta,
   });
   if (direct.ciphertext.length <= 440000) {
     return { ciphertext: direct.ciphertext, iv: direct.iv };
@@ -325,8 +355,7 @@ async function buildEncryptedOutboxPayload(
   }
   const metaEncrypted = await encryptPayload(roomKey, {
     text: input.text,
-    ...(input.sticker ? { sticker: input.sticker } : {}),
-    ...(input.forwarded ? { forwarded: true } : {}),
+    ...richMeta,
   });
   const encryptedChunks = await encryptMediaChunks(roomKey, input.mediaDataUrl, 300000);
   return {
@@ -378,6 +407,13 @@ function ClearLineApp() {
   const [chats, setChats] = useState<ChatRoom[]>([]);
   const [roomKeys, setRoomKeys] = useState<Record<string, CryptoKey>>({});
   const roomKeysRef = useRef<Record<string, CryptoKey>>({});
+  const roomKeyHistoryRef = useRef<Record<string, CryptoKey[]>>({});
+  const pushRoomKeyHistory = useCallback((chatId: string, key: CryptoKey | null | undefined) => {
+    if (!chatId || !key) return;
+    const prevList = roomKeyHistoryRef.current[chatId] || [];
+    if (prevList.includes(key)) return;
+    roomKeyHistoryRef.current[chatId] = [key, ...prevList].slice(0, 6);
+  }, []);
   const [decryptedPreviews, setDecryptedPreviews] = useState<Record<string, string>>({});
   const previewDecryptionCacheRef = useRef<Map<string, string>>(new Map());
   const notifiedChatMsgRef = useRef<Map<string, string>>(new Map());
@@ -478,17 +514,7 @@ function ClearLineApp() {
   pushEnabledRef.current = Boolean(profile?.pushEnabled);
   const soundAlertsEnabledRef = useRef(true);
   soundAlertsEnabledRef.current = soundAlertsEnabled;
-  const decryptedPayloadCacheRef = useRef<
-    Map<
-      string,
-      {
-        text: string;
-        mediaDataUrl?: string;
-        sticker?: StickerMessageMeta;
-        forwarded?: boolean;
-      }
-    >
-  >(new Map());
+  const decryptedPayloadCacheRef = useRef<Map<string, DecryptedPayload>>(new Map());
   const peerUnsubsRef = useRef<Map<string, () => void>>(new Map());
   const [mainTab, setMainTab] = useState<PrimaryMainTab>('chats');
   const mainTabRef = useRef<PrimaryMainTab>('chats');
@@ -685,6 +711,8 @@ function ClearLineApp() {
   const [decryptedChunkMedia, setDecryptedChunkMedia] = useState<Record<string, string>>({});
   const mediaChunkCacheRef = useRef<Record<string, string>>({});
   const pendingChunkFetchRef = useRef<Set<string>>(new Set());
+  const chunkRetryAttemptsRef = useRef<Record<string, number>>({});
+  const [chunkRetryNonce, setChunkRetryNonce] = useState(0);
 
   const [lastReadAtMap, setLastReadAtMap] = useState<Record<string, number>>({});
   const lastReadAtRef = useRef<Record<string, number>>({});
@@ -1532,9 +1560,17 @@ function ClearLineApp() {
   }, [refreshOutbox]);
 
   useEffect(() => {
-    if (isOnline && firebaseUser && !isLocked) {
-      void handleFlushOutbox();
-    }
+    if (!isOnline || !firebaseUser || isLocked) return;
+    void handleFlushOutbox();
+    const handleVisibilityReturn = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        void handleFlushOutbox();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityReturn);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityReturn);
+    };
   }, [isOnline, firebaseUser, isLocked, handleFlushOutbox]);
 
   useEffect(() => {
@@ -2271,6 +2307,13 @@ function ClearLineApp() {
       seen.add(uid);
       ordered.push(uid);
     };
+    // Always prioritize members of the currently open chat first so sender names & online status are always hydrated
+    if (activeChatId) {
+      const currentChat = chats.find((c) => c.id === activeChatId);
+      if (currentChat) {
+        for (const uid of currentChat.memberUids) addUid(uid);
+      }
+    }
     for (const uid of profile?.watchedPresenceUids || []) addUid(uid);
     for (const edge of myFollowingEdges) {
       if (edge.subscribed) addUid(edge.targetUid);
@@ -2285,6 +2328,7 @@ function ClearLineApp() {
     for (const view of myProfileViews) addUid(view.viewerUid);
     return ordered.slice(0, 60).sort().join(',');
   }, [
+    activeChatId,
     profile?.watchedPresenceUids,
     myFollowingEdges,
     contacts,
@@ -2534,6 +2578,46 @@ function ClearLineApp() {
 
   const activeRoomKey = activeChatId ? roomKeys[activeChatId] : undefined;
 
+  // Real-time listener on caller's member key envelope so key repairs / rotations from peer sync live
+  useEffect(() => {
+    if (!authReady || !firebaseUser || isLocked || !activeChatId || !myPrivateKey) return;
+    let lastSig = '';
+    const memberRef = doc(db, 'chats', activeChatId, 'members', firebaseUser.uid);
+    const unsub = onSnapshot(
+      memberRef,
+      async (snap) => {
+        if (!snap.exists()) return;
+        const member = snap.data() as Partial<ChatMember>;
+        if (!member.wrappedRoomKeyCiphertext || !member.wrappedRoomKeyIv || !member.senderPublicKeyJwk) {
+          return;
+        }
+        const sig = `${member.wrappedRoomKeyIv}:${member.wrappedRoomKeyCiphertext}`;
+        if (sig === lastSig && roomKeysRef.current[activeChatId]) return;
+        lastSig = sig;
+        try {
+          const unwrapped = await unwrapRoomKey(
+            member.wrappedRoomKeyCiphertext,
+            member.wrappedRoomKeyIv,
+            member.senderPublicKeyJwk,
+            myPrivateKey
+          );
+          if (roomKeysRef.current[activeChatId]) {
+            pushRoomKeyHistory(activeChatId, roomKeysRef.current[activeChatId]);
+          }
+          pushRoomKeyHistory(activeChatId, unwrapped);
+          roomKeysRef.current = { ...roomKeysRef.current, [activeChatId]: unwrapped };
+          setRoomKeys((prev) => ({ ...prev, [activeChatId]: unwrapped }));
+        } catch {
+          // Wait for explicit resync or key restore if envelope mismatches
+        }
+      },
+      () => {
+        // Non-fatal background member envelope listener error
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser, isLocked, activeChatId, myPrivateKey, pushRoomKeyHistory]);
+
   useEffect(() => {
     let cancelled = false;
     if (!activeChatId || rawServerMsgDocs.length === 0) {
@@ -2543,9 +2627,13 @@ function ClearLineApp() {
 
     void (async () => {
       const cache = decryptedPayloadCacheRef.current;
+      const fallbackKeys = roomKeyHistoryRef.current[activeChatId] || [];
       const decryptedList: DecryptedMessage[] = await Promise.all(
         rawServerMsgDocs.map(async (docItem) => {
-          const createdAtMs = docItem.createdAt?.toMillis?.() ?? Date.now();
+          const deterministicFallbackMs =
+            docItem.createdAt?.toMillis?.() ??
+            parseTimestampFromClientMessageId(docItem.clientMessageId) ??
+            Date.now();
           if (!activeRoomKey) {
             return {
               id: docItem.id,
@@ -2560,25 +2648,36 @@ function ClearLineApp() {
               editCount: docItem.editCount,
               lastEditedAtMs: docItem.lastEditedAtMs,
               expiresAtMs: docItem.expiresAtMs,
-              createdAtMs,
+              createdAtMs: deterministicFallbackMs,
               status: 'sent' as const,
             };
           }
           const cacheKey = `${activeChatId}:${docItem.id}:${docItem.ciphertext}:${docItem.iv}`;
           let payload = cache.get(cacheKey);
           if (!payload) {
-            try {
-              payload = await decryptPayload(
-                activeRoomKey,
-                docItem.ciphertext,
-                docItem.iv
-              );
+            const candidateKeys = [
+              activeRoomKey,
+              ...fallbackKeys.filter((k) => k !== activeRoomKey),
+            ];
+            for (const candidateKey of candidateKeys) {
+              try {
+                payload = await decryptPayload(
+                  candidateKey,
+                  docItem.ciphertext,
+                  docItem.iv
+                );
+                break;
+              } catch {
+                // Try older session key if chat was rekeyed
+              }
+            }
+            if (payload) {
               if (cache.size >= 800) {
                 const oldestKey = cache.keys().next().value;
                 if (oldestKey) cache.delete(oldestKey);
               }
               cache.set(cacheKey, payload);
-            } catch {
+            } else {
               return {
                 id: docItem.id,
                 clientMessageId: docItem.clientMessageId,
@@ -2592,12 +2691,17 @@ function ClearLineApp() {
                 editCount: docItem.editCount,
                 lastEditedAtMs: docItem.lastEditedAtMs,
                 expiresAtMs: docItem.expiresAtMs,
-                createdAtMs,
+                createdAtMs: deterministicFallbackMs,
                 status: 'sent' as const,
                 decryptionError: true,
               };
             }
           }
+          const resolvedCreatedAtMs =
+            docItem.createdAt?.toMillis?.() ??
+            payload.clientCreatedAtMs ??
+            parseTimestampFromClientMessageId(docItem.clientMessageId) ??
+            Date.now();
           return {
             id: docItem.id,
             clientMessageId: docItem.clientMessageId,
@@ -2607,7 +2711,13 @@ function ClearLineApp() {
             text: payload.text,
             mediaDataUrl: payload.mediaDataUrl,
             sticker: payload.sticker,
+            gif: payload.gif,
             forwarded: payload.forwarded,
+            mediaDurationSec: payload.mediaDurationSec,
+            mediaWidth: payload.mediaWidth,
+            mediaHeight: payload.mediaHeight,
+            videoPosterDataUrl: payload.videoPosterDataUrl,
+            waveform: payload.waveform,
             mediaMimeType: docItem.mediaMimeType,
             mediaName: docItem.mediaName,
             mediaSize: docItem.mediaSize,
@@ -2619,7 +2729,7 @@ function ClearLineApp() {
             editCount: docItem.editCount,
             lastEditedAtMs: docItem.lastEditedAtMs,
             expiresAtMs: docItem.expiresAtMs,
-            createdAtMs,
+            createdAtMs: resolvedCreatedAtMs,
             status: 'sent' as const,
           };
         })
@@ -2701,7 +2811,13 @@ function ClearLineApp() {
           kind: item.kind,
           text: item.localTextPreview,
           mediaDataUrl: item.localMediaDataUrl,
+          videoPosterDataUrl: item.localVideoPosterDataUrl,
+          mediaDurationSec: item.localMediaDurationSec,
+          mediaWidth: item.localMediaWidth,
+          mediaHeight: item.localMediaHeight,
+          waveform: item.localWaveform,
           sticker: item.sticker,
+          gif: item.gif,
           forwarded: item.forwarded,
           mediaMimeType: item.mediaMimeType,
           mediaName: item.mediaName,
@@ -2868,42 +2984,80 @@ function ClearLineApp() {
     [visibleMessages, hasMoreMessages, messageDisplayLimit]
   );
 
-  // Lazy-fetch & decrypt chunked media attachments for messages currently in viewport window
+  // Lazy-fetch & decrypt chunked media attachments for messages currently in viewport window with auto-retry
   useEffect(() => {
     if (!firebaseUser || !activeChatId || !roomKeys[activeChatId]) return;
     const roomKey = roomKeys[activeChatId];
+    const fallbackKeys = roomKeyHistoryRef.current[activeChatId] || [];
     const candidates = paginatedMessages.filter(
       (m) =>
         (m.chunkCount || 0) > 0 &&
         !m.mediaDataUrl &&
         !mediaChunkCacheRef.current[`${activeChatId}:${m.id}`] &&
-        !pendingChunkFetchRef.current.has(`${activeChatId}:${m.id}`)
+        !pendingChunkFetchRef.current.has(`${activeChatId}:${m.id}`) &&
+        (chunkRetryAttemptsRef.current[`${activeChatId}:${m.id}`] || 0) < 4
     );
     if (candidates.length === 0) return;
 
     let cancelled = false;
+    const timers: number[] = [];
     for (const msg of candidates) {
       const cacheKey = `${activeChatId}:${msg.id}`;
       pendingChunkFetchRef.current.add(cacheKey);
       void (async () => {
+        let succeeded = false;
         try {
           const chunks = await fetchChatMessageChunks(activeChatId, msg.id, firebaseUser.uid);
           if (chunks.length > 0 && !cancelled) {
-            const assembled = await decryptMediaChunks(roomKey, chunks);
-            mediaChunkCacheRef.current[cacheKey] = assembled;
-            setDecryptedChunkMedia((prev) => ({ ...prev, [cacheKey]: assembled }));
+            const candidateKeys = [roomKey, ...fallbackKeys.filter((k) => k !== roomKey)];
+            let assembled: string | null = null;
+            for (const candidateKey of candidateKeys) {
+              try {
+                assembled = await decryptMediaChunks(candidateKey, chunks);
+                break;
+              } catch {
+                // Try historical key if message was encrypted prior to rotation
+              }
+            }
+            if (assembled && !cancelled) {
+              mediaChunkCacheRef.current[cacheKey] = assembled;
+              chunkRetryAttemptsRef.current[cacheKey] = 0;
+              setDecryptedChunkMedia((prev) => ({ ...prev, [cacheKey]: assembled! }));
+              succeeded = true;
+            }
           }
         } catch {
-          // Ignore individual chunk decryption failure
+          // Will schedule exponential retry below
         } finally {
           pendingChunkFetchRef.current.delete(cacheKey);
+          if (!succeeded && !cancelled) {
+            const nextAttempt = (chunkRetryAttemptsRef.current[cacheKey] || 0) + 1;
+            chunkRetryAttemptsRef.current[cacheKey] = nextAttempt;
+            if (nextAttempt < 4) {
+              const delayMs = nextAttempt * 2000;
+              const t = window.setTimeout(() => {
+                if (!cancelled) setChunkRetryNonce((n) => n + 1);
+              }, delayMs);
+              timers.push(t);
+            }
+          }
         }
       })();
     }
     return () => {
       cancelled = true;
+      timers.forEach((t) => window.clearTimeout(t));
     };
-  }, [firebaseUser, activeChatId, roomKeys, paginatedMessages]);
+  }, [firebaseUser, activeChatId, roomKeys, paginatedMessages, chunkRetryNonce]);
+
+  const handleRetryMediaChunks = useCallback((messageId: string) => {
+    if (!activeChatId) return;
+    const cacheKey = `${activeChatId}:${messageId}`;
+    chunkRetryAttemptsRef.current[cacheKey] = 0;
+    pendingChunkFetchRef.current.delete(cacheKey);
+    delete mediaChunkCacheRef.current[cacheKey];
+    setChunkRetryNonce((n) => n + 1);
+  }, [activeChatId]);
 
   const displayedMessages = useMemo(() => {
     if (!activeChatId) return paginatedMessages;
@@ -3366,7 +3520,13 @@ function ClearLineApp() {
     mediaMimeType?: string;
     mediaName?: string;
     mediaSize?: number;
+    mediaDurationSec?: number;
+    mediaWidth?: number;
+    mediaHeight?: number;
+    videoPosterDataUrl?: string;
+    waveform?: number[];
     sticker?: StickerMessageMeta;
+    gif?: GifMessageMeta;
     replyToId?: string;
     forwarded?: boolean;
   }) => {
@@ -3381,21 +3541,34 @@ function ClearLineApp() {
     const roomKey = roomKeys[activeChat.id];
     if (!roomKey) throw new Error('Encryption key not ready yet. Tap Sync Encryption Key if unlocked.');
 
-    const clientMessageId = createClientMessageId('m');
+    const clientCreatedAtMs = Date.now();
+    const clientMessageId = createClientMessageId('m', clientCreatedAtMs);
     const packed = await buildEncryptedOutboxPayload(roomKey, {
       text: input.text,
       mediaDataUrl: input.mediaDataUrl,
       sticker: input.sticker,
+      gif: input.gif,
       forwarded: input.forwarded,
+      clientCreatedAtMs,
+      mediaDurationSec: input.mediaDurationSec,
+      mediaWidth: input.mediaWidth,
+      mediaHeight: input.mediaHeight,
+      videoPosterDataUrl: input.videoPosterDataUrl,
+      waveform: input.waveform,
     });
     const safeMediaName = input.mediaName ? input.mediaName.slice(0, 128) : undefined;
     const safeMediaMime = input.mediaMimeType ? input.mediaMimeType.slice(0, 100) : undefined;
     const timerSec = activeChat.disappearingTimerSec || 0;
-    const expiresAtMs = timerSec > 0 ? Date.now() + timerSec * 1000 : undefined;
+    const expiresAtMs = timerSec > 0 ? clientCreatedAtMs + timerSec * 1000 : undefined;
+    const isVideoAttachment = Boolean(safeMediaMime?.startsWith('video/'));
     const previewLabel = expiresAtMs
       ? 'Disappearing message'
+      : input.gif
+      ? `GIF · ${input.gif.title}`
       : input.sticker
       ? `Sticker · ${input.sticker.label}`
+      : isVideoAttachment
+      ? 'Video'
       : input.kind === 'image'
       ? 'Photo'
       : input.kind === 'audio'
@@ -3426,12 +3599,18 @@ function ClearLineApp() {
       chunkCount: packed.chunkCount,
       encryptedChunks: packed.encryptedChunks,
       sticker: input.sticker,
+      gif: input.gif,
       replyToId: input.replyToId,
       forwarded: input.forwarded,
       expiresAtMs,
       localTextPreview: input.text,
       localMediaDataUrl: input.mediaDataUrl,
-      createdAtMs: Date.now(),
+      localVideoPosterDataUrl: input.videoPosterDataUrl,
+      localMediaDurationSec: input.mediaDurationSec,
+      localMediaWidth: input.mediaWidth,
+      localMediaHeight: input.mediaHeight,
+      localWaveform: input.waveform,
+      createdAtMs: clientCreatedAtMs,
     };
 
     // Instant optimistic UI insertion before IndexedDB/network round-trips
@@ -3638,16 +3817,26 @@ function ClearLineApp() {
         throw new Error(`Unable to unwrap encryption key for "${targetLabel}".`);
       }
 
-      const clientMessageId = createClientMessageId('fwd');
+      const clientCreatedAtMs = Date.now();
+      const clientMessageId = createClientMessageId('fwd', clientCreatedAtMs);
       const packed = await buildEncryptedOutboxPayload(roomKey, {
         text: message.text,
         mediaDataUrl: message.mediaDataUrl,
         sticker: message.sticker,
+        gif: message.gif,
         forwarded: true,
+        clientCreatedAtMs,
+        mediaDurationSec: message.mediaDurationSec,
+        mediaWidth: message.mediaWidth,
+        mediaHeight: message.mediaHeight,
+        videoPosterDataUrl: message.videoPosterDataUrl,
+        waveform: message.waveform,
       });
       const safeMediaName = message.mediaName ? message.mediaName.slice(0, 128) : undefined;
       const safeMediaMime = message.mediaMimeType ? message.mediaMimeType.slice(0, 100) : undefined;
-      const previewLabel = message.sticker
+      const previewLabel = message.gif
+        ? `Forwarded GIF · ${message.gif.title}`
+        : message.sticker
         ? `Forwarded sticker · ${message.sticker.label}`
         : message.kind === 'image'
         ? 'Forwarded photo'
@@ -3679,10 +3868,16 @@ function ClearLineApp() {
         chunkCount: packed.chunkCount,
         encryptedChunks: packed.encryptedChunks,
         sticker: message.sticker,
+        gif: message.gif,
         forwarded: true,
         localTextPreview: message.text,
         localMediaDataUrl: message.mediaDataUrl,
-        createdAtMs: Date.now(),
+        localVideoPosterDataUrl: message.videoPosterDataUrl,
+        localMediaDurationSec: message.mediaDurationSec,
+        localMediaWidth: message.mediaWidth,
+        localMediaHeight: message.mediaHeight,
+        localWaveform: message.waveform,
+        createdAtMs: clientCreatedAtMs,
       };
 
       await enqueueOfflineMessage(outboxItem);
@@ -4784,6 +4979,8 @@ function ClearLineApp() {
             audioPrefs={voiceCall.audioPrefs}
             dataSaverMode={voiceCall.dataSaverMode}
             callQualityStats={voiceCall.callQualityStats}
+            remoteVolume={voiceCall.remoteVolume}
+            onChangeRemoteVolume={voiceCall.setRemoteAudioVolume}
             onClearError={voiceCall.clearCallError}
             onAnswer={() => void voiceCall.answerIncomingCall()}
             onDecline={() => void voiceCall.declineIncomingCall()}
@@ -5566,6 +5763,7 @@ function ClearLineApp() {
                 onRetryFailedMessage={handleRetryFailedMessage}
                 onDismissFailedMessage={handleDismissFailedMessage}
                 onResyncChatKey={handleResyncChatKey}
+                onRetryMediaChunks={handleRetryMediaChunks}
                 onDeleteMessage={(msgId) =>
                   activeChat ? deleteEncryptedMessage(activeChat.id, msgId) : Promise.resolve()
                 }
@@ -5684,6 +5882,31 @@ function ClearLineApp() {
                     },
                   })
                 }
+                isChatMuted={Boolean(activeChat && chatCustomizations[activeChat.id]?.muted)}
+                isChatPinned={Boolean(activeChat && chatCustomizations[activeChat.id]?.pinned)}
+                onToggleMuteChat={
+                  activeChat ? () => void handleToggleMuteChat(activeChat.id) : undefined
+                }
+                onTogglePinChat={
+                  activeChat ? () => void handleTogglePinChat(activeChat.id) : undefined
+                }
+                onOpenNewGroup={() => {
+                  setDeepLinkedPageId(null);
+                  setDeepLinkedGroupId(null);
+                  setPagesGroupsTab('groups');
+                  setPagesGroupsCreateKind('group');
+                  setShowPagesGroupsModal(true);
+                }}
+                savedContacts={contacts}
+                customContactLists={profile.customContactLists || []}
+                onSaveContactListTags={async (peer, tags) => {
+                  await saveUserContact(
+                    firebaseUser.uid,
+                    peer,
+                    savedContactUidSet.has(peer.uid)
+                  );
+                  await updateContactListTags(firebaseUser.uid, peer.uid, tags);
+                }}
               />
             )}
           </div>
@@ -6433,6 +6656,9 @@ function ClearLineApp() {
             }
             onUnblockUser={(uid, name) => handleUnblockUser(uid, name)}
             onReportUser={(target) => setReportTarget(target)}
+            savedContacts={contacts}
+            mySafetyFingerprint={myFingerprint}
+            onOpenAddressBook={() => setShowContactsModal(true)}
           />
         )}
 

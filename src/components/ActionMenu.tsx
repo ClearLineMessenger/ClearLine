@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 export interface ActionMenuItem {
   id: string;
@@ -11,7 +12,8 @@ export interface ActionMenuItem {
   toggleValue?: boolean;
   danger?: boolean;
   disabled?: boolean;
-  onSelect: () => void;
+  onSelect?: () => void;
+  submenuItems?: ActionMenuItem[];
 }
 
 interface ActionMenuProps {
@@ -43,6 +45,7 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
   triggerClassName = '',
 }) => {
   const [open, setOpen] = useState(false);
+  const [submenuId, setSubmenuId] = useState<string | null>(null);
   const [coords, setCoords] = useState<FloatingCoords>({
     top: 0,
     left: 0,
@@ -51,6 +54,11 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
   });
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const activeSubmenuParent = submenuId
+    ? items.find((item) => item.id === submenuId && item.submenuItems && item.submenuItems.length > 0) || null
+    : null;
+  const displayedItems = activeSubmenuParent?.submenuItems || items;
 
   const updatePosition = useCallback(() => {
     const btn = buttonRef.current;
@@ -63,7 +71,8 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
     const gap = 6;
 
     const measuredWidth = menuEl?.offsetWidth || 256;
-    const measuredHeight = menuEl?.scrollHeight || Math.min(items.length * 46 + 16, 360);
+    const measuredHeight =
+      menuEl?.scrollHeight || Math.min(displayedItems.length * 46 + (activeSubmenuParent ? 48 : 16), 400);
 
     let left = align === 'right' ? rect.right - measuredWidth : rect.left;
     if (left + measuredWidth > vw - margin) {
@@ -98,14 +107,17 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
       maxHeight: Math.round(availableHeight),
       originUp,
     });
-  }, [align, direction, items.length]);
+  }, [align, direction, displayedItems.length, activeSubmenuParent]);
 
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setSubmenuId(null);
+      return;
+    }
     updatePosition();
     const raf = window.requestAnimationFrame(() => updatePosition());
     return () => window.cancelAnimationFrame(raf);
-  }, [open, updatePosition, items.length]);
+  }, [open, updatePosition, displayedItems.length, submenuId]);
 
   useEffect(() => {
     if (!open) return;
@@ -122,7 +134,11 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
 
     const handleKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
-        setOpen(false);
+        if (submenuId) {
+          setSubmenuId(null);
+        } else {
+          setOpen(false);
+        }
       }
     };
 
@@ -141,7 +157,7 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
       window.removeEventListener('resize', handleReposition);
       window.removeEventListener('scroll', handleReposition, true);
     };
-  }, [open, updatePosition]);
+  }, [open, submenuId, updatePosition]);
 
   const menuPortal =
     typeof document !== 'undefined'
@@ -166,59 +182,82 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
                 onClick={(e) => e.stopPropagation()}
                 className={`${menuWidthClass} max-w-[calc(100vw-20px)] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700/90 bg-white dark:bg-[#171F2B] shadow-2xl py-1.5`}
               >
-                {items.map((item) => (
+                {activeSubmenuParent && (
                   <button
-                    key={item.id}
                     type="button"
-                    role="menuitem"
-                    disabled={item.disabled}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setOpen(false);
-                      item.onSelect();
+                      setSubmenuId(null);
                     }}
-                    className={`w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${
-                      item.danger
-                        ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-500/10'
-                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80'
-                    }`}
+                    className="w-full min-h-[42px] px-3 py-1.5 mb-1 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2 text-left text-xs font-bold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {item.icon && (
-                        <span className="shrink-0 opacity-90 flex items-center justify-center">
-                          {item.icon}
-                        </span>
-                      )}
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold truncate">{item.label}</p>
-                        {item.sublabel && (
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {item.sublabel}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {item.toggleValue !== undefined ? (
-                      <span
-                        aria-hidden="true"
-                        className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
-                          item.toggleValue ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
-                        }`}
-                      >
-                        <span
-                          className={`h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
-                            item.toggleValue ? 'translate-x-4' : 'translate-x-0'
-                          }`}
-                        />
-                      </span>
-                    ) : item.badgeText ? (
-                      <span className="font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
-                        {item.badgeText}
-                      </span>
-                    ) : null}
+                    <ChevronLeft className="h-4 w-4 text-slate-500 shrink-0" />
+                    <span className="truncate">{activeSubmenuParent.label}</span>
                   </button>
-                ))}
+                )}
+
+                {displayedItems.map((item) => {
+                  const hasSubmenu = Boolean(item.submenuItems && item.submenuItems.length > 0);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      disabled={item.disabled}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (hasSubmenu) {
+                          setSubmenuId(item.id);
+                          return;
+                        }
+                        setOpen(false);
+                        item.onSelect?.();
+                      }}
+                      className={`w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${
+                        item.danger
+                          ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-500/10'
+                          : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {item.icon && (
+                          <span className="shrink-0 opacity-90 flex items-center justify-center">
+                            {item.icon}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-medium truncate">{item.label}</p>
+                          {item.sublabel && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {item.sublabel}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {hasSubmenu ? (
+                        <ChevronRight className="h-4 w-4 text-slate-400 dark:text-slate-500 shrink-0" />
+                      ) : item.toggleValue !== undefined ? (
+                        <span
+                          aria-hidden="true"
+                          className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                            item.toggleValue ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
+                          }`}
+                        >
+                          <span
+                            className={`h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                              item.toggleValue ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </span>
+                      ) : item.badgeText ? (
+                        <span className="font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
+                          {item.badgeText}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
               </motion.div>
             )}
           </AnimatePresence>,
@@ -247,3 +286,4 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
     </div>
   );
 };
+

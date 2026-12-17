@@ -13,6 +13,7 @@ export const TRANSLATION_MODEL = 'gemini-4-hydrogen';
 export const FALLBACK_TEXT_MODEL = 'gemini-3.1-flash-lite';
 export const TRANSCRIBE_MODEL = 'gemini-3.5-transcribe';
 export const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+export const IMAGE_GEN_MODEL = 'gemini-3.1-flash-lite-image';
 const ALLOWED_TTS_VOICES = new Set(['Kore', 'Puck', 'Zephyr', 'Charon', 'Fenrir']);
 
 const AUDIO_MIME_ALLOWLIST = new Set([
@@ -512,6 +513,8 @@ export function createApiApp(options?: { mountApiNotFound?: boolean }): Express 
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
       { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun3.l.google.com:19302' },
+      { urls: 'stun:stun4.l.google.com:19302' },
     ];
 
     const turnUrlsRaw = process.env.TURN_URLS?.trim() || '';
@@ -949,6 +952,114 @@ export function createApiApp(options?: { mountApiNotFound?: boolean }): Express 
           chat: usedReplyModel,
           tts: TTS_MODEL,
         },
+      });
+    } catch (err) {
+      const friendly = extractFriendlyErrorInfo(err);
+      res.status(friendly.status).json({ error: friendly.message });
+    }
+  });
+
+  const aiImageLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 12,
+    keyPrefix: 'ai_image',
+  });
+
+  app.post('/api/ai-image', requireFirebaseAuth, aiImageLimiter, async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as {
+        prompt?: string;
+        imageBase64?: string;
+        mimeType?: string;
+        aspectRatio?: string;
+      };
+      const prompt = stripPromptControlChars(body.prompt, 500, '');
+      if (!prompt) {
+        res.status(400).json({ error: 'Please provide an image description or edit prompt.' });
+        return;
+      }
+
+      const aspectRatio =
+        body.aspectRatio &&
+        ['1:1', '3:4', '4:3', '9:16', '16:9'].includes(body.aspectRatio)
+          ? body.aspectRatio
+          : '1:1';
+
+      const sourceBase64 = body.imageBase64
+        ? sanitizeBase64Payload(body.imageBase64, MAX_IMAGE_BASE64_CHARS)
+        : null;
+      if (body.imageBase64 && !sourceBase64) {
+        res.status(400).json({ error: 'Source image is too large or malformed.' });
+        return;
+      }
+
+      const mimeType = sourceBase64
+        ? normalizeAllowedMime(body.mimeType, IMAGE_MIME_ALLOWLIST, 'image/jpeg')
+        : null;
+      if (sourceBase64 && !mimeType) {
+        res.status(400).json({ error: 'Unsupported source image format.' });
+        return;
+      }
+
+      const ai = getGenAIClient();
+      const inputPayload = sourceBase64 && mimeType
+        ? [
+            {
+              type: 'image' as const,
+              data: sourceBase64,
+              mime_type: mimeType,
+            },
+            {
+              type: 'text' as const,
+              text: prompt,
+            },
+          ]
+        : prompt;
+
+      const interaction = await ai.interactions.create({
+        model: IMAGE_GEN_MODEL,
+        input: inputPayload,
+        response_format: {
+          type: 'image',
+          aspect_ratio: aspectRatio as '1:1' | '3:4' | '4:3' | '9:16' | '16:9',
+        },
+        store: false,
+      });
+
+      const directImg = (interaction as unknown as {
+        output_image?: { data?: string; mime_type?: string };
+        steps?: Array<{
+          type?: string;
+          content?: Array<{ type?: string; data?: string; mime_type?: string }>;
+        }>;
+      });
+
+      let outData = directImg.output_image?.data || '';
+      let outMime = directImg.output_image?.mime_type || 'image/png';
+
+      if (!outData && Array.isArray(directImg.steps)) {
+        for (const step of directImg.steps) {
+          if (step?.type === 'model_output' && Array.isArray(step.content)) {
+            for (const block of step.content) {
+              if (block?.type === 'image' && block.data) {
+                outData = block.data;
+                outMime = block.mime_type || outMime;
+                break;
+              }
+            }
+          }
+          if (outData) break;
+        }
+      }
+
+      if (!outData) {
+        throw new Error('AI image generation did not return an image.');
+      }
+
+      res.json({
+        imageDataUrl: `data:${outMime};base64,${outData}`,
+        mimeType: outMime,
+        model: IMAGE_GEN_MODEL,
       });
     } catch (err) {
       const friendly = extractFriendlyErrorInfo(err);

@@ -26,12 +26,14 @@ import {
   MapPin,
   MessageCircle,
   MessageSquare,
+  MoreVertical,
   Phone,
   Pin,
   Play,
   Plus,
   Share2,
   ShieldCheck,
+  Smartphone,
   SmilePlus,
   Trash2,
   UserCheck,
@@ -52,6 +54,8 @@ import { FeedPostCommentsDrawer } from './FeedPostCommentsDrawer';
 import { AnimatedPresenceBadge, AnimatedPresenceStatus } from './PresenceIndicator';
 import { ProfileAvatar, ProfileCoverBanner } from './ProfileMediaVisuals';
 import { VerifiedBadge } from './VerifiedBadge';
+import { ActionMenu } from './ActionMenu';
+import { SafetyNumberModal } from './SafetyNumberModal';
 import {
   canViewerCallUser,
   canViewerSeeOnlineStatus,
@@ -69,6 +73,7 @@ import {
   saveUserContact,
   toggleGlobalFeedReaction,
   unfollowUser,
+  updateContactListTags,
   updateGlobalFeedPost,
   verifyDirectChatPermission,
 } from '../lib/chatService';
@@ -84,6 +89,7 @@ import {
 } from '../lib/profileVisuals';
 import { sanitizeSafeExternalUrl } from '../lib/urlSafety';
 import type {
+  ContactEntry,
   FollowEdge,
   GlobalFeedPost,
   HiddenContentItem,
@@ -134,6 +140,9 @@ interface ProfileViewerModalProps {
   onBlockUser?: (entry: UserDirectoryEntry) => Promise<void>;
   onUnblockUser?: (uid: string, name?: string) => Promise<void>;
   onReportUser?: (target: ReportTargetInput) => void;
+  savedContacts?: ContactEntry[];
+  mySafetyFingerprint?: string;
+  onOpenAddressBook?: () => void;
 }
 
 type ProfileSectionTab = 'posts' | 'stories' | 'about';
@@ -173,6 +182,9 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   onBlockUser,
   onUnblockUser,
   onReportUser,
+  savedContacts = [],
+  mySafetyFingerprint = '',
+  onOpenAddressBook,
 }) => {
   const { t } = useTranslation(locale);
   const [entry, setEntry] = useState<UserDirectoryEntry | null>(null);
@@ -213,6 +225,14 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   const [sheetEdges, setSheetEdges] = useState<FollowEdge[]>([]);
   const [loadedViews, setLoadedViews] = useState<ProfileViewRecord[]>([]);
   const [switchingPresence, setSwitchingPresence] = useState(false);
+  const [editingContact, setEditingContact] = useState(false);
+  const [verifyEncryptionOpen, setVerifyEncryptionOpen] = useState(false);
+  const [editFirstName, setEditFirstName] = useState('');
+  const [editLastName, setEditLastName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editSyncDevice, setEditSyncDevice] = useState(true);
+  const [editListTags, setEditListTags] = useState<string[]>([]);
+  const [savingContactEdit, setSavingContactEdit] = useState(false);
 
   const showActionToast = (msg: string) => {
     setActionToast(msg);
@@ -232,6 +252,8 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
     setBioExpanded(false);
     setSheetMode(null);
     setSheetEdges([]);
+    setEditingContact(false);
+    setVerifyEncryptionOpen(false);
 
     const load = async () => {
       try {
@@ -801,32 +823,101 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
 
             {entry && (
               <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void handleCopyProfileLink()}
-                  aria-label="Share profile"
-                  title="Share Profile"
-                  className="min-h-[40px] px-3 rounded-full text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/5 inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  {copiedLink ? (
-                    <Check className="h-4 w-4 text-[#008069] dark:text-[#00A884]" />
-                  ) : (
-                    <Share2 className="h-4 w-4" />
-                  )}
-                  <span className="hidden sm:inline">{copiedLink ? 'Shared' : 'Share'}</span>
-                </button>
-                {isOwnProfile && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenEditOwnProfile();
-                    }}
-                    className="min-h-[38px] px-3.5 rounded-full bg-[#008069] hover:bg-[#017561] dark:bg-[#00A884] dark:hover:bg-[#06CF9C] text-white dark:text-[#111B21] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" />
-                    <span>Edit</span>
-                  </button>
+                {isOwnProfile ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyProfileLink()}
+                      aria-label="Share profile"
+                      title="Share Profile"
+                      className="min-h-[40px] px-3 rounded-full text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/5 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedLink ? (
+                        <Check className="h-4 w-4 text-[#008069] dark:text-[#00A884]" />
+                      ) : (
+                        <Share2 className="h-4 w-4" />
+                      )}
+                      <span className="hidden sm:inline">{copiedLink ? 'Shared' : 'Share'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenEditOwnProfile();
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-full bg-[#008069] hover:bg-[#017561] dark:bg-[#00A884] dark:hover:bg-[#06CF9C] text-white dark:text-[#111B21] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      <span>Edit</span>
+                    </button>
+                  </>
+                ) : (
+                  <ActionMenu
+                    ariaLabel="Contact info options"
+                    title="More contact options"
+                    triggerClassName="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-full text-[#54656F] hover:text-[#111B21] dark:text-[#AEBAC1] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                    trigger={<MoreVertical className="h-5 w-5" />}
+                    items={[
+                      {
+                        id: 'share_contact',
+                        label: 'Share',
+                        icon: <Share2 className="h-4 w-4" />,
+                        onSelect: () => {
+                          void handleCopyProfileLink();
+                        },
+                      },
+                      {
+                        id: 'edit_contact',
+                        label: 'Edit',
+                        icon: <Edit3 className="h-4 w-4" />,
+                        onSelect: () => {
+                          const existingContact = savedContacts.find(
+                            (c) => c.contactUid === entry.uid
+                          );
+                          const currentName = (
+                            existingContact?.displayName ||
+                            entry.displayName ||
+                            ''
+                          ).trim();
+                          const nameParts = currentName.split(/\s+/);
+                          setEditFirstName(nameParts[0] || '');
+                          setEditLastName(nameParts.slice(1).join(' '));
+                          setEditPhone(
+                            existingContact?.phoneNumber || entry.phoneNumber || ''
+                          );
+                          setEditListTags(existingContact?.listTags || []);
+                          try {
+                            const savedSync = localStorage.getItem(
+                              `clearline_contact_sync_${entry.uid}`
+                            );
+                            setEditSyncDevice(savedSync !== 'false');
+                          } catch {
+                            setEditSyncDevice(true);
+                          }
+                          setEditingContact(true);
+                        },
+                      },
+                      {
+                        id: 'view_address_book',
+                        label: 'View in address book',
+                        icon: <Users className="h-4 w-4" />,
+                        onSelect: () => {
+                          if (onOpenAddressBook) {
+                            onClose();
+                            onOpenAddressBook();
+                          } else {
+                            showActionToast('Saved in your ClearLine Contacts book.');
+                          }
+                        },
+                      },
+                      {
+                        id: 'verify_security_code',
+                        label: 'Verify security code',
+                        icon: <ShieldCheck className="h-4 w-4" />,
+                        onSelect: () => setVerifyEncryptionOpen(true),
+                      },
+                    ]}
+                  />
                 )}
               </div>
             )}
@@ -2382,6 +2473,174 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
             className="max-h-[90dvh] max-w-[94vw] rounded-2xl object-contain shadow-2xl"
           />
         </div>
+      )}
+
+      {/* Edit Contact Subview (Video 2 Style) */}
+      {editingContact && entry && (
+        <div className="fixed inset-0 z-[65] bg-[#F0F2F5] dark:bg-[#0B141A] flex flex-col">
+          <header className="px-3 sm:px-6 min-h-[58px] py-2 border-b border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#202C33] flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setEditingContact(false)}
+              aria-label="Back to contact info"
+              className="min-h-[42px] min-w-[42px] rounded-full flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <h3 className="text-base sm:text-lg font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+              Edit contact
+            </h3>
+          </header>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (savingContactEdit) return;
+              const combinedName = `${editFirstName.trim()} ${editLastName.trim()}`.trim() || entry.displayName;
+              setSavingContactEdit(true);
+              try {
+                await saveUserContact(
+                  viewerProfile.uid,
+                  {
+                    ...entry,
+                    displayName: combinedName,
+                    phoneNumber: editPhone.trim() || entry.phoneNumber || '',
+                  },
+                  savedContacts.find((c) => c.contactUid === entry.uid)?.verified ?? false
+                );
+                await updateContactListTags(viewerProfile.uid, entry.uid, editListTags);
+                try {
+                  localStorage.setItem(
+                    `clearline_contact_sync_${entry.uid}`,
+                    String(editSyncDevice)
+                  );
+                } catch {
+                  // Ignore storage quota errors
+                }
+                setSavedToContacts(true);
+                setEditingContact(false);
+                showActionToast(`Contact "${combinedName}" updated.`);
+              } finally {
+                setSavingContactEdit(false);
+              }
+            }}
+            className="flex-1 overflow-y-auto px-4 sm:px-6 py-6"
+          >
+            <div className="max-w-lg mx-auto space-y-5">
+              <div className="rounded-2xl bg-white dark:bg-[#111B21] border border-[#E9EDEF] dark:border-[#222E35] p-4 space-y-4">
+                <div className="flex items-start gap-3">
+                  <UserPlus className="h-5 w-5 text-[#667781] dark:text-[#8696A0] mt-2.5 shrink-0" />
+                  <div className="flex-1 space-y-3">
+                    <div>
+                      <label className="text-[11px] font-semibold text-[#667781] dark:text-[#8696A0]">
+                        First name
+                      </label>
+                      <input
+                        type="text"
+                        value={editFirstName}
+                        onChange={(e) => setEditFirstName(e.target.value)}
+                        placeholder="First name"
+                        className="mt-1 w-full min-h-[42px] px-3 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] border border-[#E9EDEF] dark:border-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] outline-none focus:border-[#00A884]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-[#667781] dark:text-[#8696A0]">
+                        Last name
+                      </label>
+                      <input
+                        type="text"
+                        value={editLastName}
+                        onChange={(e) => setEditLastName(e.target.value)}
+                        placeholder="Last name"
+                        className="mt-1 w-full min-h-[42px] px-3 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] border border-[#E9EDEF] dark:border-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] outline-none focus:border-[#00A884]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3">
+                  <Phone className="h-5 w-5 text-[#667781] dark:text-[#8696A0] mt-2.5 shrink-0" />
+                  <div className="flex-1">
+                    <label className="text-[11px] font-semibold text-[#667781] dark:text-[#8696A0]">
+                      Phone
+                    </label>
+                    <input
+                      type="tel"
+                      value={editPhone}
+                      onChange={(e) => setEditPhone(e.target.value)}
+                      placeholder="+1 555 012 3456"
+                      className="mt-1 w-full min-h-[42px] px-3 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] border border-[#E9EDEF] dark:border-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] outline-none focus:border-[#00A884]"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between gap-3 pt-1 cursor-pointer">
+                  <span className="flex items-center gap-2.5 text-sm text-[#111B21] dark:text-[#E9EDEF]">
+                    <Smartphone className="h-4 w-4 text-[#667781] dark:text-[#8696A0]" />
+                    <span>Sync number to device</span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={editSyncDevice}
+                    onChange={(e) => setEditSyncDevice(e.target.checked)}
+                    className="h-4 w-4 accent-[#00A884]"
+                  />
+                </label>
+              </div>
+
+              <div className="rounded-2xl bg-white dark:bg-[#111B21] border border-[#E9EDEF] dark:border-[#222E35] p-4 space-y-2.5">
+                <p className="text-xs font-semibold text-[#667781] dark:text-[#8696A0]">
+                  Contact lists
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {['Family', 'Friends', 'Business', 'Relatives', 'Neighborhood'].map((tag) => {
+                    const active = editListTags.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() =>
+                          setEditListTags((prev) =>
+                            prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+                          )
+                        }
+                        className={`min-h-[36px] px-3 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#00A884] text-white'
+                            : 'bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
+                        }`}
+                      >
+                        {tag}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingContactEdit}
+                className="w-full min-h-[48px] rounded-full bg-[#00A884] hover:bg-[#029273] text-sm font-bold text-white shadow-md cursor-pointer disabled:opacity-50"
+              >
+                {savingContactEdit ? 'Saving...' : 'Save'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Verify Encryption Modal (Video 2 Style) */}
+      {entry && (
+        <SafetyNumberModal
+          isOpen={verifyEncryptionOpen}
+          onClose={() => setVerifyEncryptionOpen(false)}
+          currentUserId={viewerProfile.uid}
+          myFingerprint={
+            mySafetyFingerprint || viewerDirectoryFallback?.safetyFingerprint || 'CLEARLINE-ECDH'
+          }
+          activeChat={null}
+          targetPeer={entry}
+        />
       )}
     </div>
   );

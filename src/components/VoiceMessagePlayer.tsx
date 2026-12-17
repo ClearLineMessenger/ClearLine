@@ -11,6 +11,8 @@ interface VoiceMessagePlayerProps {
   senderName?: string;
   senderPhotoUrl?: string;
   defaultPlaybackSpeed?: 1 | 1.5 | 2;
+  waveform?: number[];
+  durationSec?: number;
   autoPlayTrigger?: number;
   onPlaybackEnded?: () => void;
 }
@@ -58,7 +60,9 @@ function formatAudioSeconds(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-const WAVEFORM_BARS = [32, 62, 88, 48, 76, 100, 58, 86, 44, 72, 94, 54, 82, 42, 68, 52, 74, 46];
+const DEFAULT_WAVEFORM_BARS = [
+  32, 62, 88, 48, 76, 100, 58, 86, 44, 72, 94, 54, 82, 42, 68, 52, 74, 46, 80, 56, 70, 48,
+];
 
 export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
   src,
@@ -69,6 +73,8 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
   senderName,
   senderPhotoUrl,
   defaultPlaybackSpeed,
+  waveform,
+  durationSec,
   autoPlayTrigger = 0,
   onPlaybackEnded,
 }) => {
@@ -78,8 +84,13 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
   const playerIdRef = useRef(`vmp_${Math.random().toString(36).slice(2, 10)}`);
 
   const [isPlaying, setIsPlaying] = useState(false);
-  const [duration, setDuration] = useState(0);
+  const [duration, setDuration] = useState(
+    typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 0
+      ? durationSec
+      : 0
+  );
   const [currentTime, setCurrentTime] = useState(0);
+  const [audioError, setAudioError] = useState<string | null>(null);
   const [speed, setSpeed] = useState<number>(() => readInitialVoiceSpeed(defaultPlaybackSpeed));
   const [listened, setListened] = useState<boolean>(() =>
     isMine ? true : isVoiceMessageListened(messageId)
@@ -87,6 +98,11 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
   const [transcribing, setTranscribing] = useState(false);
   const [transcript, setTranscript] = useState<string | null>(null);
   const [transcribeError, setTranscribeError] = useState<string | null>(null);
+
+  const activeWaveform =
+    Array.isArray(waveform) && waveform.length >= 6
+      ? waveform.slice(0, 32).map((n) => Math.max(15, Math.min(100, Math.round(n))))
+      : DEFAULT_WAVEFORM_BARS;
 
   useEffect(() => {
     if (defaultPlaybackSpeed && (defaultPlaybackSpeed === 1 || defaultPlaybackSpeed === 1.5 || defaultPlaybackSpeed === 2)) {
@@ -115,8 +131,13 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
   useEffect(() => {
     setIsPlaying(false);
     setCurrentTime(0);
-    setDuration(0);
-  }, [src]);
+    setAudioError(null);
+    setDuration(
+      typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 0
+        ? durationSec
+        : 0
+    );
+  }, [src, durationSec]);
 
   const markPlayed = useCallback(() => {
     if (!listened) {
@@ -129,6 +150,7 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
     const audio = audioRef.current;
     if (!audio) return;
     try {
+      setAudioError(null);
       window.dispatchEvent(
         new CustomEvent<string>(VOICE_PLAY_EVENT, { detail: playerIdRef.current })
       );
@@ -142,6 +164,7 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
       markPlayed();
     } catch {
       setIsPlaying(false);
+      setAudioError('Audio playback unavailable here — tap Download to open.');
     }
   }, [defaultPlaybackSpeed, markPlayed, speed]);
 
@@ -292,8 +315,15 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
         ref={audioRef}
         src={src}
         preload="metadata"
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setDuration(d);
+        }}
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
+        onError={() => {
+          setIsPlaying(false);
+          setAudioError('Voice format unsupported in this browser — tap Download to save.');
+        }}
         onEnded={() => {
           setIsPlaying(false);
           setCurrentTime(0);
@@ -364,12 +394,12 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
             tabIndex={0}
             className="flex items-center gap-[3px] h-7 cursor-pointer touch-none select-none focus:outline-none focus:ring-2 focus:ring-[#00A884] rounded"
           >
-            {WAVEFORM_BARS.map((pct, idx) => {
-              const barRatio = (idx + 1) / WAVEFORM_BARS.length;
+            {activeWaveform.map((pct, idx) => {
+              const barRatio = (idx + 1) / activeWaveform.length;
               const active = barRatio <= progressRatio;
               const isHead =
                 progressRatio > 0 &&
-                Math.abs(barRatio - progressRatio) < 1 / WAVEFORM_BARS.length;
+                Math.abs(barRatio - progressRatio) < 1 / activeWaveform.length;
               return (
                 <span
                   key={idx}
@@ -458,6 +488,12 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
           <span>{transcribing ? 'Transcribing...' : transcript ? 'Re-transcribe' : 'Transcribe'}</span>
         </button>
       </div>
+
+      {audioError && (
+        <p className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] text-amber-800 dark:text-amber-300">
+          {audioError}
+        </p>
+      )}
 
       {transcript && (
         <p

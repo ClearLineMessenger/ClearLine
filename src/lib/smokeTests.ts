@@ -35,9 +35,30 @@ import {
 } from './adminUtils';
 import {
   createClientMessageId,
+  parseTimestampFromClientMessageId,
   resolveChatDisplayTitle,
   resolveSenderDisplayName,
 } from './chatDisplay';
+import {
+  buildExportChatTranscript,
+  encodeContactCardPayload,
+  encodeEventPayload,
+  encodePollPayload,
+  extractMediaLinksDocs,
+  formatSixtyDigitSecurityCode,
+  parseContactCardPayload,
+  parseEventPayload,
+  parsePollPayload,
+} from './whatsappChatUtils';
+import {
+  STICKER_CATALOG,
+  STICKER_PACKS,
+  getEmojiAnimationClass,
+  getStickerById,
+  parseSoloEmojiMessage,
+} from './stickers';
+import { GIF_CATALOG, GIF_CATEGORIES, getGifById } from './animatedGifs';
+import { tuneOpusAndVideoSdp } from '../hooks/useVoiceCall';
 
 async function generateTestEcdhPair() {
   const pair = await crypto.subtle.generateKey(
@@ -505,6 +526,185 @@ async function runTests() {
     'Respects disabled notifyOnOnline preference'
   );
   console.log('✓ Online/offline presence transition alert checks passed');
+
+  // 13. Animated stickers catalog, solo emoji parser & animation class mapping
+  assert.equal(STICKER_PACKS.length, 9, 'Expected 9 sticker packs (including couples, kids, adults)');
+  assert.equal(STICKER_CATALOG.length, 56, 'Expected 56 stickers across 9 packs');
+  const seenStickerIds = new Set<string>();
+  const packIds = new Set(STICKER_PACKS.map((p) => p.id));
+  for (const sticker of STICKER_CATALOG) {
+    assert.ok(!seenStickerIds.has(sticker.id), `Duplicate sticker id: ${sticker.id}`);
+    seenStickerIds.add(sticker.id);
+    assert.ok(packIds.has(sticker.packId), `Sticker ${sticker.id} references unknown pack ${sticker.packId}`);
+    assert.ok(sticker.label.trim().length > 0 && sticker.caption.trim().length > 0);
+    assert.ok(Boolean(sticker.motionStyle), `Sticker ${sticker.id} missing motionStyle`);
+    assert.equal(getStickerById(sticker.id)?.id, sticker.id);
+  }
+  assert.deepEqual(parseSoloEmojiMessage('❤️'), ['❤️']);
+  assert.deepEqual(parseSoloEmojiMessage('😂🤣'), ['😂', '🤣']);
+  assert.deepEqual(parseSoloEmojiMessage('  🔥  💯   🎉  '), ['🔥', '💯', '🎉']);
+  assert.equal(parseSoloEmojiMessage(''), null);
+  assert.equal(parseSoloEmojiMessage('   '), null);
+  assert.equal(parseSoloEmojiMessage('hello ❤️'), null);
+  assert.equal(parseSoloEmojiMessage('😀😁😂🤣'), null, '4 emojis should render as regular bubble text');
+  assert.equal(parseSoloEmojiMessage('12345'), null);
+  assert.equal(parseSoloEmojiMessage('https://clearline.app'), null);
+  assert.equal(getEmojiAnimationClass('❤️'), 'clearline-emoji-heartbeat');
+  assert.equal(getEmojiAnimationClass('😂'), 'clearline-emoji-laugh');
+  assert.equal(getEmojiAnimationClass('🔥'), 'clearline-emoji-flame');
+  assert.equal(getEmojiAnimationClass('🎉'), 'clearline-emoji-celebrate');
+  assert.equal(getEmojiAnimationClass('👍'), 'clearline-emoji-bounce');
+  assert.equal(getEmojiAnimationClass('💋'), 'clearline-emoji-heartbeat');
+  assert.equal(getEmojiAnimationClass('🦄'), 'clearline-emoji-celebrate');
+  console.log('✓ Animated stickers catalog & solo emoji animation checks passed');
+
+  // 14. Unified clientMessageId ordering across media tags, GIFs catalog & Opus SDP tuning
+  const locOlder = createClientMessageId('loc', baseNow - 10_000);
+  const msgNewer = createClientMessageId('m', baseNow - 2_000);
+  const fwdNewest = createClientMessageId('fwd', baseNow);
+  assert.ok(locOlder.startsWith('m_'));
+  assert.ok(msgNewer.startsWith('m_'));
+  assert.ok(fwdNewest.startsWith('m_'));
+  assert.ok(fwdNewest < msgNewer && msgNewer < locOlder);
+  assert.equal(parseTimestampFromClientMessageId(locOlder), baseNow - 10_000);
+  assert.equal(parseTimestampFromClientMessageId('legacy_random'), null);
+
+  assert.equal(GIF_CATEGORIES.length, 6);
+  assert.ok(GIF_CATALOG.length >= 18);
+  const seenGifIds = new Set<string>();
+  const gifCatIds = new Set(GIF_CATEGORIES.map((c) => c.id));
+  for (const gif of GIF_CATALOG) {
+    assert.ok(!seenGifIds.has(gif.id), `Duplicate GIF id: ${gif.id}`);
+    seenGifIds.add(gif.id);
+    assert.ok(gifCatIds.has(gif.category));
+    assert.equal(getGifById(gif.id)?.id, gif.id);
+  }
+
+  const rawSdp = [
+    'v=0',
+    'a=rtpmap:111 opus/48000/2',
+    'a=fmtp:111 minptime=10;useinbandfec=0',
+  ].join('\r\n');
+  const tunedSdp = tuneOpusAndVideoSdp(rawSdp, false);
+  assert.ok(tunedSdp.includes('useinbandfec=1'), 'Opus SDP must enforce in-band FEC');
+  assert.ok(tunedSdp.includes('usedtx=1'), 'Opus SDP must enable DTX');
+  assert.ok(tunedSdp.includes('maxaveragebitrate=64000'), 'Standard Opus bitrate should be 64kbps');
+  assert.ok(
+    tuneOpusAndVideoSdp(rawSdp, true).includes('maxaveragebitrate=28000'),
+    'Data saver Opus bitrate should be 28kbps'
+  );
+  console.log('✓ Unified clientMessageId, GIF catalog & Opus SDP tuning checks passed');
+
+  // 15. WhatsApp UI utilities: 60-digit safety code symmetry, Poll/Event/Contact codecs, Media/Links/Docs & Export
+  const blocksAB = formatSixtyDigitSecurityCode('FP-ALPHA-1234', 'FP-BETA-5678');
+  const blocksBA = formatSixtyDigitSecurityCode('FP-BETA-5678', 'FP-ALPHA-1234');
+  assert.equal(blocksAB.length, 12);
+  assert.ok(blocksAB.every((b) => /^\d{5}$/.test(b)));
+  assert.deepEqual(blocksAB, blocksBA, '60-digit security code must be order-independent');
+
+  const pollEncoded = encodePollPayload({
+    id: 'p1',
+    question: 'Best meetup time?',
+    options: ['6 PM', '8 PM', 'Weekend'],
+    allowMultiple: true,
+  });
+  const pollParsed = parsePollPayload(pollEncoded);
+  assert.ok(pollParsed);
+  assert.equal(pollParsed?.question, 'Best meetup time?');
+  assert.deepEqual(pollParsed?.options, ['6 PM', '8 PM', 'Weekend']);
+  assert.equal(pollParsed?.allowMultiple, true);
+  assert.equal(parsePollPayload('regular chat text'), null);
+
+  const eventEncoded = encodeEventPayload({
+    id: 'e1',
+    title: 'Project Sync',
+    dateIso: '2026-12-20',
+    timeText: '18:00',
+    location: 'Main Hall',
+  });
+  const eventParsed = parseEventPayload(eventEncoded);
+  assert.equal(eventParsed?.title, 'Project Sync');
+  assert.equal(eventParsed?.location, 'Main Hall');
+
+  const cardEncoded = encodeContactCardPayload({
+    uid: 'u_peer_1',
+    displayName: 'Campfriend',
+    phoneNumber: '+15550199',
+  });
+  const cardParsed = parseContactCardPayload(cardEncoded);
+  assert.equal(cardParsed?.displayName, 'Campfriend');
+  assert.equal(cardParsed?.phoneNumber, '+15550199');
+
+  const sampleMsgs = [
+    {
+      id: 'm1',
+      chatId: 'c1',
+      senderId: 'u1',
+      kind: 'image' as const,
+      text: 'photo.jpg',
+      mediaDataUrl: 'data:image/jpeg;base64,AA==',
+      mediaName: 'photo.jpg',
+      createdAtMs: baseNow - 3000,
+      status: 'sent' as const,
+    },
+    {
+      id: 'm2',
+      chatId: 'c1',
+      senderId: 'u2',
+      kind: 'text' as const,
+      text: 'Check https://example.com/guide right now',
+      createdAtMs: baseNow - 2000,
+      status: 'sent' as const,
+    },
+    {
+      id: 'm3',
+      chatId: 'c1',
+      senderId: 'u1',
+      kind: 'file' as const,
+      text: 'spec.pdf',
+      mediaDataUrl: 'data:application/pdf;base64,JVBERg==',
+      mediaMimeType: 'application/pdf',
+      mediaName: 'spec.pdf',
+      createdAtMs: baseNow - 1000,
+      status: 'sent' as const,
+    },
+    {
+      id: 'm4',
+      chatId: 'c1',
+      senderId: 'u1',
+      kind: 'text' as const,
+      text: pollEncoded,
+      createdAtMs: baseNow,
+      status: 'sent' as const,
+    },
+  ];
+  const mld = extractMediaLinksDocs(sampleMsgs);
+  assert.equal(mld.media.length, 1);
+  assert.equal(mld.links.length, 1);
+  assert.equal(mld.links[0].url, 'https://example.com/guide');
+  assert.equal(mld.docs.length, 1);
+
+  const exportedTxt = buildExportChatTranscript({
+    chatTitle: 'Campfriend',
+    messages: sampleMsgs,
+    currentUserId: 'u1',
+    currentUserName: 'Me',
+    peerDirectories: {
+      u2: {
+        uid: 'u2',
+        email: 'camp@example.com',
+        displayName: 'Campfriend',
+        publicKeyJwk: {} as JsonWebKey,
+        safetyFingerprint: 'FP-B',
+        updatedAt: Timestamp.now(),
+      },
+    },
+  });
+  assert.ok(exportedTxt.includes('Campfriend'));
+  assert.ok(exportedTxt.includes('[Photo]'));
+  assert.ok(exportedTxt.includes('[Document: spec.pdf]'));
+  assert.ok(exportedTxt.includes('[Poll: "Best meetup time?"'));
+  console.log('✓ WhatsApp 60-digit verification, Polls/Events/Contacts, Media/Links/Docs & Export checks passed');
 
   console.log('All ClearLine smoke tests passed cleanly.');
 }

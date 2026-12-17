@@ -1,4 +1,4 @@
-import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, isFirestoreUnavailableError, OperationType } from './firebase';
 import type { OfflineOutboxItem } from '../types/chat';
 
@@ -79,6 +79,20 @@ export async function sendEncryptedMessageBatch(
   const chatRef = doc(db, 'chats', item.chatId);
 
   try {
+    // Sync memberUids against live chat doc so rule `incoming().memberUids == chat.memberUids` never fails on stale client state
+    let effectiveMemberUids = item.memberUids;
+    try {
+      const chatSnap = await getDoc(chatRef);
+      if (chatSnap.exists()) {
+        const liveMembers = chatSnap.data()?.memberUids;
+        if (Array.isArray(liveMembers) && liveMembers.length > 0 && liveMembers.includes(item.senderId)) {
+          effectiveMemberUids = liveMembers;
+        }
+      }
+    } catch {
+      // Offline or cached fallback uses queued memberUids
+    }
+
     // Upload large media chunks first in small safe batches so we never hit Firestore's 10MB batch cap
     if (Array.isArray(item.encryptedChunks) && item.encryptedChunks.length > 0) {
       const chunks = item.encryptedChunks;
@@ -97,7 +111,7 @@ export async function sendEncryptedMessageBatch(
           );
           chunkBatch.set(chunkRef, {
             senderId: item.senderId,
-            memberUids: item.memberUids,
+            memberUids: effectiveMemberUids,
             index: chunk.index,
             ciphertext: chunk.ciphertext,
             iv: chunk.iv,
@@ -112,7 +126,7 @@ export async function sendEncryptedMessageBatch(
     const payload: Record<string, unknown> = {
       senderId: item.senderId,
       senderName: (item.senderName || 'ClearLine User').trim().slice(0, 80) || 'ClearLine User',
-      memberUids: item.memberUids,
+      memberUids: effectiveMemberUids,
       kind: item.kind,
       ciphertext: item.ciphertext,
       iv: item.iv,

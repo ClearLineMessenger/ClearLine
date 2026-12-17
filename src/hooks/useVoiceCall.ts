@@ -31,6 +31,8 @@ import type { CallMode, ChatRoom, VoiceCallSession } from '../types/chat';
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
 ];
 
 let cachedRtcConfig: { uid: string; iceServers: RTCIceServer[]; turnConfigured: boolean } | null = null;
@@ -92,6 +94,8 @@ export interface CallQualityStats {
   packetLossPct: number | null;
   jitterMs: number | null;
   resolution: string | null;
+  bitrateKbps?: number | null;
+  fps?: number | null;
   signalQuality: SignalQualityLevel;
   isHd: boolean;
   connectionState: string;
@@ -120,6 +124,109 @@ export interface UseVoiceCallOptions {
   }) => void;
 }
 
+/**
+ * Tunes WebRTC SDP for resilient clear voice (Opus in-band FEC, DTX, optimal bitrate)
+ * and adaptive video bitrates so calls stay crisp under mobile packet loss.
+ */
+export function tuneOpusAndVideoSdp(sdp: string, saver = false): string {
+  if (!sdp || typeof sdp !== 'string') return sdp;
+  const lineBreak = sdp.includes('\r\n') ? '\r\n' : '\n';
+  const lines = sdp.split(lineBreak);
+  const opusPtMatch = lines.find((l) => /^a=rtpmap:(\d+)\s+opus\/48000/i.test(l));
+  const opusPt = opusPtMatch ? /^a=rtpmap:(\d+)/.exec(opusPtMatch)?.[1] : null;
+  const targetAudioBitrate = saver ? 28000 : 64000;
+
+  let patchedFmtp = false;
+  const updated = lines.map((line) => {
+    if (opusPt && line.startsWith(`a=fmtp:${opusPt} `)) {
+      patchedFmtp = true;
+      let next = line;
+      if (/useinbandfec=\d+/.test(next)) {
+        next = next.replace(/useinbandfec=\d+/, 'useinbandfec=1');
+      } else {
+        next += ';useinbandfec=1';
+      }
+      if (/usedtx=\d+/.test(next)) {
+        next = next.replace(/usedtx=\d+/, 'usedtx=1');
+      } else {
+        next += ';usedtx=1';
+      }
+      if (/maxaveragebitrate=\d+/.test(next)) {
+        next = next.replace(/maxaveragebitrate=\d+/, `maxaveragebitrate=${targetAudioBitrate}`);
+      } else {
+        next += `;maxaveragebitrate=${targetAudioBitrate}`;
+      }
+      return next;
+    }
+    return line;
+  });
+
+  if (opusPt && !patchedFmtp) {
+    const rtpmapIdx = updated.findIndex((l) => l.startsWith(`a=rtpmap:${opusPt} `));
+    if (rtpmapIdx >= 0) {
+      updated.splice(
+        rtpmapIdx + 1,
+        0,
+        `a=fmtp:${opusPt} minptime=10;useinbandfec=1;usedtx=1;maxaveragebitrate=${targetAudioBitrate}`
+      );
+    }
+  }
+  return updated.join(lineBreak);
+}
+
+async function setLocalDescriptionSafe(
+  pc: RTCPeerConnection,
+  desc: RTCSessionDescriptionInit,
+  saver: boolean
+): Promise<string> {
+  const originalSdp = desc.sdp || '';
+  const tunedSdp = tuneOpusAndVideoSdp(originalSdp, saver);
+  try {
+    await pc.setLocalDescription({ type: desc.type, sdp: tunedSdp });
+    return pc.localDescription?.sdp || tunedSdp;
+  } catch {
+    await pc.setLocalDescription(desc);
+    return pc.localDescription?.sdp || originalSdp;
+  }
+}
+
+function preferCallCodecs(pc: RTCPeerConnection): void {
+  try {
+    const transceivers = pc.getTransceivers?.() || [];
+    const videoCaps =
+      typeof RTCRtpSender !== 'undefined' && typeof RTCRtpSender.getCapabilities === 'function'
+        ? RTCRtpSender.getCapabilities('video')
+        : null;
+    const audioCaps =
+      typeof RTCRtpSender !== 'undefined' && typeof RTCRtpSender.getCapabilities === 'function'
+        ? RTCRtpSender.getCapabilities('audio')
+        : null;
+
+    for (const t of transceivers) {
+      if (typeof t.setCodecPreferences !== 'function') continue;
+      const kind = t.sender?.track?.kind || t.receiver?.track?.kind;
+      if (kind === 'video' && videoCaps?.codecs?.length) {
+        const preferredOrder = ['video/VP9', 'video/H264', 'video/VP8'];
+        const sorted = [...videoCaps.codecs].sort((a, b) => {
+          const ia = preferredOrder.indexOf(a.mimeType);
+          const ib = preferredOrder.indexOf(b.mimeType);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+        t.setCodecPreferences(sorted);
+      } else if (kind === 'audio' && audioCaps?.codecs?.length) {
+        const sorted = [...audioCaps.codecs].sort((a, b) => {
+          const aOpus = a.mimeType.toLowerCase() === 'audio/opus' ? 0 : 1;
+          const bOpus = b.mimeType.toLowerCase() === 'audio/opus' ? 0 : 1;
+          return aOpus - bOpus;
+        });
+        t.setCodecPreferences(sorted);
+      }
+    }
+  } catch {
+    // Codec preference selection is optional per browser engine
+  }
+}
+
 async function applySenderQualityParameters(
   pc: RTCPeerConnection | null,
   saver: boolean,
@@ -127,8 +234,17 @@ async function applySenderQualityParameters(
 ): Promise<void> {
   if (!pc) return;
   for (const sender of pc.getSenders()) {
+    if (!sender.track) continue;
+    try {
+      if (sender.track.kind === 'audio') {
+        sender.track.contentHint = 'speech';
+      } else if (sender.track.kind === 'video') {
+        sender.track.contentHint = isScreenSharing ? 'detail' : 'motion';
+      }
+    } catch {
+      // Ignore readonly contentHint on some browsers
+    }
     if (
-      !sender.track ||
       typeof sender.getParameters !== 'function' ||
       typeof sender.setParameters !== 'function'
     ) {
@@ -140,14 +256,16 @@ async function applySenderQualityParameters(
         params.encodings = [{}];
       }
       if (sender.track.kind === 'audio') {
-        params.encodings[0].maxBitrate = saver ? 24_000 : 56_000;
+        params.encodings[0].maxBitrate = saver ? 28_000 : 64_000;
       } else if (sender.track.kind === 'video') {
         params.encodings[0].maxBitrate = isScreenSharing
-          ? 2_000_000
+          ? 2_200_000
           : saver
           ? 420_000
-          : 1_500_000;
+          : 1_800_000;
         params.encodings[0].maxFramerate = isScreenSharing ? 15 : saver ? 24 : 30;
+        (params as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference =
+          isScreenSharing ? 'maintain-resolution' : 'maintain-framerate';
       }
       await sender.setParameters(params);
     } catch {
@@ -207,12 +325,19 @@ export function useVoiceCall(
     packetLossPct: null,
     jitterMs: null,
     resolution: null,
+    bitrateKbps: null,
+    fps: null,
     signalQuality: 'good',
     isHd: false,
     connectionState: 'new',
     turnConfigured: false,
     reconnecting: false,
   });
+  const [remoteVolume, setRemoteVolume] = useState<number>(1);
+  const remoteVolumeRef = useRef<number>(1);
+  remoteVolumeRef.current = remoteVolume;
+  const lastInboundBytesRef = useRef<{ bytes: number; ts: number } | null>(null);
+  const adaptiveSaverActiveRef = useRef<boolean>(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const activeCallRef = useRef<ActiveCallState | null>(null);
@@ -356,6 +481,8 @@ export function useVoiceCall(
     iceRestartCountRef.current = 0;
     iceRestartInFlightRef.current = false;
     lastInboundPacketsRef.current = null;
+    lastInboundBytesRef.current = null;
+    adaptiveSaverActiveRef.current = false;
     setLocalStream(null);
     setRemoteStream(null);
     if (remoteAudioRef.current) {
@@ -367,6 +494,8 @@ export function useVoiceCall(
       packetLossPct: null,
       jitterMs: null,
       resolution: null,
+      bitrateKbps: null,
+      fps: null,
       signalQuality: 'good',
       isHd: false,
       connectionState: 'new',
@@ -407,8 +536,18 @@ export function useVoiceCall(
       audio.autoplay = true;
       remoteAudioRef.current = audio;
     }
+    remoteAudioRef.current.volume = Math.max(0, Math.min(1, remoteVolumeRef.current));
     remoteAudioRef.current.srcObject = stream;
     void remoteAudioRef.current.play().catch(() => {});
+  }, []);
+
+  const setRemoteAudioVolume = useCallback((vol: number) => {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 1));
+    remoteVolumeRef.current = clamped;
+    setRemoteVolume(clamped);
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.volume = clamped;
+    }
   }, []);
 
   const acquireUserMedia = useCallback(
@@ -568,22 +707,22 @@ export function useVoiceCall(
       if (typeof pc.restartIce === 'function') {
         pc.restartIce();
       }
-      if (call.callerId === currentUserId) {
+      // Both caller and callee are allowed by rules to publish a fresh renegotiation offer when signaling is stable
+      if (pc.signalingState === 'stable') {
         const offer = await pc.createOffer({ iceRestart: true });
-        await pc.setLocalDescription(offer);
-        if (offer.sdp) {
-          await updateDoc(doc(db, 'chats', call.chatId, 'calls', call.callId), {
-            offerSdp: offer.sdp,
-            updatedAt: serverTimestamp(),
-          });
-        }
+        const tunedSdp = await setLocalDescriptionSafe(pc, offer, dataSaverModeRef.current);
+        lastLocalOfferSdpRef.current = tunedSdp;
+        await updateDoc(doc(db, 'chats', call.chatId, 'calls', call.callId), {
+          offerSdp: tunedSdp,
+          updatedAt: serverTimestamp(),
+        });
       }
     } catch {
       // Transient ICE restart failures will allow manual Reconnect retry
     } finally {
       iceRestartInFlightRef.current = false;
     }
-  }, [currentUserId]);
+  }, []);
 
   const reconnectCall = useCallback(async () => {
     await triggerIceRestart(true);
@@ -644,12 +783,15 @@ export function useVoiceCall(
       let packetLossPct: number | null = null;
       let jitterMs: number | null = null;
       let resolution: string | null = null;
+      let bitrateKbps: number | null = null;
+      let fps: number | null = null;
       let maxResHeight = 0;
 
       try {
         const stats = await pc.getStats();
         let totalLost = 0;
         let totalReceived = 0;
+        let totalInboundBytes = 0;
         const jitters: number[] = [];
 
         stats.forEach((report) => {
@@ -665,27 +807,37 @@ export function useVoiceCall(
             const inRtp = report as RTCInboundRtpStreamStats & {
               frameWidth?: number;
               frameHeight?: number;
+              framesPerSecond?: number;
+              bytesReceived?: number;
             };
             if (typeof inRtp.packetsLost === 'number') totalLost += Math.max(0, inRtp.packetsLost);
             if (typeof inRtp.packetsReceived === 'number') {
               totalReceived += Math.max(0, inRtp.packetsReceived);
             }
+            if (typeof inRtp.bytesReceived === 'number') {
+              totalInboundBytes += Math.max(0, inRtp.bytesReceived);
+            }
             if (typeof inRtp.jitter === 'number' && Number.isFinite(inRtp.jitter)) {
               jitters.push(inRtp.jitter * 1000);
             }
-            if (
-              inRtp.kind === 'video' &&
-              typeof inRtp.frameWidth === 'number' &&
-              typeof inRtp.frameHeight === 'number' &&
-              inRtp.frameHeight > 0
-            ) {
-              resolution = `${inRtp.frameWidth}x${inRtp.frameHeight}`;
-              maxResHeight = Math.max(maxResHeight, inRtp.frameHeight);
+            if (inRtp.kind === 'video') {
+              if (
+                typeof inRtp.frameWidth === 'number' &&
+                typeof inRtp.frameHeight === 'number' &&
+                inRtp.frameHeight > 0
+              ) {
+                resolution = `${inRtp.frameWidth}x${inRtp.frameHeight}`;
+                maxResHeight = Math.max(maxResHeight, inRtp.frameHeight);
+              }
+              if (typeof inRtp.framesPerSecond === 'number' && Number.isFinite(inRtp.framesPerSecond)) {
+                fps = Math.round(inRtp.framesPerSecond);
+              }
             }
           } else if (report.type === 'outbound-rtp' && !resolution) {
             const outRtp = report as RTCOutboundRtpStreamStats & {
               frameWidth?: number;
               frameHeight?: number;
+              framesPerSecond?: number;
             };
             if (
               outRtp.kind === 'video' &&
@@ -695,9 +847,19 @@ export function useVoiceCall(
             ) {
               resolution = `${outRtp.frameWidth}x${outRtp.frameHeight}`;
               maxResHeight = Math.max(maxResHeight, outRtp.frameHeight);
+              if (fps === null && typeof outRtp.framesPerSecond === 'number') {
+                fps = Math.round(outRtp.framesPerSecond);
+              }
             }
           }
         });
+
+        const nowStatsTs = Date.now();
+        if (lastInboundBytesRef.current && totalInboundBytes >= lastInboundBytesRef.current.bytes) {
+          const dtSec = Math.max(0.5, (nowStatsTs - lastInboundBytesRef.current.ts) / 1000);
+          bitrateKbps = Math.round(((totalInboundBytes - lastInboundBytesRef.current.bytes) * 8) / dtSec / 1000);
+        }
+        lastInboundBytesRef.current = { bytes: totalInboundBytes, ts: nowStatsTs };
 
         if (jitters.length > 0) {
           jitterMs = Math.round(jitters.reduce((a, b) => a + b, 0) / jitters.length);
@@ -739,6 +901,16 @@ export function useVoiceCall(
         signalQuality = 'good';
       }
 
+      // Dynamic bitrate adaptation to preserve smooth voice & video fluidity on fluctuating links
+      const isScreen = Boolean(activeCallRef.current?.isScreenSharing);
+      if (signalQuality === 'poor' && !adaptiveSaverActiveRef.current) {
+        adaptiveSaverActiveRef.current = true;
+        void applySenderQualityParameters(pc, true, isScreen);
+      } else if (signalQuality === 'excellent' && adaptiveSaverActiveRef.current && !dataSaverModeRef.current) {
+        adaptiveSaverActiveRef.current = false;
+        void applySenderQualityParameters(pc, false, isScreen);
+      }
+
       const isHd =
         !dataSaverModeRef.current &&
         signalQuality !== 'poor' &&
@@ -749,6 +921,8 @@ export function useVoiceCall(
         packetLossPct,
         jitterMs,
         resolution,
+        bitrateKbps,
+        fps,
         signalQuality,
         isHd,
         connectionState: connState,
@@ -977,10 +1151,14 @@ export function useVoiceCall(
         return;
       }
 
-      const pc = new RTCPeerConnection({ iceServers: rtcConfig.iceServers });
+      const pc = new RTCPeerConnection({
+        iceServers: rtcConfig.iceServers,
+        iceCandidatePoolSize: 4,
+      });
       pcRef.current = pc;
       attachIceStateMonitor(pc);
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      preferCallCodecs(pc);
       void applySenderQualityParameters(pc, dataSaverModeRef.current, false);
 
       const incomingMedia = new MediaStream();
@@ -1012,8 +1190,8 @@ export function useVoiceCall(
       };
 
       const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      lastLocalOfferSdpRef.current = offer.sdp || '';
+      const tunedOfferSdp = await setLocalDescriptionSafe(pc, offer, dataSaverModeRef.current);
+      lastLocalOfferSdpRef.current = tunedOfferSdp;
 
       try {
         await setDoc(callDocRef, {
@@ -1022,7 +1200,7 @@ export function useVoiceCall(
           memberUids: chat.memberUids,
           status: 'ringing',
           callMode: mode,
-          offerSdp: offer.sdp || '',
+          offerSdp: tunedOfferSdp,
           startedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -1226,10 +1404,14 @@ export function useVoiceCall(
     setLocalStream(stream);
     startMicMeter(stream);
 
-    const pc = new RTCPeerConnection({ iceServers: rtcConfig.iceServers });
+    const pc = new RTCPeerConnection({
+      iceServers: rtcConfig.iceServers,
+      iceCandidatePoolSize: 4,
+    });
     pcRef.current = pc;
     attachIceStateMonitor(pc);
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+    preferCallCodecs(pc);
     void applySenderQualityParameters(pc, dataSaverModeRef.current, false);
 
     const incomingMedia = new MediaStream();
@@ -1264,12 +1446,12 @@ export function useVoiceCall(
       await pc.setRemoteDescription({ type: 'offer', sdp: call.offerSdp });
       await flushPendingRemoteCandidates(pc);
       const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      lastLocalAnswerSdpRef.current = answer.sdp || '';
+      const tunedAnswerSdp = await setLocalDescriptionSafe(pc, answer, dataSaverModeRef.current);
+      lastLocalAnswerSdpRef.current = tunedAnswerSdp;
       try {
         await updateDoc(callDocRef, {
           status: 'active',
-          answerSdp: answer.sdp || '',
+          answerSdp: tunedAnswerSdp,
           updatedAt: serverTimestamp(),
         });
       } catch (error) {
@@ -1777,6 +1959,7 @@ export function useVoiceCall(
     callError,
     localStream,
     remoteStream,
+    remoteVolume,
     videoEffects,
     audioPrefs,
     dataSaverMode,
@@ -1789,6 +1972,7 @@ export function useVoiceCall(
     toggleMute,
     toggleHold,
     toggleSpeaker,
+    setRemoteAudioVolume,
     toggleVideo,
     toggleScreenShare,
     switchCamera,

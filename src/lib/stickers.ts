@@ -4,6 +4,9 @@ export type StickerPackId =
   | 'greetings'
   | 'vibes'
   | 'love'
+  | 'couples'
+  | 'kids'
+  | 'adults'
   | 'celebrate'
   | 'moods'
   | 'cute';
@@ -36,9 +39,12 @@ export interface StickerDefinition extends StickerMessageMeta {
 }
 
 export const STICKER_PACKS: StickerPack[] = [
+  { id: 'couples', title: 'Couples & Love', badgeEmoji: '💞' },
+  { id: 'kids', title: 'Kids & Play', badgeEmoji: '🧸' },
+  { id: 'adults', title: 'Adults & Work', badgeEmoji: '💼' },
+  { id: 'vibes', title: 'Youth & Hype', badgeEmoji: '😎' },
   { id: 'greetings', title: 'Greetings', badgeEmoji: '👋' },
-  { id: 'vibes', title: 'Reactions', badgeEmoji: '😎' },
-  { id: 'love', title: 'Love & Care', badgeEmoji: '💚' },
+  { id: 'love', title: 'Care & Hugs', badgeEmoji: '💚' },
   { id: 'celebrate', title: 'Celebrate', badgeEmoji: '🎉' },
   { id: 'moods', title: 'Moods', badgeEmoji: '⚡' },
   { id: 'cute', title: 'Cute Pals', badgeEmoji: '🐱' },
@@ -416,6 +422,214 @@ export const STICKER_CATALOG: StickerDefinition[] = [
     accentStroke: '#064e3b',
     motionStyle: 'twinkle',
   },
+
+  // Youth & Hype additions
+  {
+    id: 'vibing_music',
+    packId: 'vibes',
+    label: 'Just Vibing',
+    caption: 'VIBING',
+    keywords: ['music', 'headphones', 'vibes', 'youth', 'chill', 'beats'],
+    accentBg: '#6366f1',
+    accentStroke: '#1e1b4b',
+    motionStyle: 'bounce',
+  },
+  {
+    id: 'goat_icon',
+    packId: 'vibes',
+    label: 'Simply the Best',
+    caption: 'ICONIC',
+    keywords: ['crown', 'queen', 'king', 'goat', 'youth', 'slay', 'boss'],
+    accentBg: '#eab308',
+    accentStroke: '#713f12',
+    motionStyle: 'twinkle',
+  },
+
+  // Kids & Play
+  {
+    id: 'dino_roar',
+    packId: 'kids',
+    label: 'Happy Dino Roar!',
+    caption: 'ROAR!',
+    keywords: ['dino', 'dinosaur', 'kids', 'child', 'roar', 'play', 'fun'],
+    accentBg: '#10b981',
+    accentStroke: '#064e3b',
+    motionStyle: 'bounce',
+  },
+  {
+    id: 'unicorn_magic',
+    packId: 'kids',
+    label: 'Unicorn Magic',
+    caption: 'MAGIC',
+    keywords: ['unicorn', 'magic', 'rainbow', 'kids', 'child', 'sparkle'],
+    accentBg: '#ec4899',
+    accentStroke: '#831843',
+    motionStyle: 'twinkle',
+  },
+  {
+    id: 'super_hero',
+    packId: 'kids',
+    label: 'Super Hero!',
+    caption: 'HERO',
+    keywords: ['hero', 'super', 'cape', 'kids', 'strong', 'brave'],
+    accentBg: '#ef4444',
+    accentStroke: '#7f1d1d',
+    motionStyle: 'rocket',
+  },
+  {
+    id: 'rainbow_smile',
+    packId: 'kids',
+    label: 'Happy Rainbow',
+    caption: 'SUNNY',
+    keywords: ['rainbow', 'happy', 'kids', 'sun', 'smile', 'bright'],
+    accentBg: '#0ea5e9',
+    accentStroke: '#0c4a6e',
+    motionStyle: 'float',
+  },
+  {
+    id: 'space_astronaut',
+    packId: 'kids',
+    label: 'Space Explorer',
+    caption: 'SPACE',
+    keywords: ['space', 'astronaut', 'moon', 'kids', 'planet', 'stars'],
+    accentBg: '#4338ca',
+    accentStroke: '#1e1b4b',
+    motionStyle: 'float',
+  },
+  {
+    id: 'happy_puppy',
+    packId: 'kids',
+    label: 'Happy Puppy!',
+    caption: 'WOOF!',
+    keywords: ['puppy', 'dog', 'kids', 'cute', 'woof', 'pet'],
+    accentBg: '#d97706',
+    accentStroke: '#78350f',
+    motionStyle: 'bounce',
+  },
+
+  // Couples & Lovers
+  {
+    id: 'forever_us',
+    packId: 'couples',
+    label: 'Forever Us',
+    caption: 'US ♥',
+    keywords: ['couple', 'lover', 'forever', 'two', 'hearts', 'love', 'bae'],
+    accentBg: '#e11d48',
+    accentStroke: '#881337',
+    motionStyle: 'heartbeat',
+  },
+  {
+    id: 'date_night',
+    packId: 'couples',
+    label: 'Date Night!',
+    caption: 'DATE',
+    keywords: ['date', 'night', 'dinner', 'couple', 'lover', 'romance'],
+    accentBg: '#9333ea',
+    accentStroke: '#581c87',
+    motionStyle: 'twinkle',
+  },
+  {
+    id: 'kiss_mwah',
+    packId: 'couples',
+    label: 'Mwah! Sweet Kiss',
+    caption: 'MWAH!',
+    keywords: ['kiss', 'lips', 'mwah', 'lover', 'couple', 'romance'],
+    accentBg: '#db2777',
+    accentStroke: '#831843',
+    motionStyle: 'heartbeat',
+  },
+  {
+    id: 'thinking_of_u',
+    packId: 'couples',
+    label: 'Thinking of You',
+    caption: 'U & ME',
+    keywords: ['thinking', 'you', 'miss', 'couple', 'lover', 'care'],
+    accentBg: '#f43f5e',
+    accentStroke: '#881337',
+    motionStyle: 'float',
+  },
+  {
+    id: 'cuddle_time',
+    packId: 'couples',
+    label: 'Cuddle Time',
+    caption: 'COZY',
+    keywords: ['cuddle', 'cozy', 'hug', 'couple', 'lover', 'night'],
+    accentBg: '#ec4899',
+    accentStroke: '#831843',
+    motionStyle: 'float',
+  },
+  {
+    id: 'my_valentine',
+    packId: 'couples',
+    label: 'Sweet Rose for You',
+    caption: 'MY LOVE',
+    keywords: ['rose', 'flower', 'valentine', 'love', 'couple', 'lover'],
+    accentBg: '#be123c',
+    accentStroke: '#4c0519',
+    motionStyle: 'heartbeat',
+  },
+
+  // Adults & Work
+  {
+    id: 'on_a_call',
+    packId: 'adults',
+    label: 'On a Call',
+    caption: 'IN CALL',
+    keywords: ['call', 'busy', 'work', 'adult', 'meeting', 'headset'],
+    accentBg: '#0284c7',
+    accentStroke: '#0c4a6e',
+    motionStyle: 'wobble',
+  },
+  {
+    id: 'working_late',
+    packId: 'adults',
+    label: 'Locked In at Work',
+    caption: 'FOCUS',
+    keywords: ['work', 'laptop', 'adult', 'focus', 'office', 'desk'],
+    accentBg: '#1e293b',
+    accentStroke: '#0f172a',
+    motionStyle: 'float',
+  },
+  {
+    id: 'got_it_pro',
+    packId: 'adults',
+    label: 'Received & Noted',
+    caption: 'NOTED',
+    keywords: ['noted', 'confirm', 'adult', 'office', 'done', 'check'],
+    accentBg: '#0d9488',
+    accentStroke: '#134e4a',
+    motionStyle: 'bounce',
+  },
+  {
+    id: 'meeting_soon',
+    packId: 'adults',
+    label: 'Quick Sync?',
+    caption: 'SYNC?',
+    keywords: ['meeting', 'calendar', 'sync', 'adult', 'work', 'time'],
+    accentBg: '#4f46e5',
+    accentStroke: '#1e1b4b',
+    motionStyle: 'wave',
+  },
+  {
+    id: 'weekend_vibes',
+    packId: 'adults',
+    label: 'Weekend Mode',
+    caption: 'RELAX',
+    keywords: ['weekend', 'relax', 'off', 'adult', 'vacation', 'chill'],
+    accentBg: '#059669',
+    accentStroke: '#064e3b',
+    motionStyle: 'float',
+  },
+  {
+    id: 'coffee_run',
+    packId: 'adults',
+    label: 'Need Coffee First',
+    caption: 'COFFEE',
+    keywords: ['coffee', 'morning', 'adult', 'tired', 'office', 'cafe'],
+    accentBg: '#78350f',
+    accentStroke: '#451a03',
+    motionStyle: 'wave',
+  },
 ];
 
 export function getStickerById(id?: string): StickerDefinition | undefined {
@@ -517,16 +731,16 @@ export function parseSoloEmojiMessage(text?: string | null): string[] | null {
 }
 
 export function getEmojiAnimationClass(emoji: string): string {
-  if (/^(❤️|♥️|💖|💗|💓|💞|💕|💘|💚|🩵|💙|💜|🖤|🤍|😍|🥰|😘|🫶)$/.test(emoji)) {
+  if (/^(❤️|♥️|💖|💗|💓|💞|💕|💘|💚|🩵|💙|💜|🩷|🖤|🤍|😍|🥰|😘|🫶|💋|🌹|💑|🫂)$/.test(emoji)) {
     return 'clearline-emoji-heartbeat';
   }
-  if (/^(😂|🤣|😹|😆|😝|😜|🤪)$/.test(emoji)) {
+  if (/^(😂|🤣|😹|😆|😝|😜|🤪|🤡)$/.test(emoji)) {
     return 'clearline-emoji-laugh';
   }
-  if (/^(🔥|⚡|💥|🚀|💯|🤯|✨|🌟|🤩)$/.test(emoji)) {
+  if (/^(🔥|⚡|💥|🚀|💯|🤯|✨|🌟|🤩|👑|🎧)$/.test(emoji)) {
     return 'clearline-emoji-flame';
   }
-  if (/^(🎉|🎊|🥳|🎂|🏆|🥇|👏|🙌|💐)$/.test(emoji)) {
+  if (/^(🎉|🎊|🥳|🎂|🏆|🥇|👏|🙌|💐|🥂|🦄|🦖|🎈|🌈)$/.test(emoji)) {
     return 'clearline-emoji-celebrate';
   }
   return 'clearline-emoji-bounce';
