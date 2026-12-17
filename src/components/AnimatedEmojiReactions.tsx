@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ChevronDown,
   ChevronUp,
+  Delete,
   Film,
   Search,
   Smile,
@@ -755,6 +756,7 @@ interface EmojiAndStickerPickerProps {
   allowStickers?: boolean;
   animationsEnabled?: boolean;
   onSelectEmoji: (emoji: string) => void;
+  onBackspace?: () => void;
   onSendAnimatedEmoji?: (emoji: string) => void | Promise<void>;
   onSelectSticker?: (sticker: StickerDefinition) => void;
   onSelectGif?: (gif: GifDefinition) => void;
@@ -766,6 +768,7 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
   allowStickers = true,
   animationsEnabled = true,
   onSelectEmoji,
+  onBackspace,
   onSendAnimatedEmoji,
   onSelectSticker,
   onSelectGif,
@@ -868,107 +871,61 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
     !allowStickers && (activeTab === 'stickers' || activeTab === 'gifs') ? 'emoji' : activeTab;
 
   return (
-    <div className="mb-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#171F2C] p-3 shadow-lg">
-      {/* Header tabs + Search */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-        <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#111722] p-0.5 overflow-x-auto max-w-full">
+    <div className="mb-2.5 rounded-2xl border border-[#E9EDEF] dark:border-[#2A3942] bg-white dark:bg-[#111B21] overflow-hidden shadow-xl">
+      {/* Top Search & Close Bar */}
+      <div className="flex items-center gap-2 px-3 pt-3 pb-2 bg-[#F7F8FA] dark:bg-[#182229] border-b border-[#E9EDEF] dark:border-[#222E35]">
+        <div className="relative flex-1">
+          <Search className="h-3.5 w-3.5 text-[#667781] dark:text-[#8696A0] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              effectiveTab === 'gifs'
+                ? 'Search animated GIFs...'
+                : effectiveTab === 'stickers'
+                ? 'Search animated stickers...'
+                : effectiveTab === 'animated'
+                ? 'Search animated emojis & icons...'
+                : 'Search emojis...'
+            }
+            className="w-full min-h-[38px] pl-8 pr-8 rounded-full bg-white dark:bg-[#202C33] border border-[#E9EDEF] dark:border-[#2A3942] text-xs text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none focus:ring-2 focus:ring-[#008069]/40"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667781] hover:text-[#111B21] dark:hover:text-white cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        {effectiveTab === 'emoji' && onBackspace && (
           <button
             type="button"
-            onClick={() => setActiveTab('emoji')}
-            className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              effectiveTab === 'emoji'
-                ? 'bg-emerald-500 text-slate-950 shadow-xs'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
+            onClick={onBackspace}
+            aria-label="Delete last character"
+            title="Backspace"
+            className="min-h-[38px] min-w-[38px] rounded-full bg-white dark:bg-[#202C33] border border-[#E9EDEF] dark:border-[#2A3942] flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white cursor-pointer shrink-0"
           >
-            <Smile className="h-3.5 w-3.5" />
-            Emoji
+            <Delete className="h-4 w-4" />
           </button>
-          {onSendAnimatedEmoji && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('animated')}
-              className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                effectiveTab === 'animated'
-                  ? 'bg-emerald-500 text-slate-950 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Animated
-            </button>
-          )}
-          {allowStickers && onSelectSticker && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('stickers')}
-              className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                effectiveTab === 'stickers'
-                  ? 'bg-emerald-500 text-slate-950 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Sticker className="h-3.5 w-3.5" />
-              Stickers
-            </button>
-          )}
-          {allowStickers && onSelectGif && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('gifs')}
-              className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                effectiveTab === 'gifs'
-                  ? 'bg-emerald-500 text-slate-950 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Film className="h-3.5 w-3.5" />
-              GIFs
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 flex-1 min-w-[150px] max-w-[260px]">
-          <div className="relative flex-1">
-            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={
-                effectiveTab === 'gifs'
-                  ? 'Search animated GIFs...'
-                  : effectiveTab === 'stickers'
-                  ? 'Search animated stickers...'
-                  : effectiveTab === 'animated'
-                  ? 'Search animated emoji...'
-                  : 'Search emoji...'
-              }
-              className="w-full h-9 pl-8 pr-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#101621] text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close picker"
-              className="h-9 w-9 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+        )}
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close expression drawer"
+            className="min-h-[38px] min-w-[38px] rounded-full bg-white dark:bg-[#202C33] border border-[#E9EDEF] dark:border-[#2A3942] flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white cursor-pointer shrink-0"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
       </div>
+
+      <div className="p-3">
 
       {effectiveTab === 'emoji' ? (
         <div className="space-y-2.5">
@@ -1312,6 +1269,65 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
           </div>
         </div>
       )}
+      </div>
+
+      {/* WhatsApp-style Bottom Unified Switcher: Emoji | Animated | GIF | Stickers */}
+      <div className="px-3 py-1.5 bg-[#F7F8FA] dark:bg-[#182229] border-t border-[#E9EDEF] dark:border-[#222E35] flex items-center justify-center gap-1.5 overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => setActiveTab('emoji')}
+          className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            effectiveTab === 'emoji'
+              ? 'bg-[#D8FDD2] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884]'
+              : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/5'
+          }`}
+        >
+          <Smile className="h-4 w-4" />
+          <span>Emoji</span>
+        </button>
+        {onSendAnimatedEmoji && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('animated')}
+            className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+              effectiveTab === 'animated'
+                ? 'bg-[#D8FDD2] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884]'
+                : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/5'
+            }`}
+          >
+            <Sparkles className="h-4 w-4" />
+            <span>Animated</span>
+          </button>
+        )}
+        {allowStickers && onSelectGif && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('gifs')}
+            className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+              effectiveTab === 'gifs'
+                ? 'bg-[#D8FDD2] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884]'
+                : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/5'
+            }`}
+          >
+            <Film className="h-4 w-4" />
+            <span>GIF</span>
+          </button>
+        )}
+        {allowStickers && onSelectSticker && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('stickers')}
+            className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+              effectiveTab === 'stickers'
+                ? 'bg-[#D8FDD2] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884]'
+                : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/5'
+            }`}
+          >
+            <Sticker className="h-4 w-4" />
+            <span>Stickers</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 };

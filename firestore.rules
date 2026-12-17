@@ -920,13 +920,14 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
       allow update: if isValidId(userId) && isVerifiedUser() && isOwner(userId) &&
         isValidUserPrivateProfile(incoming(), userId) &&
-        incoming().uid == existing().uid &&
-        incoming().email == existing().email &&
-        incoming().createdAt == existing().createdAt &&
-        (!('profileCreatedAtMs' in existing()) || !('profileCreatedAtMs' in incoming()) || incoming().profileCreatedAtMs == existing().profileCreatedAtMs) &&
-        (!('usernameChangeCount' in existing()) || !('usernameChangeCount' in incoming()) || incoming().usernameChangeCount >= existing().usernameChangeCount) &&
+        (!('uid' in existing()) || incoming().uid == existing().uid) &&
+        (!('email' in existing()) || !(existing().email is string) || existing().email.size() < 3 || incoming().email == existing().email) &&
+        (!('createdAt' in existing()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt) &&
+        (!('profileCreatedAtMs' in existing()) || !(existing().profileCreatedAtMs is number) || existing().profileCreatedAtMs <= 0 || !('profileCreatedAtMs' in incoming()) || incoming().profileCreatedAtMs == existing().profileCreatedAtMs) &&
+        (!('usernameChangeCount' in existing()) || !(existing().usernameChangeCount is number) || !('usernameChangeCount' in incoming()) || incoming().usernameChangeCount >= existing().usernameChangeCount) &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'locale', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'biometricEnabled', 'biometricCredentialId', 'pushEnabled', 'typingIndicatorsEnabled', 'readReceiptsEnabled', 'phoneNumber', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'profileViewsEnabled', 'notifyOnFollow', 'notifyOnOnline', 'notifyOnOffline', 'notifySubscribedContent', 'notifyOnProfileView', 'watchedPresenceUids', 'archivedChatIds', 'customContactLists', 'themePreference', 'updatedAt']);
+        incoming().diff(existing()).addedKeys().hasOnly(['uid', 'email', 'createdAt', 'displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'locale', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'biometricEnabled', 'biometricCredentialId', 'pushEnabled', 'typingIndicatorsEnabled', 'readReceiptsEnabled', 'phoneNumber', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'profileViewsEnabled', 'notifyOnFollow', 'notifyOnOnline', 'notifyOnOffline', 'notifySubscribedContent', 'notifyOnProfileView', 'watchedPresenceUids', 'archivedChatIds', 'customContactLists', 'themePreference', 'updatedAt']) &&
+        incoming().diff(existing()).changedKeys().hasOnly(['displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'locale', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'biometricEnabled', 'biometricCredentialId', 'pushEnabled', 'typingIndicatorsEnabled', 'readReceiptsEnabled', 'phoneNumber', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'profileViewsEnabled', 'notifyOnFollow', 'notifyOnOnline', 'notifyOnOffline', 'notifySubscribedContent', 'notifyOnProfileView', 'watchedPresenceUids', 'archivedChatIds', 'customContactLists', 'themePreference', 'updatedAt']);
       allow delete: if false;
 
       // Saved E2EE contacts
@@ -1070,15 +1071,16 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
       allow update: if isValidId(userId) && isVerifiedUser() &&
         isValidUserDirectoryEntry(incoming(), userId) &&
-        incoming().uid == existing().uid &&
+        (!('uid' in existing()) || incoming().uid == existing().uid) &&
         incoming().updatedAt == request.time && (
           (isOwner(userId) &&
-           (!('profileCreatedAtMs' in existing()) || !('profileCreatedAtMs' in incoming()) || incoming().profileCreatedAtMs == existing().profileCreatedAtMs) &&
-           (!('usernameChangeCount' in existing()) || !('usernameChangeCount' in incoming()) || incoming().usernameChangeCount >= existing().usernameChangeCount) &&
+           (!('profileCreatedAtMs' in existing()) || !(existing().profileCreatedAtMs is number) || existing().profileCreatedAtMs <= 0 || !('profileCreatedAtMs' in incoming()) || incoming().profileCreatedAtMs == existing().profileCreatedAtMs) &&
+           (!('usernameChangeCount' in existing()) || !(existing().usernameChangeCount is number) || !('usernameChangeCount' in incoming()) || incoming().usernameChangeCount >= existing().usernameChangeCount) &&
            (!('verifiedBadge' in existing()) ? !('verifiedBadge' in incoming()) : incoming().verifiedBadge == existing().verifiedBadge) &&
            (!('accountStatus' in existing()) ? !('accountStatus' in incoming()) : incoming().accountStatus == existing().accountStatus) &&
            (!('moderationNote' in existing()) ? !('moderationNote' in incoming()) : incoming().moderationNote == existing().moderationNote) &&
-           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'publicKeyJwk', 'safetyFingerprint', 'presence', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'profileViewsEnabled', 'updatedAt'])) ||
+           incoming().diff(existing()).addedKeys().hasOnly(['uid', 'displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'publicKeyJwk', 'safetyFingerprint', 'presence', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'profileViewsEnabled', 'updatedAt']) &&
+           incoming().diff(existing()).changedKeys().hasOnly(['displayName', 'username', 'usernameChangeCount', 'profileCreatedAtMs', 'bio', 'socialLinks', 'statusMessage', 'photoURL', 'avatarDataUrl', 'coverDataUrl', 'publicKeyJwk', 'safetyFingerprint', 'presence', 'onlineVisibility', 'onlineVisibleUids', 'onlineExceptUids', 'onlineShareMode', 'profileVisibility', 'profileVisibleUids', 'allowSearchByUsername', 'allowSearchByEmail', 'allowSearchByPhone', 'messagePermission', 'callPermission', 'groupInvitePermission', 'statusVisibility', 'statusVisibleUids', 'showSafetyNumberPublicly', 'profileViewsEnabled', 'updatedAt'])) ||
           (isAdmin() &&
            incoming().diff(existing()).affectedKeys().hasOnly(['verifiedBadge', 'accountStatus', 'moderationNote', 'updatedAt']))
         );

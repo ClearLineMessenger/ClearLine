@@ -137,6 +137,7 @@ import {
   extendLiveLocationShare,
   fetchChatMessageChunks,
   fetchEncryptedKeyBackup,
+  followOrRequestPage,
   formatPeerLastSeenLabel,
   hideContentItem,
   initializeUserIdentityAndProfile,
@@ -167,6 +168,7 @@ import {
   toggleStatusReaction,
   unarchiveIndividualMessage,
   unblockUserAccount,
+  unfollowOrLeavePage,
   unhideContentItem,
   updateChatDisappearingTimer,
   updateContactListTags,
@@ -617,6 +619,9 @@ function ClearLineApp() {
   const [typingDocs, setTypingDocs] = useState<TypingIndicatorDoc[]>([]);
   const [typingNowMs, setTypingNowMs] = useState(() => Date.now());
   const [outboxItems, setOutboxItems] = useState<OfflineOutboxItem[]>([]);
+  const [chunkUploadProgress, setChunkUploadProgress] = useState<
+    Record<string, { completed: number; total: number }>
+  >({});
   const [scheduledMessages, setScheduledMessages] = useState<ScheduledMessage[]>([]);
   const [statusPosts, setStatusPosts] = useState<StatusPost[]>([]);
   const [statusNowMs, setStatusNowMs] = useState(() => Date.now());
@@ -1220,10 +1225,14 @@ function ClearLineApp() {
       selfDirRef,
       (snap) => {
         if (snap.exists()) {
-          const data = snap.data() as Partial<UserDirectoryEntry>;
+          const data = snap.data() as UserDirectoryEntry;
           setMyAccountStatus(data.accountStatus || 'active');
           setMyModerationNote(data.moderationNote || '');
           setMyVerifiedBadge(Boolean(data.verifiedBadge));
+          setPeerDirectories((prev) => ({
+            ...prev,
+            [firebaseUser.uid]: data,
+          }));
         } else {
           setMyAccountStatus('active');
           setMyModerationNote('');
@@ -3008,7 +3017,7 @@ function ClearLineApp() {
         let succeeded = false;
         try {
           const chunks = await fetchChatMessageChunks(activeChatId, msg.id, firebaseUser.uid);
-          if (chunks.length > 0 && !cancelled) {
+          if (chunks.length >= (msg.chunkCount || 1) && !cancelled) {
             const candidateKeys = [roomKey, ...fallbackKeys.filter((k) => k !== roomKey)];
             let assembled: string | null = null;
             for (const candidateKey of candidateKeys) {
@@ -3296,7 +3305,13 @@ function ClearLineApp() {
       uid: profile.uid,
       displayName: profile.displayName,
       username: profile.username,
+      usernameChangeCount: profile.usernameChangeCount ?? 0,
+      profileCreatedAtMs:
+        typeof profile.profileCreatedAtMs === 'number'
+          ? profile.profileCreatedAtMs
+          : profile.createdAt?.toMillis?.(),
       bio: profile.bio,
+      socialLinks: profile.socialLinks || [],
       statusMessage: profile.statusMessage,
       photoURL: profile.photoURL,
       avatarDataUrl: profile.avatarDataUrl,
@@ -3319,6 +3334,7 @@ function ClearLineApp() {
       statusVisibility: profile.statusVisibility || 'everyone',
       statusVisibleUids: profile.statusVisibleUids,
       showSafetyNumberPublicly: profile.showSafetyNumberPublicly !== false,
+      profileViewsEnabled: profile.profileViewsEnabled !== false,
       verifiedBadge: myVerifiedBadge,
       updatedAt: profile.updatedAt,
     };
@@ -3619,7 +3635,12 @@ function ClearLineApp() {
 
     if (navigator.onLine) {
       try {
-        await sendEncryptedMessageBatch(outboxItem);
+        await sendEncryptedMessageBatch(outboxItem, (completed, total) => {
+          setChunkUploadProgress((prev) => ({
+            ...prev,
+            [outboxItem.clientMessageId]: { completed, total },
+          }));
+        });
         setFailedOutboxErrors((prev) => {
           if (!prev[outboxItem.id]) return prev;
           const copy = { ...prev };
@@ -3639,6 +3660,13 @@ function ClearLineApp() {
           setFailedOutboxErrors((prev) => ({ ...prev, [outboxItem.id]: friendly }));
           setPeerPermissionNotice(friendly);
         }
+      } finally {
+        setChunkUploadProgress((prev) => {
+          if (!prev[outboxItem.clientMessageId]) return prev;
+          const copy = { ...prev };
+          delete copy[outboxItem.clientMessageId];
+          return copy;
+        });
       }
     }
   };
@@ -3655,7 +3683,12 @@ function ClearLineApp() {
         return copy;
       });
       try {
-        await sendEncryptedMessageBatch(target);
+        await sendEncryptedMessageBatch(target, (completed, total) => {
+          setChunkUploadProgress((prev) => ({
+            ...prev,
+            [target.clientMessageId]: { completed, total },
+          }));
+        });
         await removeOfflineMessage(target.id).catch(() => undefined);
         await refreshOutbox();
       } catch (err) {
@@ -3663,6 +3696,13 @@ function ClearLineApp() {
         const friendly = msg.length > 140 ? 'Retry failed. Check connection and try again.' : msg;
         setFailedOutboxErrors((prev) => ({ ...prev, [messageId]: friendly }));
         setPeerPermissionNotice(friendly);
+      } finally {
+        setChunkUploadProgress((prev) => {
+          if (!prev[target.clientMessageId]) return prev;
+          const copy = { ...prev };
+          delete copy[target.clientMessageId];
+          return copy;
+        });
       }
     },
     [outboxItems, refreshOutbox]
@@ -4275,6 +4315,41 @@ function ClearLineApp() {
           }
         : prev
     );
+    setPeerDirectories((prev) => {
+      const existingSelf = prev[profile.uid] || ownDirectoryFallback;
+      if (!existingSelf) return prev;
+      return {
+        ...prev,
+        [profile.uid]: {
+          ...existingSelf,
+          displayName: updates.displayName,
+          username: result.normalizedUsername,
+          usernameChangeCount: result.usernameChangeCount,
+          bio: updates.bio || '',
+          socialLinks: updates.socialLinks ?? existingSelf.socialLinks ?? [],
+          statusMessage: updates.statusMessage,
+          presence: updates.presence,
+          onlineVisibility: updates.onlineVisibility,
+          onlineVisibleUids: updates.onlineVisibleUids,
+          onlineExceptUids: nextOnlineExceptUids,
+          onlineShareMode: nextOnlineShareMode,
+          profileVisibility: updates.profileVisibility,
+          profileVisibleUids: updates.profileVisibleUids,
+          avatarDataUrl: updates.avatarDataUrl || undefined,
+          coverDataUrl: updates.coverDataUrl || undefined,
+          allowSearchByUsername: updates.allowSearchByUsername,
+          allowSearchByEmail: updates.allowSearchByEmail,
+          allowSearchByPhone: updates.allowSearchByPhone,
+          messagePermission: updates.messagePermission,
+          callPermission: updates.callPermission,
+          groupInvitePermission: updates.groupInvitePermission,
+          statusVisibility: updates.statusVisibility,
+          statusVisibleUids: updates.statusVisibleUids,
+          showSafetyNumberPublicly: updates.showSafetyNumberPublicly,
+          profileViewsEnabled: updates.profileViewsEnabled ?? existingSelf.profileViewsEnabled ?? true,
+        },
+      };
+    });
     setPeerPermissionNotice('Profile, privacy & alert changes saved.');
   };
 
@@ -4384,6 +4459,23 @@ function ClearLineApp() {
           patch.profileViewsEnabled ?? profile.profileViewsEnabled ?? true,
       });
       setProfile((prev) => (prev ? { ...prev, ...patch } : prev));
+      setPeerDirectories((prev) =>
+        prev[profile.uid]
+          ? {
+              ...prev,
+              [profile.uid]: {
+                ...prev[profile.uid],
+                ...(patch.onlineVisibility !== undefined ? { onlineVisibility: patch.onlineVisibility } : {}),
+                ...(patch.onlineVisibleUids !== undefined ? { onlineVisibleUids: patch.onlineVisibleUids } : {}),
+                ...(patch.onlineExceptUids !== undefined ? { onlineExceptUids: patch.onlineExceptUids } : {}),
+                ...(patch.onlineShareMode !== undefined ? { onlineShareMode: patch.onlineShareMode } : {}),
+                ...(patch.statusVisibility !== undefined ? { statusVisibility: patch.statusVisibility } : {}),
+                ...(patch.callPermission !== undefined ? { callPermission: patch.callPermission } : {}),
+                ...(patch.profileViewsEnabled !== undefined ? { profileViewsEnabled: patch.profileViewsEnabled } : {}),
+              },
+            }
+          : prev
+      );
     },
     [profile, myFingerprint, activeLocale, currentPresence]
   );
@@ -4426,8 +4518,40 @@ function ClearLineApp() {
         profileViewsEnabled: profile.profileViewsEnabled ?? true,
       });
       setProfile((prev) => (prev ? { ...prev, statusMessage: safeStatus } : prev));
+      setPeerDirectories((prev) =>
+        prev[profile.uid]
+          ? {
+              ...prev,
+              [profile.uid]: {
+                ...prev[profile.uid],
+                statusMessage: safeStatus,
+              },
+            }
+          : prev
+      );
     },
     [profile, myFingerprint, activeLocale, currentPresence]
+  );
+
+  const handleToggleFollowPageQuick = useCallback(
+    async (page: import('./types/chat').CommunityPage) => {
+      if (!profile) return;
+      const isJoined = page.memberUids.includes(profile.uid);
+      if (isJoined) {
+        if (page.ownerId === profile.uid) {
+          setPeerPermissionNotice('You own this page. Manage it from Channels & Pages.');
+          return;
+        }
+        await unfollowOrLeavePage(page, profile.uid);
+        setPeerPermissionNotice(`Unfollowed ${page.title}`);
+      } else {
+        const res = await followOrRequestPage(page, profile.uid, profile.displayName, true);
+        setPeerPermissionNotice(
+          res === 'active' ? `Following ${page.title}` : `Join request sent to ${page.title}`
+        );
+      }
+    },
+    [profile]
   );
 
   const handleOpenSupport = useCallback((tab: SupportTab = 'ask') => {
@@ -4970,19 +5094,30 @@ function ClearLineApp() {
             activeCall={voiceCall.activeCall}
             incomingCall={voiceCall.incomingCall}
             audioLevel={voiceCall.audioLevel}
+            remoteAudioLevel={voiceCall.remoteAudioLevel}
+            peerMediaState={voiceCall.peerMediaState}
+            audioInputDevices={voiceCall.audioInputDevices}
+            audioOutputDevices={voiceCall.audioOutputDevices}
+            selectedAudioInputId={voiceCall.selectedAudioInputId}
+            selectedAudioOutputId={voiceCall.selectedAudioOutputId}
             callError={voiceCall.callError}
             localStream={voiceCall.localStream}
             remoteStream={voiceCall.remoteStream}
             peerAvatarDataUrl={callPeerEntry?.avatarDataUrl}
             peerPhotoURL={callPeerEntry?.photoURL}
             videoEffects={voiceCall.videoEffects}
+            floatingReactions={voiceCall.floatingReactions}
+            selfRaisedHand={voiceCall.selfRaisedHand}
+            peerRaisedHand={voiceCall.peerRaisedHand}
             audioPrefs={voiceCall.audioPrefs}
             dataSaverMode={voiceCall.dataSaverMode}
             callQualityStats={voiceCall.callQualityStats}
             remoteVolume={voiceCall.remoteVolume}
             onChangeRemoteVolume={voiceCall.setRemoteAudioVolume}
+            onSelectAudioInput={(id) => void voiceCall.switchAudioInputDevice(id)}
+            onSelectAudioOutput={(id) => void voiceCall.switchAudioOutputDevice(id)}
             onClearError={voiceCall.clearCallError}
-            onAnswer={() => void voiceCall.answerIncomingCall()}
+            onAnswer={(opts) => void voiceCall.answerIncomingCall(opts)}
             onDecline={() => void voiceCall.declineIncomingCall()}
             onEnd={() => void voiceCall.endActiveCall()}
             onToggleMute={voiceCall.toggleMute}
@@ -4994,6 +5129,8 @@ function ClearLineApp() {
             onUpdateVideoEffects={voiceCall.updateVideoEffects}
             onUpdateAudioPrefs={(prefs) => void voiceCall.updateAudioPrefs(prefs)}
             onToggleDataSaver={voiceCall.toggleDataSaverMode}
+            onSendReaction={voiceCall.sendCallReaction}
+            onToggleRaiseHand={voiceCall.toggleRaiseHand}
             onReconnect={() => void voiceCall.reconnectCall()}
           />
         );
@@ -5346,6 +5483,7 @@ function ClearLineApp() {
                     setPagesGroupsTab('pages');
                     setShowPagesGroupsModal(true);
                   }}
+                  onToggleFollowPage={handleToggleFollowPageQuick}
                   onOpenProfileViewer={(uid) => setViewedProfileUid(uid)}
                   onOpenUniversalSearch={(q) => openUniversalSearch(q || '', 'all')}
                 />
@@ -5561,6 +5699,7 @@ function ClearLineApp() {
                     setPagesGroupsTab('pages');
                     setShowPagesGroupsModal(true);
                   }}
+                  onToggleFollowPage={handleToggleFollowPageQuick}
                   onOpenProfileViewer={(uid) => setViewedProfileUid(uid)}
                   onOpenUniversalSearch={(q) => openUniversalSearch(q || '', 'all')}
                 />
@@ -5764,6 +5903,7 @@ function ClearLineApp() {
                 onDismissFailedMessage={handleDismissFailedMessage}
                 onResyncChatKey={handleResyncChatKey}
                 onRetryMediaChunks={handleRetryMediaChunks}
+                chunkUploadProgress={chunkUploadProgress}
                 onDeleteMessage={(msgId) =>
                   activeChat ? deleteEncryptedMessage(activeChat.id, msgId) : Promise.resolve()
                 }
@@ -6601,6 +6741,7 @@ function ClearLineApp() {
             onClose={() => setViewedProfileUid(null)}
             viewerProfile={profile}
             viewerDirectoryFallback={ownDirectoryFallback}
+            currentOwnPresence={currentPresence}
             statusPosts={activeStatusPosts}
             feedPosts={globalFeedPosts}
             locale={activeLocale}

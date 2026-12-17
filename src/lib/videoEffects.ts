@@ -6,30 +6,41 @@ export type VideoFilterId =
   | 'noir'
   | 'vivid'
   | 'vintage'
-  | 'soft_glow';
+  | 'soft_glow'
+  | 'golden_hour'
+  | 'rose_tint'
+  | 'emerald_cinema'
+  | 'dreamy';
 
 export type VideoBackgroundId =
   | 'none'
   | 'blur_soft'
   | 'blur_strong'
+  | 'cozy_living'
   | 'studio_dark'
   | 'aurora_emerald'
   | 'ocean_deep'
   | 'sunset_amber'
-  | 'executive_grid';
+  | 'executive_grid'
+  | 'confetti_party';
 
 export interface VideoEffectsOptions {
   filterId: VideoFilterId;
   backgroundId: VideoBackgroundId;
   lowLightBoost: boolean;
+  touchUp: boolean;
   mirror: boolean;
+  zoom?: 1 | 1.25 | 1.5;
+  hdMode?: boolean;
 }
 
 export const DEFAULT_VIDEO_EFFECTS: VideoEffectsOptions = {
   filterId: 'none',
   backgroundId: 'none',
   lowLightBoost: false,
+  touchUp: false,
   mirror: true,
+  zoom: 1,
 };
 
 export interface VideoFilterPreset {
@@ -42,51 +53,75 @@ export interface VideoFilterPreset {
 export const VIDEO_FILTERS: VideoFilterPreset[] = [
   {
     id: 'none',
-    label: 'Natural',
+    label: 'Original',
     cssFilter: '',
-    swatchClass: 'bg-slate-600',
+    swatchClass: 'bg-gradient-to-br from-slate-500 to-slate-700',
   },
   {
     id: 'studio',
-    label: 'Studio Crisp',
+    label: 'Crisp HD',
     cssFilter: 'contrast(1.1) saturate(1.12) brightness(1.05)',
-    swatchClass: 'bg-emerald-500',
+    swatchClass: 'bg-gradient-to-br from-emerald-400 to-teal-600',
   },
   {
     id: 'warm',
     label: 'Warm Glow',
     cssFilter: 'sepia(0.22) saturate(1.22) brightness(1.04)',
-    swatchClass: 'bg-amber-500',
+    swatchClass: 'bg-gradient-to-br from-amber-400 to-orange-600',
+  },
+  {
+    id: 'golden_hour',
+    label: 'Golden Hour',
+    cssFilter: 'sepia(0.28) saturate(1.32) brightness(1.08) contrast(1.04)',
+    swatchClass: 'bg-gradient-to-br from-yellow-300 via-amber-500 to-rose-500',
   },
   {
     id: 'cool',
     label: 'Arctic Cool',
     cssFilter: 'hue-rotate(12deg) saturate(1.1) contrast(1.06)',
-    swatchClass: 'bg-sky-500',
-  },
-  {
-    id: 'noir',
-    label: 'Noir B&W',
-    cssFilter: 'grayscale(1) contrast(1.25) brightness(1.02)',
-    swatchClass: 'bg-zinc-900 border border-slate-500',
-  },
-  {
-    id: 'vivid',
-    label: 'Vivid Pop',
-    cssFilter: 'saturate(1.42) contrast(1.12)',
-    swatchClass: 'bg-fuchsia-500',
-  },
-  {
-    id: 'vintage',
-    label: 'Film 1984',
-    cssFilter: 'sepia(0.38) contrast(1.08) brightness(0.97)',
-    swatchClass: 'bg-orange-700',
+    swatchClass: 'bg-gradient-to-br from-sky-400 to-blue-600',
   },
   {
     id: 'soft_glow',
     label: 'Soft Portrait',
     cssFilter: 'brightness(1.09) contrast(0.96) saturate(1.08)',
-    swatchClass: 'bg-rose-400',
+    swatchClass: 'bg-gradient-to-br from-rose-300 to-pink-500',
+  },
+  {
+    id: 'rose_tint',
+    label: 'Rosy Mood',
+    cssFilter: 'hue-rotate(-14deg) saturate(1.24) brightness(1.06)',
+    swatchClass: 'bg-gradient-to-br from-pink-400 to-rose-600',
+  },
+  {
+    id: 'vivid',
+    label: 'Vivid Pop',
+    cssFilter: 'saturate(1.42) contrast(1.12)',
+    swatchClass: 'bg-gradient-to-br from-fuchsia-400 via-purple-500 to-indigo-600',
+  },
+  {
+    id: 'dreamy',
+    label: 'Dreamy Soft',
+    cssFilter: 'brightness(1.12) contrast(0.9) saturate(1.18)',
+    swatchClass: 'bg-gradient-to-br from-violet-300 via-indigo-400 to-sky-500',
+  },
+  {
+    id: 'emerald_cinema',
+    label: 'Cine Teal',
+    cssFilter: 'hue-rotate(18deg) contrast(1.16) saturate(1.15) brightness(0.98)',
+    swatchClass: 'bg-gradient-to-br from-teal-400 via-emerald-600 to-slate-900',
+  },
+  {
+    id: 'vintage',
+    label: 'Film 1984',
+    cssFilter: 'sepia(0.38) contrast(1.08) brightness(0.97)',
+    swatchClass: 'bg-gradient-to-br from-amber-700 to-stone-800',
+  },
+  {
+    id: 'noir',
+    label: 'Noir B&W',
+    cssFilter: 'grayscale(1) contrast(1.25) brightness(1.02)',
+    swatchClass: 'bg-gradient-to-br from-zinc-200 via-zinc-600 to-zinc-950',
   },
 ];
 
@@ -111,49 +146,63 @@ export const VIDEO_BACKGROUNDS: VideoBackgroundPreset[] = [
     label: 'Soft Blur',
     kind: 'blur',
     blurPx: 10,
-    swatchClass: 'bg-slate-500/70 backdrop-blur-sm',
+    swatchClass: 'bg-gradient-to-br from-slate-400/80 to-slate-600/80 backdrop-blur-sm',
   },
   {
     id: 'blur_strong',
     label: 'Privacy Blur',
     kind: 'blur',
     blurPx: 22,
-    swatchClass: 'bg-slate-400/80 backdrop-blur-md',
+    swatchClass: 'bg-gradient-to-br from-slate-300/80 to-slate-500/90 backdrop-blur-md',
   },
   {
-    id: 'studio_dark',
-    label: 'Dark Studio',
+    id: 'cozy_living',
+    label: 'Cozy Room',
     kind: 'studio',
-    colors: ['#0B111A', '#132030', '#06090F'],
-    swatchClass: 'bg-gradient-to-br from-slate-900 via-slate-800 to-black',
+    colors: ['#2C1F1A', '#523A2D', '#191210'],
+    swatchClass: 'bg-gradient-to-br from-amber-800 via-stone-700 to-stone-900',
   },
   {
     id: 'aurora_emerald',
     label: 'Aurora Loft',
     kind: 'studio',
     colors: ['#052E2B', '#0F5132', '#091522'],
-    swatchClass: 'bg-gradient-to-br from-emerald-800 via-teal-700 to-slate-900',
+    swatchClass: 'bg-gradient-to-br from-emerald-700 via-teal-700 to-slate-900',
   },
   {
     id: 'ocean_deep',
     label: 'Deep Ocean',
     kind: 'studio',
     colors: ['#0A2540', '#0369A1', '#081226'],
-    swatchClass: 'bg-gradient-to-br from-sky-800 via-blue-800 to-slate-950',
+    swatchClass: 'bg-gradient-to-br from-sky-700 via-blue-800 to-slate-950',
   },
   {
     id: 'sunset_amber',
     label: 'Warm Lounge',
     kind: 'studio',
     colors: ['#3B1822', '#9A3412', '#1C1118'],
-    swatchClass: 'bg-gradient-to-br from-amber-700 via-rose-800 to-slate-950',
+    swatchClass: 'bg-gradient-to-br from-amber-600 via-rose-800 to-slate-950',
+  },
+  {
+    id: 'studio_dark',
+    label: 'Dark Studio',
+    kind: 'studio',
+    colors: ['#0B111A', '#132030', '#06090F'],
+    swatchClass: 'bg-gradient-to-br from-slate-800 via-slate-900 to-black',
   },
   {
     id: 'executive_grid',
     label: 'Tech Grid',
     kind: 'studio',
     colors: ['#0A161F', '#122C34', '#070E14'],
-    swatchClass: 'bg-gradient-to-br from-emerald-950 via-cyan-950 to-slate-950',
+    swatchClass: 'bg-gradient-to-br from-emerald-950 via-cyan-900 to-slate-950',
+  },
+  {
+    id: 'confetti_party',
+    label: 'Celebration',
+    kind: 'studio',
+    colors: ['#2B1055', '#753A88', '#150B2E'],
+    swatchClass: 'bg-gradient-to-br from-fuchsia-600 via-violet-700 to-indigo-950',
   },
 ];
 
@@ -161,6 +210,9 @@ export function composeFilterString(options: VideoEffectsOptions): string {
   const preset = VIDEO_FILTERS.find((f) => f.id === options.filterId);
   const parts: string[] = [];
   if (preset?.cssFilter) parts.push(preset.cssFilter);
+  if (options.touchUp) {
+    parts.push('brightness(1.06) contrast(0.98) saturate(1.06)');
+  }
   if (options.lowLightBoost) {
     parts.push('brightness(1.26) contrast(1.08)');
   }
@@ -176,7 +228,8 @@ function drawCoverImage(
   dy: number,
   dw: number,
   dh: number,
-  mirror: boolean
+  mirror: boolean,
+  zoom = 1
 ) {
   const srcAspect = srcW / Math.max(1, srcH);
   const dstAspect = dw / Math.max(1, dh);
@@ -190,6 +243,15 @@ function drawCoverImage(
   } else {
     sh = srcW / dstAspect;
     sy = (srcH - sh) / 2;
+  }
+  const clampedZoom = Math.max(1, Math.min(2, zoom || 1));
+  if (clampedZoom > 1) {
+    const zoomedW = sw / clampedZoom;
+    const zoomedH = sh / clampedZoom;
+    sx += (sw - zoomedW) / 2;
+    sy += (sh - zoomedH) / 2;
+    sw = zoomedW;
+    sh = zoomedH;
   }
   ctx.save();
   if (mirror) {
@@ -220,6 +282,27 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
+function applyTouchUpFill(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  const touchGlow = ctx.createRadialGradient(cx, cy, radius * 0.08, cx, cy, radius);
+  touchGlow.addColorStop(0, 'rgba(255, 240, 228, 0.16)');
+  touchGlow.addColorStop(0.55, 'rgba(255, 228, 212, 0.08)');
+  touchGlow.addColorStop(1, 'rgba(255, 220, 200, 0)');
+  ctx.fillStyle = touchGlow;
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+}
+
 export function renderEffectFrame(
   ctx: CanvasRenderingContext2D,
   source: CanvasImageSource,
@@ -234,11 +317,16 @@ export function renderEffectFrame(
 
   ctx.clearRect(0, 0, width, height);
 
+  const zoom = options.zoom ?? 1;
+
   if (!bgPreset || bgPreset.kind === 'none') {
     ctx.save();
     ctx.filter = activeFilter;
-    drawCoverImage(ctx, source, srcW, srcH, 0, 0, width, height, options.mirror);
+    drawCoverImage(ctx, source, srcW, srcH, 0, 0, width, height, options.mirror, zoom);
     ctx.restore();
+    if (options.touchUp) {
+      applyTouchUpFill(ctx, width / 2, height * 0.44, Math.max(width, height) * 0.52, 0, 0, width, height);
+    }
     return;
   }
 
@@ -246,7 +334,7 @@ export function renderEffectFrame(
     // Draw softly blurred ambient background copy across entire frame
     ctx.save();
     ctx.filter = `blur(${bgPreset.blurPx || 14}px) brightness(0.72)`;
-    drawCoverImage(ctx, source, srcW, srcH, -18, -18, width + 36, height + 36, options.mirror);
+    drawCoverImage(ctx, source, srcW, srcH, -18, -18, width + 36, height + 36, options.mirror, zoom);
     ctx.restore();
 
     // Subtle privacy vignette
@@ -273,7 +361,10 @@ export function renderEffectFrame(
     drawRoundedRectPath(ctx, padX, padY, boxW, boxH, 26);
     ctx.clip();
     ctx.filter = activeFilter;
-    drawCoverImage(ctx, source, srcW, srcH, padX, padY, boxW, boxH, options.mirror);
+    drawCoverImage(ctx, source, srcW, srcH, padX, padY, boxW, boxH, options.mirror, zoom);
+    if (options.touchUp) {
+      applyTouchUpFill(ctx, width / 2, height * 0.44, Math.max(boxW, boxH) * 0.5, padX, padY, boxW, boxH);
+    }
     ctx.restore();
 
     ctx.save();
@@ -303,10 +394,36 @@ export function renderEffectFrame(
     height * 0.22,
     width * 0.65
   );
-  glow.addColorStop(0, 'rgba(16, 185, 129, 0.22)');
-  glow.addColorStop(1, 'rgba(16, 185, 129, 0)');
+  if (bgPreset.id === 'cozy_living') {
+    glow.addColorStop(0, 'rgba(251, 191, 36, 0.24)');
+    glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+  } else if (bgPreset.id === 'confetti_party') {
+    glow.addColorStop(0, 'rgba(244, 114, 182, 0.28)');
+    glow.addColorStop(1, 'rgba(244, 114, 182, 0)');
+  } else {
+    glow.addColorStop(0, 'rgba(16, 185, 129, 0.22)');
+    glow.addColorStop(1, 'rgba(16, 185, 129, 0)');
+  }
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
+
+  if (bgPreset.id === 'confetti_party') {
+    const bokehSpots = [
+      { x: 0.08, y: 0.14, r: 24, color: 'rgba(244, 114, 182, 0.34)' },
+      { x: 0.91, y: 0.18, r: 28, color: 'rgba(250, 204, 21, 0.28)' },
+      { x: 0.12, y: 0.82, r: 30, color: 'rgba(56, 189, 248, 0.28)' },
+      { x: 0.88, y: 0.78, r: 22, color: 'rgba(167, 139, 250, 0.34)' },
+      { x: 0.5, y: 0.06, r: 16, color: 'rgba(52, 211, 153, 0.30)' },
+    ];
+    ctx.save();
+    for (const spot of bokehSpots) {
+      ctx.beginPath();
+      ctx.arc(width * spot.x, height * spot.y, spot.r, 0, Math.PI * 2);
+      ctx.fillStyle = spot.color;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 
   if (bgPreset.id === 'executive_grid') {
     ctx.save();
@@ -345,7 +462,10 @@ export function renderEffectFrame(
   drawRoundedRectPath(ctx, padX, padY, boxW, boxH, 24);
   ctx.clip();
   ctx.filter = activeFilter;
-  drawCoverImage(ctx, source, srcW, srcH, padX, padY, boxW, boxH, options.mirror);
+  drawCoverImage(ctx, source, srcW, srcH, padX, padY, boxW, boxH, options.mirror, zoom);
+  if (options.touchUp) {
+    applyTouchUpFill(ctx, width / 2, height * 0.44, Math.max(boxW, boxH) * 0.5, padX, padY, boxW, boxH);
+  }
   ctx.restore();
 
   ctx.save();
@@ -369,9 +489,11 @@ export function createProcessedVideoStream(
   initialOptions: VideoEffectsOptions
 ): ProcessedVideoController {
   let currentOptions: VideoEffectsOptions = { ...initialOptions };
+  const isHd = currentOptions.hdMode !== false;
+  const targetFps = isHd ? 30 : 20;
   const canvas = document.createElement('canvas');
-  canvas.width = 640;
-  canvas.height = 480;
+  canvas.width = isHd ? 1280 : 640;
+  canvas.height = isHd ? 720 : 360;
   const ctx = canvas.getContext('2d');
 
   const sourceVideo = document.createElement('video');
@@ -389,9 +511,10 @@ export function createProcessedVideoStream(
     if (sourceVideo.readyState >= 2 && sourceVideo.videoWidth > 0) {
       const vw = sourceVideo.videoWidth;
       const vh = sourceVideo.videoHeight;
-      if (vw !== canvas.width || vh !== canvas.height) {
-        const targetW = Math.min(800, vw);
-        const targetH = Math.max(240, Math.round((targetW / vw) * vh));
+      const maxWidthCap = currentOptions.hdMode !== false ? 1280 : 640;
+      const targetW = Math.min(maxWidthCap, vw);
+      const targetH = Math.max(240, Math.round((targetW / vw) * vh));
+      if (targetW !== canvas.width || targetH !== canvas.height) {
         canvas.width = targetW;
         canvas.height = targetH;
       }
@@ -400,10 +523,10 @@ export function createProcessedVideoStream(
   };
 
   drawTick();
-  timerId = window.setInterval(drawTick, Math.round(1000 / 24));
+  timerId = window.setInterval(drawTick, Math.round(1000 / targetFps));
 
   const captured =
-    typeof canvas.captureStream === 'function' ? canvas.captureStream(24) : new MediaStream();
+    typeof canvas.captureStream === 'function' ? canvas.captureStream(targetFps) : new MediaStream();
   const processedTrack = captured.getVideoTracks()[0] || null;
   const combined = new MediaStream();
   if (processedTrack) combined.addTrack(processedTrack);

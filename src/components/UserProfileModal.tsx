@@ -6,6 +6,8 @@ import {
   CalendarClock,
   Camera,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Eye,
   EyeOff,
@@ -15,6 +17,7 @@ import {
   Image as ImageIcon,
   LocateFixed,
   Lock,
+  Palette,
   Phone,
   Search,
   Shield,
@@ -212,6 +215,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     profile.watchedPresenceUids || []
   );
   const [watchSearch, setWatchSearch] = useState('');
+  const [showPresetsGallery, setShowPresetsGallery] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedUid, setCopiedUid] = useState(false);
@@ -219,9 +223,18 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const socialDraftRef = useRef<(() => SocialProfileLink[] | null) | null>(null);
+  const initializedUidRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initializedUidRef.current = null;
+      return;
+    }
+    if (initializedUidRef.current === profile.uid) {
+      return;
+    }
+    initializedUidRef.current = profile.uid;
     setActiveTab(initialTab || 'identity');
     setDisplayName(profile.displayName);
     setUsername(profile.username || '');
@@ -261,6 +274,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     setNotifyOnProfileView(profile.notifyOnProfileView !== false);
     setWatchedPresenceUids(profile.watchedPresenceUids || []);
     setWatchSearch('');
+    setShowPresetsGallery(false);
     setError(null);
   }, [isOpen, initialTab, profile, currentPresence]);
 
@@ -458,12 +472,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     }
     setSaving(true);
     setError(null);
+    const committedSocialLinks = socialDraftRef.current?.() ?? socialLinks;
     try {
       await onSaveProfile({
         displayName: trimmedName,
         username: cleanedUsername,
         bio: bio.trim(),
-        socialLinks,
+        socialLinks: committedSocialLinks,
         statusMessage: statusMessage.trim(),
         phoneNumber: normalizedPhone,
         locale,
@@ -668,60 +683,99 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                       </button>
                     </div>
 
-                    <div className="mt-3 flex items-center justify-center gap-1.5 max-w-full px-2">
-                      <h3 className="text-base font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                        {displayName || profile.displayName}
-                      </h3>
-                      {myVerifiedBadge && <VerifiedBadge size="sm" />}
+                    <div className="mt-3 flex flex-col items-center max-w-full px-2 text-center">
+                      <div className="flex items-center justify-center gap-1.5 max-w-full">
+                        <h3 className="text-lg font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                          {displayName || profile.displayName}
+                        </h3>
+                        {myVerifiedBadge && <VerifiedBadge size="sm" />}
+                      </div>
+                      {(normalizeUsername(username) || statusMessage.trim()) && (
+                        <p className="mt-0.5 text-xs text-[#667781] dark:text-[#8696A0] truncate max-w-full">
+                          {normalizeUsername(username) ? (
+                            <span className="font-mono text-[#008069] dark:text-[#00A884] font-semibold">
+                              @{normalizeUsername(username)}
+                            </span>
+                          ) : null}
+                          {normalizeUsername(username) && statusMessage.trim() ? ' · ' : ''}
+                          {statusMessage.trim() || ''}
+                        </p>
+                      )}
+                      {!avatarDataUrl && profile.photoURL && (
+                        <p className="mt-1 text-[11px] text-[#667781] dark:text-[#8696A0]">
+                          Using your Google account photo as default
+                        </p>
+                      )}
                     </div>
 
-                    <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+                    <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                       <button
                         type="button"
                         onClick={() => avatarInputRef.current?.click()}
-                        className="min-h-[34px] px-3 rounded-full border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] hover:border-[#008069]/50 cursor-pointer"
+                        className="min-h-[36px] px-3.5 rounded-full border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] hover:border-[#008069]/50 cursor-pointer inline-flex items-center gap-1.5"
                       >
-                        Upload Photo / GIF / Video
+                        <Camera className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884]" />
+                        <span>Upload Photo / GIF / Video</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowPresetsGallery((prev) => !prev)}
+                        aria-expanded={showPresetsGallery}
+                        className={`min-h-[36px] px-3.5 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          showPresetsGallery
+                            ? 'border-[#008069] bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884]'
+                            : 'border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] text-[#111B21] dark:text-[#E9EDEF] hover:border-[#008069]/50'
+                        }`}
+                      >
+                        <Palette className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884]" />
+                        <span>Icons &amp; Animated Covers</span>
+                        {showPresetsGallery ? (
+                          <ChevronUp className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        )}
                       </button>
                       {avatarDataUrl && (
                         <button
                           type="button"
                           onClick={() => setAvatarDataUrl(null)}
-                          className="min-h-[34px] px-3 rounded-full text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                          className="min-h-[36px] px-3 rounded-full text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                         >
-                          Remove
+                          Remove Photo
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => void handleCopyUid()}
-                        className="min-h-[34px] px-3 inline-flex items-center gap-1 rounded-full text-xs font-mono font-medium text-[#008069] dark:text-[#00A884] hover:bg-[#00A884]/10 cursor-pointer"
+                        className="min-h-[36px] px-3 inline-flex items-center gap-1 rounded-full text-xs font-mono font-medium text-[#008069] dark:text-[#00A884] hover:bg-[#00A884]/10 cursor-pointer"
                       >
                         {copiedUid ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                         {copiedUid ? 'UID Copied' : 'Copy UID'}
                       </button>
                     </div>
 
-                    {/* Free Profile Icons, Emojis & Animated Covers */}
-                    <div className="w-full mt-5 pt-4 border-t border-[#E9EDEF] dark:border-[#222E35] space-y-5">
-                      <AvatarPresetSelector
-                        value={avatarDataUrl}
-                        onSelect={(id) => setAvatarDataUrl(id)}
-                      />
-
-                      <div className="pt-4 border-t border-[#E9EDEF] dark:border-[#222E35] space-y-2">
-                        <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
-                          Active Wall Cover:{' '}
-                          <span className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-                            {coverVisual.label}
-                          </span>
-                        </p>
-                        <CoverPresetSelector
-                          value={coverDataUrl}
-                          onSelect={(id) => setCoverDataUrl(id)}
+                    {/* Free Profile Icons, Emojis & Animated Covers (Collapsible for clean WhatsApp layout) */}
+                    {showPresetsGallery && (
+                      <div className="w-full mt-4 pt-4 border-t border-[#E9EDEF] dark:border-[#222E35] space-y-5">
+                        <AvatarPresetSelector
+                          value={avatarDataUrl}
+                          onSelect={(id) => setAvatarDataUrl(id)}
                         />
+
+                        <div className="pt-4 border-t border-[#E9EDEF] dark:border-[#222E35] space-y-2">
+                          <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                            Active Wall Cover:{' '}
+                            <span className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                              {coverVisual.label}
+                            </span>
+                          </p>
+                          <CoverPresetSelector
+                            value={coverDataUrl}
+                            onSelect={(id) => setCoverDataUrl(id)}
+                          />
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 </section>
 
@@ -929,7 +983,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
                 {/* Social Media & Messenger Links Editor */}
                 <section className="bg-white dark:bg-[#111B21] border-y border-[#E9EDEF] dark:border-[#222E35] p-4 sm:p-6">
-                  <SocialLinksEditor links={socialLinks} onChange={setSocialLinks} />
+                  <SocialLinksEditor
+                    links={socialLinks}
+                    onChange={setSocialLinks}
+                    commitDraftRef={socialDraftRef}
+                  />
                 </section>
 
                 {/* Account Created & Username History */}

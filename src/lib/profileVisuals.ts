@@ -8,8 +8,14 @@ import coverBotanicalImg from '../assets/images/wallpaper_botanical_mist_1796066
 import coverDuneImg from '../assets/images/wallpaper_dune_horizon_1796066977638.jpg';
 import coverOceanImg from '../assets/images/wallpaper_ocean_abyss_1796066976405.jpg';
 import { compressImageToFit } from './crypto';
-import { sanitizeSafeExternalUrl, sanitizeSafeMediaSrc } from './urlSafety';
+import {
+  normalizeProfileMediaDataUrl,
+  sanitizeSafeExternalUrl,
+  sanitizeSafeMediaSrc,
+} from './urlSafety';
 import type { SocialLinkPlatform } from '../types/chat';
+
+export { normalizeProfileMediaDataUrl };
 
 export const MAX_PROFILE_BIO_WORDS = 5000;
 export const MAX_PROFILE_BIO_CHARS = 50000;
@@ -655,26 +661,26 @@ export async function processProfileMediaFile(
     target === 'avatar' ? MAX_PROFILE_AVATAR_DATA_LENGTH : MAX_PROFILE_COVER_DATA_LENGTH;
 
   if (mime === 'image/gif') {
-    const dataUrl = await readFileAsDataUrl(file);
+    const dataUrl = normalizeProfileMediaDataUrl(await readFileAsDataUrl(file));
     if (dataUrl.length > maxDataLen) {
       throw new Error(
         'Animated GIF is too large (max ~320 KB). Please pick a shorter or smaller GIF.',
       );
     }
-    return dataUrl.replace(/^data:[^,]+,/i, (prefix) => prefix.toLowerCase());
+    return dataUrl;
   }
 
   if (mime.startsWith('video/')) {
     if (!['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg'].includes(mime)) {
       throw new Error('Unsupported video format. Please upload an MP4 or WebM clip.');
     }
-    const dataUrl = await readFileAsDataUrl(file);
+    const dataUrl = normalizeProfileMediaDataUrl(await readFileAsDataUrl(file));
     if (dataUrl.length > maxDataLen) {
       throw new Error(
         'Animated video clip is too large (max ~320 KB). Please use a short 2–4 second MP4/WebM loop or GIF.',
       );
     }
-    return dataUrl.replace(/^data:[^,]+,/i, (prefix) => prefix.toLowerCase());
+    return dataUrl;
   }
 
   if (mime === 'image/svg+xml') {

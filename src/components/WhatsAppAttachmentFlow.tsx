@@ -15,6 +15,8 @@ import {
   MapPin,
   PenLine,
   Plus,
+  RefreshCw,
+  Scissors,
   Send,
   Smile,
   Sparkles,
@@ -22,18 +24,29 @@ import {
   Type as TypeIcon,
   User as UserIcon,
   Video,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { getAuthenticatedHeaders } from '../lib/authHeaders';
 import { compressImageToFit, readBlobAsDataUrl } from '../lib/crypto';
 import { listMediaDrafts } from '../lib/mediaDrafts';
 import {
+  clampVideoTrimRange,
+  extractVideoMetadataAndPoster,
+  fitsEncryptedVideoBudget,
+  isVideoFileLike,
+  MAX_ENCRYPTED_VIDEO_RAW_BYTES,
+  prepareVideoAttachmentFromFile,
+  transcodeVideoToFit,
+} from '../lib/videoUploadUtils';
+import {
   encodeContactCardPayload,
   encodeEventPayload,
   encodePollPayload,
   extractMediaLinksDocs,
 } from '../lib/whatsappChatUtils';
-import type { ContactEntry, DecryptedMessage, UserDirectoryEntry } from '../types/chat';
+import type { DecryptedMessage, UserContact, UserDirectoryEntry } from '../types/chat';
 
 export interface StagedMediaItem {
   id: string;
@@ -45,6 +58,12 @@ export interface StagedMediaItem {
   sizeBytes: number;
   caption: string;
   durationSec?: number;
+  width?: number;
+  height?: number;
+  videoPosterDataUrl?: string;
+  muted?: boolean;
+  trimStartSec?: number;
+  trimEndSec?: number;
   rotation: 0 | 90 | 180 | 270;
   aspect: 'original' | '1:1' | '4:5' | '16:9';
   overlayText: string;
@@ -62,6 +81,9 @@ interface GalleryCandidate {
   name: string;
   sizeBytes: number;
   durationSec?: number;
+  width?: number;
+  height?: number;
+  videoPosterDataUrl?: string;
   createdAtMs: number;
 }
 
@@ -280,6 +302,8 @@ export const WhatsAppAttachmentSheet: React.FC<WhatsAppAttachmentSheetProps> = (
   const [sharedCaption, setSharedCaption] = useState('');
   const [sending, setSending] = useState(false);
   const [loadingFiles, setLoadingFiles] = useState(false);
+  const [uploadProgressPct, setUploadProgressPct] = useState<number | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const multiInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -288,6 +312,8 @@ export const WhatsAppAttachmentSheet: React.FC<WhatsAppAttachmentSheetProps> = (
     setAlbumMenuOpen(false);
     setSelectedOrder([]);
     setSharedCaption('');
+    setFileError(null);
+    setUploadProgressPct(null);
     let active = true;
     void listMediaDrafts().then((drafts) => {
       if (!active) return;
@@ -332,6 +358,10 @@ export const WhatsAppAttachmentSheet: React.FC<WhatsAppAttachmentSheetProps> = (
         mimeType: m.mediaMimeType || 'image/jpeg',
         name: m.mediaName || (m.kind === 'image' ? 'photo.jpg' : 'video.mp4'),
         sizeBytes: m.mediaSize || (m.mediaDataUrl?.length || 0),
+        durationSec: m.mediaDurationSec,
+        width: m.mediaWidth,
+        height: m.mediaHeight,
+        videoPosterDataUrl: m.videoPosterDataUrl,
         createdAtMs: m.createdAtMs || Date.now(),
       }));
   }, [messages]);
@@ -364,41 +394,63 @@ export const WhatsAppAttachmentSheet: React.FC<WhatsAppAttachmentSheetProps> = (
   const handleFilesSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     setLoadingFiles(true);
+    setFileError(null);
+    setUploadProgressPct(null);
+    const errors: string[] = [];
     try {
       const files = Array.from(fileList).slice(0, 12);
       const next: GalleryCandidate[] = [];
       for (const file of files) {
         if (file.type.startsWith('image/')) {
-          const dataUrl = await compressImageToFit(file, {
-            maxDim: hdEnabled ? 1600 : 1200,
-            maxBytes: hdEnabled ? 420_000 : 320_000,
-            initialQuality: hdEnabled ? 0.88 : 0.8,
-          });
-          next.push({
-            id: createMediaId('upload'),
-            kind: 'image',
-            sourceKind: 'gallery',
-            dataUrl,
-            mimeType: 'image/jpeg',
-            name: file.name,
-            sizeBytes: dataUrl.length,
-            createdAtMs: Date.now(),
-          });
-        } else if (file.type.startsWith('video/')) {
-          if (file.size > 6 * 1024 * 1024) continue;
-          const dataUrl = await readBlobAsDataUrl(file);
-          next.push({
-            id: createMediaId('upload'),
-            kind: 'video',
-            sourceKind: 'gallery',
-            dataUrl,
-            mimeType: file.type || 'video/mp4',
-            name: file.name,
-            sizeBytes: file.size,
-            durationSec: 15,
-            createdAtMs: Date.now(),
-          });
+          try {
+            const dataUrl = await compressImageToFit(file, {
+              maxDim: hdEnabled ? 1600 : 1200,
+              maxDataUrlLength: hdEnabled ? 420_000 : 320_000,
+              initialQuality: hdEnabled ? 0.88 : 0.8,
+            });
+            next.push({
+              id: createMediaId('upload'),
+              kind: 'image',
+              sourceKind: 'gallery',
+              dataUrl,
+              mimeType: 'image/jpeg',
+              name: file.name,
+              sizeBytes: dataUrl.length,
+              createdAtMs: Date.now(),
+            });
+          } catch (err) {
+            errors.push(err instanceof Error ? err.message : `Could not process "${file.name}".`);
+          }
+        } else if (isVideoFileLike(file)) {
+          try {
+            setUploadProgressPct(0);
+            const prepared = await prepareVideoAttachmentFromFile(file, {
+              hdEnabled,
+              onProgress: (pct) => setUploadProgressPct(pct),
+            });
+            next.push({
+              id: createMediaId('upload'),
+              kind: 'video',
+              sourceKind: 'gallery',
+              dataUrl: prepared.dataUrl,
+              mimeType: prepared.mimeType,
+              name: file.name,
+              sizeBytes: prepared.sizeBytes,
+              durationSec: prepared.durationSec,
+              width: prepared.width,
+              height: prepared.height,
+              videoPosterDataUrl: prepared.posterDataUrl,
+              createdAtMs: Date.now(),
+            });
+          } catch (err) {
+            errors.push(err instanceof Error ? err.message : `Could not prepare "${file.name}".`);
+          }
+        } else {
+          errors.push(`"${file.name}" is not a supported photo or video.`);
         }
+      }
+      if (errors.length > 0) {
+        setFileError(errors[0]);
       }
       if (next.length > 0) {
         setUploadedItems((prev) => [...next, ...prev]);
@@ -407,6 +459,7 @@ export const WhatsAppAttachmentSheet: React.FC<WhatsAppAttachmentSheetProps> = (
       }
     } finally {
       setLoadingFiles(false);
+      setUploadProgressPct(null);
     }
   };
 
@@ -427,6 +480,9 @@ export const WhatsAppAttachmentSheet: React.FC<WhatsAppAttachmentSheetProps> = (
       sizeBytes: c.sizeBytes,
       caption: '',
       durationSec: c.durationSec,
+      width: c.width,
+      height: c.height,
+      videoPosterDataUrl: c.videoPosterDataUrl,
       rotation: 0,
       aspect: 'original',
       overlayText: '',
@@ -638,8 +694,10 @@ export const WhatsAppAttachmentSheet: React.FC<WhatsAppAttachmentSheetProps> = (
                     {item.kind === 'video' ? (
                       <video
                         src={item.dataUrl}
+                        poster={item.videoPosterDataUrl}
                         muted
                         playsInline
+                        preload="metadata"
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -658,6 +716,25 @@ export const WhatsAppAttachmentSheet: React.FC<WhatsAppAttachmentSheetProps> = (
                   </button>
                 ))}
               </div>
+              {uploadProgressPct !== null && (
+                <div className="mt-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300 flex items-center justify-between">
+                  <span className="font-medium">Compressing video for encrypted chat...</span>
+                  <span className="font-mono font-semibold">{uploadProgressPct}%</span>
+                </div>
+              )}
+              {fileError && (
+                <div className="mt-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-600 dark:text-rose-300 flex items-center justify-between gap-2">
+                  <span>{fileError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setFileError(null)}
+                    aria-label="Dismiss video error"
+                    className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg hover:bg-rose-500/15 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         ) : (
@@ -733,7 +810,26 @@ export const WhatsAppAttachmentSheet: React.FC<WhatsAppAttachmentSheetProps> = (
             </div>
 
             {/* 3-Column Photo/Video Grid */}
-            <div className="flex-1 overflow-y-auto p-1.5">
+            <div className="flex-1 overflow-y-auto p-1.5 space-y-1.5">
+              {uploadProgressPct !== null && (
+                <div className="mx-1 rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300 flex items-center justify-between">
+                  <span className="font-medium">Compressing video to fit encrypted limit...</span>
+                  <span className="font-mono font-semibold">{uploadProgressPct}%</span>
+                </div>
+              )}
+              {fileError && (
+                <div className="mx-1 rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-600 dark:text-rose-300 flex items-center justify-between gap-2">
+                  <span>{fileError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setFileError(null)}
+                    aria-label="Dismiss error"
+                    className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg hover:bg-rose-500/15 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
               <div className="grid grid-cols-3 gap-1">
                 {/* Pick photos/videos from device storage */}
                 <button
@@ -773,8 +869,10 @@ export const WhatsAppAttachmentSheet: React.FC<WhatsAppAttachmentSheetProps> = (
                         {item.kind === 'video' ? (
                           <video
                             src={item.dataUrl}
+                            poster={item.videoPosterDataUrl}
                             muted
                             playsInline
+                            preload="metadata"
                             className={`h-full w-full object-cover transition-transform ${
                               isSelected ? 'scale-[0.92]' : ''
                             }`}
@@ -910,13 +1008,15 @@ export const WhatsAppMediaPreviewEditor: React.FC<WhatsAppMediaPreviewEditorProp
   const [items, setItems] = useState<StagedMediaItem[]>(initialItems);
   const [activeIndex, setActiveIndex] = useState(0);
   const [hdEnabled, setHdEnabled] = useState(initialHd);
-  const [activeTool, setActiveTool] = useState<'none' | 'sticker' | 'text' | 'draw' | 'ai'>('none');
+  const [activeTool, setActiveTool] = useState<'none' | 'sticker' | 'text' | 'draw' | 'ai' | 'trim'>('none');
   const [drawColor, setDrawColor] = useState('#00A884');
   const [isDrawing, setIsDrawing] = useState(false);
   const [textDraft, setTextDraft] = useState('');
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [prepProgressPct, setPrepProgressPct] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
   const addMoreRef = useRef<HTMLInputElement | null>(null);
@@ -929,6 +1029,8 @@ export const WhatsAppMediaPreviewEditor: React.FC<WhatsAppMediaPreviewEditorProp
     setHdEnabled(initialHd);
     setActiveTool('none');
     setAiError(null);
+    setUploadError(null);
+    setPrepProgressPct(null);
     setAiPrompt('');
   }, [isOpen, initialItems, initialHd]);
 
@@ -1033,47 +1135,68 @@ export const WhatsAppMediaPreviewEditor: React.FC<WhatsAppMediaPreviewEditorProp
 
   const handleAddMoreFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
+    setUploadError(null);
     const added: StagedMediaItem[] = [];
     for (const file of Array.from(fileList).slice(0, 8)) {
       if (file.type.startsWith('image/')) {
-        const dataUrl = await compressImageToFit(file, {
-          maxDim: hdEnabled ? 1600 : 1200,
-          maxBytes: hdEnabled ? 420_000 : 320_000,
-        });
-        added.push({
-          id: createMediaId('more'),
-          kind: 'image',
-          sourceKind: 'gallery',
-          dataUrl,
-          mimeType: 'image/jpeg',
-          name: file.name,
-          sizeBytes: dataUrl.length,
-          caption: '',
-          rotation: 0,
-          aspect: 'original',
-          overlayText: '',
-          overlayColor: '#FFFFFF',
-          stickers: [],
-          strokes: [],
-        });
-      } else if (file.type.startsWith('video/') && file.size <= 6 * 1024 * 1024) {
-        const dataUrl = await readBlobAsDataUrl(file);
-        added.push({
-          id: createMediaId('more'),
-          kind: 'video',
-          sourceKind: 'gallery',
-          dataUrl,
-          mimeType: file.type || 'video/mp4',
-          name: file.name,
-          sizeBytes: file.size,
-          caption: '',
-          rotation: 0,
-          aspect: 'original',
-          overlayText: '',
-          overlayColor: '#FFFFFF',
-          stickers: [],
-          strokes: [],
-        });
+        try {
+          const dataUrl = await compressImageToFit(file, {
+            maxDim: hdEnabled ? 1600 : 1200,
+            maxDataUrlLength: hdEnabled ? 420_000 : 320_000,
+          });
+          added.push({
+            id: createMediaId('more'),
+            kind: 'image',
+            sourceKind: 'gallery',
+            dataUrl,
+            mimeType: 'image/jpeg',
+            name: file.name,
+            sizeBytes: dataUrl.length,
+            caption: '',
+            rotation: 0,
+            aspect: 'original',
+            overlayText: '',
+            overlayColor: '#FFFFFF',
+            stickers: [],
+            strokes: [],
+          });
+        } catch (err) {
+          setUploadError(err instanceof Error ? err.message : `Failed to load "${file.name}".`);
+        }
+      } else if (isVideoFileLike(file)) {
+        try {
+          setPrepProgressPct(0);
+          const prepared = await prepareVideoAttachmentFromFile(file, {
+            hdEnabled,
+            onProgress: (pct) => setPrepProgressPct(pct),
+          });
+          added.push({
+            id: createMediaId('more'),
+            kind: 'video',
+            sourceKind: 'gallery',
+            dataUrl: prepared.dataUrl,
+            mimeType: prepared.mimeType,
+            name: file.name,
+            sizeBytes: prepared.sizeBytes,
+            caption: '',
+            durationSec: prepared.durationSec,
+            width: prepared.width,
+            height: prepared.height,
+            videoPosterDataUrl: prepared.posterDataUrl,
+            rotation: 0,
+            aspect: 'original',
+            overlayText: '',
+            overlayColor: '#FFFFFF',
+            stickers: [],
+            strokes: [],
+          });
+        } catch (err) {
+          setUploadError(err instanceof Error ? err.message : `Failed to prepare "${file.name}".`);
+        } finally {
+          setPrepProgressPct(null);
+        }
+      } else {
+        setUploadError(`"${file.name}" is not a supported photo or video.`);
       }
     }
     if (added.length > 0) {
@@ -1085,6 +1208,7 @@ export const WhatsAppMediaPreviewEditor: React.FC<WhatsAppMediaPreviewEditorProp
   const handleFinalSend = async () => {
     if (sending) return;
     setSending(true);
+    setUploadError(null);
     try {
       const prepared: StagedMediaItem[] = [];
       for (const it of items) {
@@ -1097,12 +1221,63 @@ export const WhatsAppMediaPreviewEditor: React.FC<WhatsAppMediaPreviewEditorProp
             sizeBytes: finalUrl.length,
           });
         } else {
-          prepared.push(it);
+          const hasTrim =
+            (typeof it.trimStartSec === 'number' && it.trimStartSec > 0) ||
+            (typeof it.trimEndSec === 'number' &&
+              typeof it.durationSec === 'number' &&
+              it.trimEndSec < it.durationSec - 0.1);
+          const needsTranscode =
+            Boolean(it.muted) ||
+            hasTrim ||
+            !fitsEncryptedVideoBudget(it.sizeBytes, it.dataUrl.length);
+
+          if (needsTranscode) {
+            setPrepProgressPct(0);
+            const encoded = await transcodeVideoToFit(it.dataUrl, {
+              hdEnabled,
+              trimStartSec: it.trimStartSec,
+              trimEndSec: it.trimEndSec,
+              muteAudio: Boolean(it.muted),
+              onProgress: (pct) => setPrepProgressPct(pct),
+            });
+            prepared.push({
+              ...it,
+              dataUrl: encoded.dataUrl,
+              mimeType: encoded.mimeType,
+              sizeBytes: encoded.sizeBytes,
+              durationSec: encoded.durationSec,
+              width: encoded.width ?? it.width,
+              height: encoded.height ?? it.height,
+              videoPosterDataUrl: encoded.posterDataUrl ?? it.videoPosterDataUrl,
+            });
+          } else {
+            let videoPosterDataUrl = it.videoPosterDataUrl;
+            let width = it.width;
+            let height = it.height;
+            let durationSec = it.durationSec;
+            if (!videoPosterDataUrl || !durationSec) {
+              const meta = await extractVideoMetadataAndPoster(it.dataUrl);
+              videoPosterDataUrl = videoPosterDataUrl ?? meta?.posterDataUrl;
+              width = width ?? meta?.width;
+              height = height ?? meta?.height;
+              durationSec = durationSec ?? meta?.durationSec;
+            }
+            prepared.push({
+              ...it,
+              durationSec,
+              width,
+              height,
+              videoPosterDataUrl,
+            });
+          }
         }
       }
       await onSendAll(prepared, hdEnabled);
       onClose();
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to prepare media for sending.');
     } finally {
+      setPrepProgressPct(null);
       setSending(false);
     }
   };
@@ -1159,6 +1334,34 @@ export const WhatsAppMediaPreviewEditor: React.FC<WhatsAppMediaPreviewEditorProp
           >
             HD
           </button>
+
+          {currentItem.kind === 'video' && (
+            <>
+              <button
+                type="button"
+                onClick={() => updateCurrent((it) => ({ ...it, muted: !it.muted }))}
+                aria-label={currentItem.muted ? 'Unmute video audio' : 'Mute video audio'}
+                title={currentItem.muted ? 'Muted clip (silent / GIF style)' : 'Mute video audio'}
+                className={`min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center cursor-pointer ${
+                  currentItem.muted ? 'bg-amber-500 text-slate-950' : 'bg-white/10 hover:bg-white/20 text-white'
+                }`}
+              >
+                {currentItem.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTool((t) => (t === 'trim' ? 'none' : 'trim'))}
+                aria-label="Trim video"
+                title="Trim video duration"
+                className={`min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center cursor-pointer ${
+                  activeTool === 'trim' ? 'bg-[#00A884] text-white' : 'bg-white/10 hover:bg-white/20 text-white'
+                }`}
+              >
+                <Scissors className="h-4 w-4" />
+              </button>
+            </>
+          )}
 
           {currentItem.kind === 'image' && (
             <>
@@ -1243,12 +1446,22 @@ export const WhatsAppMediaPreviewEditor: React.FC<WhatsAppMediaPreviewEditorProp
           }`}
         >
           {currentItem.kind === 'video' ? (
-            <video
-              src={currentItem.dataUrl}
-              controls
-              playsInline
-              className="max-h-[60dvh] max-w-full rounded-2xl object-contain"
-            />
+            <div className="relative flex items-center justify-center">
+              <video
+                src={currentItem.dataUrl}
+                poster={currentItem.videoPosterDataUrl}
+                muted={Boolean(currentItem.muted)}
+                controls
+                playsInline
+                className="max-h-[58dvh] max-w-full rounded-2xl object-contain"
+              />
+              <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/65 backdrop-blur-sm text-[11px] font-mono text-white">
+                <span>{formatDurationBadge(currentItem.durationSec)}</span>
+                <span>•</span>
+                <span>{(currentItem.sizeBytes / (1024 * 1024)).toFixed(1)} MB</span>
+                {currentItem.muted && <span>• Muted</span>}
+              </div>
+            </div>
           ) : (
             <div className="relative flex items-center justify-center">
               <img
@@ -1419,6 +1632,89 @@ export const WhatsAppMediaPreviewEditor: React.FC<WhatsAppMediaPreviewEditorProp
         </div>
       )}
 
+      {activeTool === 'trim' && currentItem.kind === 'video' && (() => {
+        const totalDur = Math.max(1, currentItem.durationSec || 15);
+        const trimRange = clampVideoTrimRange(
+          totalDur,
+          currentItem.trimStartSec ?? 0,
+          currentItem.trimEndSec ?? totalDur
+        );
+        return (
+          <div className="px-4 py-2.5 bg-[#111B21]/95 border-t border-white/10 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-white">
+                Trim clip: {trimRange.startSec}s – {trimRange.endSec}s ({trimRange.clipDurationSec}s)
+              </span>
+              <span className="text-[11px] text-white/65">
+                Max encrypted size {(MAX_ENCRYPTED_VIDEO_RAW_BYTES / (1024 * 1024)).toFixed(1)} MB
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1 text-[11px] text-white/80">
+                <span>Start ({trimRange.startSec}s)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0.5, totalDur - 0.5)}
+                  step={0.5}
+                  value={trimRange.startSec}
+                  onChange={(e) => {
+                    const nextStart = Number(e.target.value);
+                    const clamped = clampVideoTrimRange(totalDur, nextStart, trimRange.endSec);
+                    updateCurrent((it) => ({
+                      ...it,
+                      trimStartSec: clamped.startSec,
+                      trimEndSec: clamped.endSec,
+                    }));
+                  }}
+                  className="accent-[#00A884] cursor-pointer"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[11px] text-white/80">
+                <span>End ({trimRange.endSec}s)</span>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={totalDur}
+                  step={0.5}
+                  value={trimRange.endSec}
+                  onChange={(e) => {
+                    const nextEnd = Number(e.target.value);
+                    const clamped = clampVideoTrimRange(totalDur, trimRange.startSec, nextEnd);
+                    updateCurrent((it) => ({
+                      ...it,
+                      trimStartSec: clamped.startSec,
+                      trimEndSec: clamped.endSec,
+                    }));
+                  }}
+                  className="accent-[#00A884] cursor-pointer"
+                />
+              </label>
+            </div>
+          </div>
+        );
+      })()}
+
+      {prepProgressPct !== null && (
+        <div className="px-4 py-2 bg-emerald-950/90 border-t border-emerald-500/30 flex items-center justify-between text-xs text-emerald-200">
+          <span>Preparing encrypted video...</span>
+          <span className="font-mono font-semibold">{prepProgressPct}%</span>
+        </div>
+      )}
+
+      {uploadError && (
+        <div className="px-4 py-2 bg-rose-950/90 border-t border-rose-500/30 flex items-center justify-between gap-2 text-xs text-rose-200">
+          <span>{uploadError}</span>
+          <button
+            type="button"
+            onClick={() => setUploadError(null)}
+            className="text-white/80 hover:text-white underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {activeTool === 'ai' && (
         <div className="px-4 py-2.5 bg-[#111B21]/95 border-t border-white/10 space-y-1.5">
           <div className="flex items-center gap-2">
@@ -1540,15 +1836,32 @@ export const WhatsAppCameraModal: React.FC<WhatsAppCameraModalProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const timerRef = useRef<number | null>(null);
   const fallbackInputRef = useRef<HTMLInputElement | null>(null);
+  const [captureMode, setCaptureMode] = useState<'photo' | 'video'>('photo');
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
+  const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
     setCameraError(null);
+    setBusyMessage(null);
+    setIsRecording(false);
+    setRecordingSec(0);
+
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+
     navigator.mediaDevices
-      ?.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+      ?.getUserMedia({
+        video: { facingMode },
+        audio: captureMode === 'video',
+      })
       .then((stream) => {
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
@@ -1561,16 +1874,27 @@ export const WhatsAppCameraModal: React.FC<WhatsAppCameraModalProps> = ({
       })
       .catch(() => {
         if (!cancelled) {
-          setCameraError('Camera access unavailable here. You can still select a photo below.');
+          setCameraError('Camera access unavailable here. You can still select or capture a photo or video below.');
         }
       });
 
     return () => {
       cancelled = true;
+      if (timerRef.current) {
+        window.clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // Ignore recorder stop on unmount
+        }
+      }
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [isOpen]);
+  }, [isOpen, captureMode, facingMode]);
 
   if (!isOpen) return null;
 
@@ -1603,27 +1927,76 @@ export const WhatsAppCameraModal: React.FC<WhatsAppCameraModalProps> = ({
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 z-[80] bg-black text-white flex flex-col">
-      <input
-        ref={fallbackInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        onChange={async (e) => {
-          const file = e.target.files?.[0];
-          if (!file) return;
-          const dataUrl = await compressImageToFit(file, { maxDim: 1200, maxBytes: 340_000 });
+  const stopVideoRecording = () => {
+    if (timerRef.current) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    }
+  };
+
+  const startVideoRecording = () => {
+    const stream = streamRef.current;
+    if (!stream || typeof MediaRecorder === 'undefined') {
+      setCameraError('Live video recording unsupported in this browser. Use Device Camera below.');
+      return;
+    }
+    const candidates = [
+      'video/webm;codecs=vp8,opus',
+      'video/webm;codecs=vp9,opus',
+      'video/webm',
+      'video/mp4',
+    ];
+    const mimeType = candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+    const chunks: Blob[] = [];
+    let totalBytes = 0;
+
+    const recorder = mimeType
+      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 950_000, audioBitsPerSecond: 64_000 })
+      : new MediaRecorder(stream, { videoBitsPerSecond: 950_000 });
+    recorderRef.current = recorder;
+
+    const startedAt = Date.now();
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) {
+        chunks.push(ev.data);
+        totalBytes += ev.data.size;
+        if (totalBytes >= 3_100_000) {
+          stopVideoRecording();
+        }
+      }
+    };
+
+    recorder.onstop = () => {
+      setIsRecording(false);
+      if (timerRef.current) {
+        window.clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      const finalType = (recorder.mimeType || mimeType || 'video/webm').split(';')[0] || 'video/webm';
+      const blob = new Blob(chunks, { type: finalType });
+      if (blob.size <= 0) return;
+      setBusyMessage('Processing recorded video...');
+      const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      void (async () => {
+        try {
+          const dataUrl = await readBlobAsDataUrl(blob);
+          const meta = await extractVideoMetadataAndPoster(dataUrl);
           onCaptured({
-            id: createMediaId('cam'),
-            kind: 'image',
+            id: createMediaId('camvid'),
+            kind: 'video',
             sourceKind: 'camera',
             dataUrl,
-            mimeType: 'image/jpeg',
-            name: file.name,
-            sizeBytes: dataUrl.length,
+            mimeType: finalType.slice(0, 100),
+            name: `video_${Date.now()}.${finalType.includes('mp4') ? 'mp4' : 'webm'}`,
+            sizeBytes: blob.size,
             caption: '',
+            durationSec: meta?.durationSec || elapsedSec,
+            width: meta?.width,
+            height: meta?.height,
+            videoPosterDataUrl: meta?.posterDataUrl,
             rotation: 0,
             aspect: 'original',
             overlayText: '',
@@ -1632,28 +2005,143 @@ export const WhatsAppCameraModal: React.FC<WhatsAppCameraModalProps> = ({
             strokes: [],
           });
           onClose();
+        } catch (err) {
+          setCameraError(err instanceof Error ? err.message : 'Failed to save recorded video.');
+        } finally {
+          setBusyMessage(null);
+        }
+      })();
+    };
+
+    setIsRecording(true);
+    setRecordingSec(0);
+    recorder.start(250);
+    timerRef.current = window.setInterval(() => {
+      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+      setRecordingSec(elapsed);
+      if (elapsed >= 28) {
+        stopVideoRecording();
+      }
+    }, 300);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[80] bg-black text-white flex flex-col">
+      <input
+        ref={fallbackInputRef}
+        type="file"
+        accept="image/*,video/*"
+        capture="environment"
+        className="hidden"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          setCameraError(null);
+          try {
+            if (isVideoFileLike(file)) {
+              setBusyMessage('Preparing video...');
+              const prepared = await prepareVideoAttachmentFromFile(file, {
+                hdEnabled: false,
+                onProgress: (pct) => setBusyMessage(`Compressing video... ${pct}%`),
+              });
+              onCaptured({
+                id: createMediaId('camvid'),
+                kind: 'video',
+                sourceKind: 'camera',
+                dataUrl: prepared.dataUrl,
+                mimeType: prepared.mimeType,
+                name: file.name,
+                sizeBytes: prepared.sizeBytes,
+                caption: '',
+                durationSec: prepared.durationSec,
+                width: prepared.width,
+                height: prepared.height,
+                videoPosterDataUrl: prepared.posterDataUrl,
+                rotation: 0,
+                aspect: 'original',
+                overlayText: '',
+                overlayColor: '#FFFFFF',
+                stickers: [],
+                strokes: [],
+              });
+              onClose();
+            } else {
+              const dataUrl = await compressImageToFit(file, { maxDim: 1200, maxDataUrlLength: 340_000 });
+              onCaptured({
+                id: createMediaId('cam'),
+                kind: 'image',
+                sourceKind: 'camera',
+                dataUrl,
+                mimeType: 'image/jpeg',
+                name: file.name,
+                sizeBytes: dataUrl.length,
+                caption: '',
+                rotation: 0,
+                aspect: 'original',
+                overlayText: '',
+                overlayColor: '#FFFFFF',
+                stickers: [],
+                strokes: [],
+              });
+              onClose();
+            }
+          } catch (err) {
+            setCameraError(err instanceof Error ? err.message : 'Unable to prepare media from camera.');
+          } finally {
+            setBusyMessage(null);
+            e.target.value = '';
+          }
         }}
       />
-      <div className="p-3 flex items-center justify-between">
+      <div className="p-3 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onClose}
           aria-label="Close camera"
-          className="h-10 w-10 rounded-full bg-white/10 flex items-center justify-center cursor-pointer"
+          className="min-h-[44px] min-w-[44px] rounded-full bg-white/10 flex items-center justify-center cursor-pointer"
         >
           <X className="h-5 w-5" />
         </button>
-        <span className="text-sm font-semibold">Camera</span>
-        <button
-          type="button"
-          onClick={() => fallbackInputRef.current?.click()}
-          className="text-xs font-semibold text-[#25D366] px-2.5 py-1.5 rounded-full bg-white/10 cursor-pointer"
-        >
-          Device Camera
-        </button>
+
+        {isRecording ? (
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-rose-600/90 text-xs font-mono font-bold">
+            <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+            <span>
+              {formatDurationBadge(recordingSec)} / 0:28
+            </span>
+          </div>
+        ) : (
+          <span className="text-sm font-semibold">Camera</span>
+        )}
+
+        <div className="flex items-center gap-1.5">
+          {!isRecording && !cameraError && (
+            <button
+              type="button"
+              onClick={() => setFacingMode((f) => (f === 'environment' ? 'user' : 'environment'))}
+              aria-label="Flip camera"
+              className="min-h-[44px] min-w-[44px] rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => fallbackInputRef.current?.click()}
+            className="min-h-[44px] text-xs font-semibold text-[#25D366] px-3 rounded-full bg-white/10 cursor-pointer"
+          >
+            Device Camera
+          </button>
+        </div>
       </div>
-      <div className="flex-1 flex items-center justify-center p-4">
-        {cameraError ? (
+
+      <div className="flex-1 flex items-center justify-center p-4 relative">
+        {busyMessage ? (
+          <div className="text-center space-y-3">
+            <Loader2 className="h-8 w-8 animate-spin text-[#25D366] mx-auto" />
+            <p className="text-sm font-medium text-white">{busyMessage}</p>
+          </div>
+        ) : cameraError ? (
           <div className="text-center space-y-4 max-w-xs">
             <p className="text-sm text-white/80">{cameraError}</p>
             <button
@@ -1661,7 +2149,7 @@ export const WhatsAppCameraModal: React.FC<WhatsAppCameraModalProps> = ({
               onClick={() => fallbackInputRef.current?.click()}
               className="min-h-[44px] px-5 rounded-full bg-[#00A884] text-sm font-semibold text-white cursor-pointer"
             >
-              Take or Pick Photo
+              Capture Photo or Video
             </button>
           </div>
         ) : (
@@ -1674,14 +2162,58 @@ export const WhatsAppCameraModal: React.FC<WhatsAppCameraModalProps> = ({
           />
         )}
       </div>
-      {!cameraError && (
-        <div className="pb-8 pt-3 flex items-center justify-center">
-          <button
-            type="button"
-            onClick={handleSnap}
-            aria-label="Take photo"
-            className="h-16 w-16 rounded-full border-4 border-white bg-[#00A884] hover:scale-105 transition-transform cursor-pointer"
-          />
+
+      {!cameraError && !busyMessage && (
+        <div className="pb-7 pt-2 flex flex-col items-center gap-3">
+          {!isRecording && (
+            <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white/10">
+              <button
+                type="button"
+                onClick={() => setCaptureMode('photo')}
+                className={`min-h-[36px] px-4 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                  captureMode === 'photo' ? 'bg-white text-slate-950' : 'text-white/75 hover:text-white'
+                }`}
+              >
+                Photo
+              </button>
+              <button
+                type="button"
+                onClick={() => setCaptureMode('video')}
+                className={`min-h-[36px] px-4 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                  captureMode === 'video' ? 'bg-rose-500 text-white' : 'text-white/75 hover:text-white'
+                }`}
+              >
+                Video
+              </button>
+            </div>
+          )}
+
+          {captureMode === 'photo' ? (
+            <button
+              type="button"
+              onClick={handleSnap}
+              aria-label="Take photo"
+              className="h-16 w-16 rounded-full border-4 border-white bg-[#00A884] hover:scale-105 transition-transform cursor-pointer"
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (isRecording) stopVideoRecording();
+                else startVideoRecording();
+              }}
+              aria-label={isRecording ? 'Stop recording video' : 'Start recording video'}
+              className="h-16 w-16 rounded-full border-4 border-white flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
+            >
+              <span
+                className={
+                  isRecording
+                    ? 'h-7 w-7 rounded-md bg-rose-500'
+                    : 'h-12 w-12 rounded-full bg-rose-500'
+                }
+              />
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -2092,7 +2624,7 @@ export const EventComposerModal: React.FC<{
 export const ContactSharePickerModal: React.FC<{
   isOpen: boolean;
   onClose: () => void;
-  savedContacts: ContactEntry[];
+  savedContacts: UserContact[];
   peerDirectories: Record<string, UserDirectoryEntry>;
   currentUserId: string;
   onSendContactPayload: (encodedText: string) => Promise<void>;
@@ -2127,7 +2659,7 @@ export const ContactSharePickerModal: React.FC<{
         uid: peer.uid,
         displayName: existing?.displayName || peer.displayName,
         username: peer.username,
-        phoneNumber: existing?.phoneNumber || peer.phoneNumber,
+        phoneNumber: existing?.phoneNumber,
         about: peer.statusMessage || peer.bio,
       });
     }

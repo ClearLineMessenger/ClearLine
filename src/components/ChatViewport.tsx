@@ -28,13 +28,14 @@ import {
   ExternalLink,
   Eye,
   FileText,
-  Film,
   Flag,
   Forward,
   Globe,
   Image as ImageIcon,
   Italic,
+  Keyboard,
   Languages,
+  List,
   ListPlus,
   Loader2,
   LocateFixed,
@@ -62,7 +63,7 @@ import {
   Smile,
   SmilePlus,
   Sparkles,
-  Sticker,
+  Strikethrough,
   Trash2,
   Type,
   Upload,
@@ -115,7 +116,6 @@ import type {
   CallMode,
   ChatCustomization,
   ChatRoom,
-  ContactEntry,
   DecryptedMessage,
   GifMessageMeta,
   GlobalFeedPost,
@@ -127,10 +127,16 @@ import type {
   StickerMessageMeta,
   ThemePreference,
   TypingActivity,
+  UserContact,
   UserDirectoryEntry,
   WorkspaceSettings,
 } from '../types/chat';
 import { compressImageToFit, readBlobAsDataUrl } from '../lib/crypto';
+import {
+  extractVideoMetadataAndPoster,
+  isVideoFileLike,
+  prepareVideoAttachmentFromFile,
+} from '../lib/videoUploadUtils';
 import { ProfileAvatar } from './ProfileMediaVisuals';
 import { VerifiedBadge } from './VerifiedBadge';
 import { resolveChatDisplayTitle, resolveSenderDisplayName } from '../lib/chatDisplay';
@@ -215,75 +221,6 @@ function extractImageDimensions(dataUrl: string): Promise<{ width: number; heigh
       resolve(null);
     };
     img.src = dataUrl;
-  });
-}
-
-function extractVideoPosterAndMeta(dataUrl: string): Promise<{
-  durationSec?: number;
-  width?: number;
-  height?: number;
-  posterDataUrl?: string;
-} | null> {
-  return new Promise((resolve) => {
-    const vid = document.createElement('video');
-    vid.muted = true;
-    vid.playsInline = true;
-    vid.preload = 'metadata';
-    let settled = false;
-    const finish = (val: {
-      durationSec?: number;
-      width?: number;
-      height?: number;
-      posterDataUrl?: string;
-    } | null) => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timer);
-      vid.removeAttribute('src');
-      vid.load();
-      resolve(val);
-    };
-    const timer = window.setTimeout(() => finish(null), 2600);
-    vid.onerror = () => finish(null);
-    vid.onloadedmetadata = () => {
-      const durationSec =
-        Number.isFinite(vid.duration) && vid.duration > 0 ? Math.round(vid.duration) : undefined;
-      const width = vid.videoWidth > 0 ? vid.videoWidth : undefined;
-      const height = vid.videoHeight > 0 ? vid.videoHeight : undefined;
-      try {
-        vid.currentTime = Math.min(0.25, Math.max(0.05, (vid.duration || 1) * 0.1));
-      } catch {
-        finish({ durationSec, width, height });
-      }
-    };
-    vid.onseeked = () => {
-      const durationSec =
-        Number.isFinite(vid.duration) && vid.duration > 0 ? Math.round(vid.duration) : undefined;
-      const width = vid.videoWidth > 0 ? vid.videoWidth : undefined;
-      const height = vid.videoHeight > 0 ? vid.videoHeight : undefined;
-      let posterDataUrl: string | undefined;
-      try {
-        if (width && height) {
-          const maxDim = 360;
-          const scale = Math.min(1, maxDim / Math.max(width, height));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(2, Math.round(width * scale));
-          canvas.height = Math.max(2, Math.round(height * scale));
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-            const candidate = canvas.toDataURL('image/jpeg', 0.72);
-            if (candidate.length <= 70_000) {
-              posterDataUrl = candidate;
-            }
-          }
-        }
-      } catch {
-        // Ignore cross-codec poster failures
-      }
-      finish({ durationSec, width, height, posterDataUrl });
-    };
-    vid.src = dataUrl;
   });
 }
 
@@ -530,12 +467,13 @@ interface ChatViewportProps {
   onDismissFailedMessage?: (messageId: string) => void | Promise<void>;
   onResyncChatKey?: () => void | Promise<void>;
   onRetryMediaChunks?: (messageId: string) => void;
+  chunkUploadProgress?: Record<string, { completed: number; total: number }>;
   isChatMuted?: boolean;
   isChatPinned?: boolean;
   onToggleMuteChat?: () => void;
   onTogglePinChat?: () => void;
   onOpenNewGroup?: () => void;
-  savedContacts?: ContactEntry[];
+  savedContacts?: UserContact[];
   customContactLists?: string[];
   onSaveContactListTags?: (peer: UserDirectoryEntry, tags: string[]) => Promise<void>;
 }
@@ -683,7 +621,7 @@ function extractPreviewUrls(
 }
 
 const INLINE_TOKEN_REGEX =
-  /(https?:\/\/[^\s<>"]+|`[^`\n]+`|\*[^*\n]+\*|_[^_\n]+_)/g;
+  /(https?:\/\/[^\s<>"]+|```[^`\n]+```|`[^`\n]+`|\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/g;
 
 function renderInlineMarkdownAndLinks(
   text: string,
@@ -724,6 +662,20 @@ function renderInlineMarkdownAndLinks(
         </React.Fragment>
       );
     }
+    if (part.startsWith('```') && part.endsWith('```') && part.length >= 6) {
+      return (
+        <code
+          key={idx}
+          className={`rounded px-1.5 py-0.5 font-mono text-[0.86em] ${
+            isMine
+              ? 'bg-black/[0.08] dark:bg-black/30 text-[#111B21] dark:text-[#E9EDEF]'
+              : 'bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-[#E9EDEF] border border-[#E9EDEF] dark:border-[#2A3942]'
+          }`}
+        >
+          {renderHighlightedText(part.slice(3, -3), query)}
+        </code>
+      );
+    }
     if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
       return (
         <code
@@ -752,6 +704,13 @@ function renderInlineMarkdownAndLinks(
         </em>
       );
     }
+    if (part.startsWith('~') && part.endsWith('~') && part.length >= 3) {
+      return (
+        <del key={idx} className="line-through opacity-85">
+          {renderHighlightedText(part.slice(1, -1), query)}
+        </del>
+      );
+    }
     return (
       <React.Fragment key={idx}>
         {renderHighlightedText(part, query)}
@@ -766,29 +725,64 @@ function renderRichMessageText(
   isMine: boolean
 ): React.ReactNode {
   const lines = content.split('\n');
-  if (!lines.some((line) => line.startsWith('> '))) {
+  const hasBlockFormatting = lines.some(
+    (line) =>
+      line.startsWith('> ') ||
+      /^\s*[-•]\s+/.test(line) ||
+      /^\s*\d+\.\s+/.test(line)
+  );
+  if (!hasBlockFormatting) {
     return renderInlineMarkdownAndLinks(content, query, isMine);
   }
   return (
-    <span className="block space-y-1">
-      {lines.map((line, idx) =>
-        line.startsWith('> ') ? (
-          <span
-            key={idx}
-            className={`block rounded-lg border-l-[3px] px-2.5 py-1 text-[0.94em] italic ${
-              isMine
-                ? 'border-[#008069] dark:border-[#00A884] bg-black/[0.06] dark:bg-black/25 text-[#111B21] dark:text-[#E9EDEF]'
-                : 'border-[#008069] dark:border-[#00A884] bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-[#E9EDEF]'
-            }`}
-          >
-            {renderInlineMarkdownAndLinks(line.slice(2), query, isMine)}
-          </span>
-        ) : (
+    <span className="block space-y-0.5">
+      {lines.map((line, idx) => {
+        if (line.startsWith('> ')) {
+          return (
+            <span
+              key={idx}
+              className={`block rounded-lg border-l-[3px] px-2.5 py-1 text-[0.94em] italic ${
+                isMine
+                  ? 'border-[#008069] dark:border-[#00A884] bg-black/[0.06] dark:bg-black/25 text-[#111B21] dark:text-[#E9EDEF]'
+                  : 'border-[#008069] dark:border-[#00A884] bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-[#E9EDEF]'
+              }`}
+            >
+              {renderInlineMarkdownAndLinks(line.slice(2), query, isMine)}
+            </span>
+          );
+        }
+        const bulletMatch = line.match(/^\s*[-•]\s+(.*)$/);
+        if (bulletMatch) {
+          return (
+            <span key={idx} className="flex items-start gap-2 pl-1">
+              <span aria-hidden="true" className="font-bold opacity-75 select-none">
+                •
+              </span>
+              <span className="min-w-0 flex-1">
+                {renderInlineMarkdownAndLinks(bulletMatch[1], query, isMine)}
+              </span>
+            </span>
+          );
+        }
+        const numMatch = line.match(/^\s*(\d+\.)\s+(.*)$/);
+        if (numMatch) {
+          return (
+            <span key={idx} className="flex items-start gap-1.5 pl-1">
+              <span aria-hidden="true" className="font-semibold opacity-80 tabular-nums select-none">
+                {numMatch[1]}
+              </span>
+              <span className="min-w-0 flex-1">
+                {renderInlineMarkdownAndLinks(numMatch[2], query, isMine)}
+              </span>
+            </span>
+          );
+        }
+        return (
           <span key={idx} className="block">
             {line.length > 0 ? renderInlineMarkdownAndLinks(line, query, isMine) : '\u00A0'}
           </span>
-        )
-      )}
+        );
+      })}
     </span>
   );
 }
@@ -878,6 +872,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onDismissFailedMessage,
   onResyncChatKey,
   onRetryMediaChunks,
+  chunkUploadProgress,
   isChatMuted = false,
   isChatPinned = false,
   onToggleMuteChat,
@@ -956,7 +951,6 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
 
   const [pinnedMsgId, setPinnedMsgId] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [emojiPickerTab, setEmojiPickerTab] = useState<'emoji' | 'animated' | 'stickers' | 'gifs'>('emoji');
   const [formatBarOpen, setFormatBarOpen] = useState(false);
   const [dictating, setDictating] = useState(false);
   const [recordingPaused, setRecordingPaused] = useState(false);
@@ -1918,9 +1912,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     workspaceSettings.allowVideoCalls !== false && !maintenanceBlocked;
 
   const bubbleStyle = customization?.bubbleStyle || 'default';
-  const bubbleRadiusClass = bubbleStyle === 'classic' ? 'rounded-xl' : 'rounded-2xl';
+  const bubbleRadiusClass = bubbleStyle === 'classic' ? 'rounded-[8px]' : 'rounded-[12px]';
   const bubblePaddingClass =
-    bubbleStyle === 'compact' ? 'px-3 py-1.5 text-[13px]' : 'px-3.5 py-2.5 text-sm';
+    bubbleStyle === 'compact' ? 'px-2.5 py-1.5 text-[13.5px]' : 'px-3 py-2 text-[14.2px]';
 
   const persistDraftForChat = (draftVal: string) => {
     if (!chat?.id || typeof localStorage === 'undefined') return;
@@ -2681,8 +2675,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         const isImageFile =
           file.type.startsWith('image/') ||
           /\.(jpe?g|png|webp|gif|bmp|avif|svg)$/i.test(file.name);
-        const isVideoFile =
-          file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name);
+        const isVideoFile = isVideoFileLike(file);
         if (isImageFile) {
           const compressed = await compressImageToFit(file, {
             maxDataUrlLength: imageQualityPreset === 'saver' ? 320000 : 1200000,
@@ -2703,6 +2696,23 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             mediaWidth: dims?.width,
             mediaHeight: dims?.height,
           });
+        } else if (isVideoFile) {
+          const prepared = await prepareVideoAttachmentFromFile(file, {
+            hdEnabled: imageQualityPreset !== 'saver',
+          });
+          nextStaged.push({
+            id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+            kind: 'file',
+            dataUrl: prepared.dataUrl,
+            mimeType: prepared.mimeType,
+            name: safeName,
+            size: prepared.sizeBytes,
+            isVideo: true,
+            mediaDurationSec: prepared.durationSec,
+            mediaWidth: prepared.width,
+            mediaHeight: prepared.height,
+            videoPosterDataUrl: prepared.posterDataUrl,
+          });
         } else {
           if (file.size > 3_500_000) {
             throw new Error(
@@ -2715,7 +2725,6 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               `"${safeName}" exceeds the 4.75 MB encoded encrypted payload limit.`
             );
           }
-          const videoMeta = isVideoFile ? await extractVideoPosterAndMeta(dataUrl) : null;
           nextStaged.push({
             id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
             kind: 'file',
@@ -2723,11 +2732,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             mimeType: (file.type || 'application/octet-stream').slice(0, 100),
             name: safeName,
             size: file.size,
-            isVideo: isVideoFile,
-            mediaDurationSec: videoMeta?.durationSec,
-            mediaWidth: videoMeta?.width,
-            mediaHeight: videoMeta?.height,
-            videoPosterDataUrl: videoMeta?.posterDataUrl,
+            isVideo: false,
           });
         }
       }
@@ -3425,7 +3430,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                       a.click();
                       a.remove();
                       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-                      showActionFeedback('Exported chat transcript (.txt)');
+                      showFeedbackToast('Exported chat transcript (.txt)');
                     },
                   },
                   {
@@ -3438,7 +3443,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         const url = `${window.location.origin}/?chat=${encodeURIComponent(chat.id)}`;
                         void navigator.clipboard.writeText(url).catch(() => undefined);
                       }
-                      showActionFeedback(
+                      showFeedbackToast(
                         isChatPinned
                           ? 'Removed chat pin shortcut'
                           : 'Pinned chat & copied quick link'
@@ -4042,11 +4047,30 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               highlightedMsgId === msg.id || activeMatchId === msg.id || isMenuSelected;
             const swipeOffset = swipeReplyState?.msgId === msg.id ? swipeReplyState.offsetX : 0;
 
+            const isStandalonePhoto = Boolean(
+              msg.kind === 'image' &&
+                msg.mediaDataUrl &&
+                !msg.decryptionError &&
+                !replied &&
+                !msg.forwarded &&
+                (!msg.text || msg.text.trim() === (msg.mediaName || '').trim()) &&
+                msg.status !== 'failed'
+            );
+            const hasVideoPlayer = Boolean(
+              msg.kind === 'file' &&
+                msg.mediaDataUrl &&
+                !msg.decryptionError &&
+                (msg.mediaMimeType?.startsWith('video/') ||
+                  msg.mediaDataUrl.startsWith('data:video/'))
+            );
+            const isCompactMediaFrame = isStandalonePhoto || (hasVideoPlayer && !replied && !msg.forwarded);
+            const showCornerTail = !isGroupedWithPrev && !isBorderlessExpressive;
+
             return (
               <React.Fragment key={msg.id}>
                 {showDayDivider && (
-                  <div className="flex justify-center py-2.5">
-                    <span className="rounded-xl bg-white/95 dark:bg-[#182229]/95 px-3 py-1 text-[11px] font-semibold text-[#54656F] dark:text-[#8696A0] shadow-xs">
+                  <div className="sticky top-2 z-20 flex justify-center py-2 pointer-events-none">
+                    <span className="rounded-lg bg-white/95 dark:bg-[#182229]/95 px-3 py-1 text-[11.5px] font-medium text-[#54656F] dark:text-[#8696A0] shadow-[0_1px_1px_rgba(11,20,26,0.13)] backdrop-blur-xs">
                       {formatDayDivider(msg.createdAtMs, locale)}
                     </span>
                   </div>
@@ -4092,11 +4116,11 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                       ? { transform: `translateX(${swipeOffset}px)`, transition: 'none' }
                       : { transition: 'transform 160ms ease-out' }
                   }
-                  className={`group relative flex flex-col ${
+                  className={`group relative flex flex-col px-2 ${
                     isGroupedWithPrev
                       ? bubbleStyle === 'compact'
-                        ? 'mt-0.5'
-                        : 'mt-1'
+                        ? 'mt-[2px]'
+                        : 'mt-[3px]'
                       : bubbleStyle === 'compact'
                       ? 'mt-2'
                       : 'mt-2.5'
@@ -4105,9 +4129,13 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   {swipeOffset > 14 && (
                     <span
                       aria-hidden="true"
-                      className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-7 h-7 w-7 rounded-full bg-[#00A884]/20 text-[#008069] dark:text-[#00A884] flex items-center justify-center"
+                      className={`absolute left-1 top-1/2 -translate-y-1/2 -translate-x-7 h-8 w-8 rounded-full flex items-center justify-center shadow-sm transition-colors ${
+                        swipeOffset >= 38
+                          ? 'bg-[#008069] dark:bg-[#00A884] text-white scale-105'
+                          : 'bg-black/25 dark:bg-white/20 text-white'
+                      }`}
                     >
-                      <Reply className="h-3.5 w-3.5" />
+                      <Reply className="h-4 w-4" />
                     </span>
                   )}
                   <div className={`flex items-center gap-2 max-w-full ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
@@ -4127,16 +4155,18 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                       void handleReactionSelect(msg.id, '❤️');
                     }}
                     onContextMenu={(e) => handleMessageBubbleContextMenu(e, msg)}
-                    className={`relative max-w-[85%] sm:max-w-[70%] ${
+                    className={`relative max-w-[86%] sm:max-w-[68%] ${
                       isBorderlessExpressive
                         ? 'bg-transparent p-1 shadow-none'
-                        : `${bubbleRadiusClass} ${bubblePaddingClass} shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] ${
+                        : `${bubbleRadiusClass} ${
+                            isCompactMediaFrame ? 'p-1 text-[14.2px]' : bubblePaddingClass
+                          } shadow-[0_1px_0.5px_rgba(11,20,26,0.14)] ${
                             isMine
                               ? `bg-[#D9FDD3] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] ${
-                                  isGroupedWithPrev ? '' : 'rounded-tr-[4px]'
+                                  isGroupedWithPrev ? '' : 'rounded-tr-none'
                                 }`
                               : `bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] ${
-                                  isGroupedWithPrev ? '' : 'rounded-tl-[4px]'
+                                  isGroupedWithPrev ? '' : 'rounded-tl-none'
                                 }`
                           }`
                     } transition-shadow ${
@@ -4149,6 +4179,31 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         : ''
                     }`}
                   >
+                    {showCornerTail && (
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 8 13"
+                        width="8"
+                        height="13"
+                        className={`pointer-events-none absolute top-0 ${
+                          isMine
+                            ? '-right-[7px] text-[#D9FDD3] dark:text-[#005C4B]'
+                            : '-left-[7px] text-white dark:text-[#202C33]'
+                        }`}
+                      >
+                        {isMine ? (
+                          <path
+                            fill="currentColor"
+                            d="M5.188 1H0v11.193l6.467-8.625C7.526 2.156 6.958 1 5.188 1z"
+                          />
+                        ) : (
+                          <path
+                            fill="currentColor"
+                            d="M1.533 3.568L8 12.193V1H2.812C1.042 1 .474 2.156 1.533 3.568z"
+                          />
+                        )}
+                      </svg>
+                    )}
                     {editingMessageId !== msg.id && (
                       <div
                         className={`hidden sm:flex items-center gap-0.5 absolute -top-8 z-20 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-all duration-150 ${
@@ -4312,19 +4367,22 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     {msg.kind === 'image' && msg.mediaDataUrl && (() => {
                       const safeImgSrc = sanitizeSafeImageSrc(msg.mediaDataUrl);
                       if (!safeImgSrc) return null;
+                      const hasCaption = Boolean(
+                        msg.text && msg.text.trim() !== (msg.mediaName || '').trim()
+                      );
                       return (
-                        <div className="mb-1.5 space-y-1.5">
+                        <div className={isStandalonePhoto ? '' : 'mb-1.5 space-y-1.5'}>
                           <div className="relative group/img inline-block max-w-full">
                             <button
                               type="button"
                               onClick={() => setLightboxImage(safeImgSrc)}
-                              className="block overflow-hidden rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                              className="block overflow-hidden rounded-[9px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A884]"
                             >
                               <img
                                 src={safeImgSrc}
                                 alt={msg.mediaName || 'Encrypted shared photo'}
                                 referrerPolicy="no-referrer"
-                                className="max-h-72 w-auto max-w-full object-cover rounded-xl"
+                                className="max-h-72 w-auto max-w-full object-cover rounded-[9px]"
                               />
                             </button>
                             {msg.mediaWidth && msg.mediaHeight && (
@@ -4333,15 +4391,16 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                               </span>
                             )}
                           </div>
-                          {msg.text &&
-                            msg.text.trim() !== (msg.mediaName || '').trim() && (
-                              <p
-                                dir="auto"
-                                className="whitespace-pre-wrap break-words leading-relaxed"
-                              >
-                                {renderRichMessageText(msg.text, searchQuery, isMine)}
-                              </p>
-                            )}
+                          {hasCaption && (
+                            <p
+                              dir="auto"
+                              className={`whitespace-pre-wrap break-words leading-relaxed ${
+                                isCompactMediaFrame ? 'px-2 pt-1.5' : ''
+                              }`}
+                            >
+                              {renderRichMessageText(msg.text, searchQuery, isMine)}
+                            </p>
+                          )}
                         </div>
                       );
                     })()}
@@ -4387,12 +4446,20 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     )}
 
                     {msg.kind === 'file' && msg.mediaDataUrl && (() => {
-                      const isVid = Boolean(msg.mediaMimeType?.startsWith('video/'));
+                      const isVid = Boolean(
+                        msg.mediaMimeType?.startsWith('video/') ||
+                          msg.mediaDataUrl.startsWith('data:video/')
+                      );
                       const docBadge = getDocumentBadgeMeta(msg.mediaName, msg.mediaMimeType);
                       const docPreviewMode = isVid
                         ? null
                         : isPreviewableDocument(msg.mediaName, msg.mediaMimeType);
                       const durLabel = formatMediaDuration(msg.mediaDurationSec);
+                      const uploadProg =
+                        msg.status === 'queued' ? chunkUploadProgress?.[msg.id] : undefined;
+                      const uploadPct = uploadProg && uploadProg.total > 0
+                        ? Math.min(100, Math.round((uploadProg.completed / uploadProg.total) * 100))
+                        : null;
                       return (
                         <div className="mb-1.5 space-y-1.5">
                           {isVid ? (
@@ -4405,12 +4472,23 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                                 src={msg.mediaDataUrl}
                                 className="max-h-72 w-full rounded-xl bg-black object-contain"
                               />
+                              <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-1.5 rounded-md bg-black/70 backdrop-blur-xs px-2 py-0.5 text-[10px] font-mono text-white">
+                                <Video className="h-3 w-3 text-[#25D366]" />
+                                {durLabel && <span>{durLabel}</span>}
+                                {durLabel && msg.mediaSize ? <span>·</span> : null}
+                                {msg.mediaSize ? <span>{formatBytes(msg.mediaSize)}</span> : null}
+                              </div>
                               <div className="absolute top-2 right-2 flex items-center gap-1.5">
-                                {durLabel && (
-                                  <span className="pointer-events-none rounded-md bg-black/70 backdrop-blur-xs px-1.5 py-0.5 text-[10px] font-mono text-white">
-                                    {durLabel}
-                                  </span>
-                                )}
+                                <a
+                                  href={msg.mediaDataUrl}
+                                  download={msg.mediaName || 'clearline-video.mp4'}
+                                  onClick={(e) => e.stopPropagation()}
+                                  aria-label={`Download ${msg.mediaName || 'video'}`}
+                                  title="Save video"
+                                  className="h-8 w-8 rounded-lg bg-black/70 text-white hover:bg-black/90 flex items-center justify-center"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                </a>
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -4423,83 +4501,96 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                                   }}
                                   aria-label="Expand video"
                                   title="Full Screen Video"
-                                  className="h-7 w-7 rounded-lg bg-black/70 text-white hover:bg-black/90 flex items-center justify-center cursor-pointer"
+                                  className="h-8 w-8 rounded-lg bg-black/70 text-white hover:bg-black/90 flex items-center justify-center cursor-pointer"
                                 >
                                   <Maximize2 className="h-3.5 w-3.5" />
                                 </button>
                               </div>
+                              {uploadProg && (
+                                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/60 to-transparent px-3 pt-5 pb-2.5">
+                                  <div className="flex items-center justify-between text-[11px] font-medium text-white mb-1">
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#25D366]" />
+                                      Uploading encrypted video ({uploadProg.completed}/{uploadProg.total})
+                                    </span>
+                                    <span className="font-mono font-semibold">{uploadPct}%</span>
+                                  </div>
+                                  <div className="h-1.5 w-full rounded-full bg-white/25 overflow-hidden">
+                                    <div
+                                      className="h-full bg-[#25D366] transition-all duration-200"
+                                      style={{ width: `${uploadPct ?? 0}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              )}
                             </div>
-                          ) : null}
-
-                          <div
-                            className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium border ${
-                              isMine
-                                ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF]'
-                                : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
-                            }`}
-                          >
-                            {isVid ? (
-                              <span className="h-9 w-9 rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-300 border border-sky-500/30 flex items-center justify-center shrink-0">
-                                <Video className="h-4 w-4" />
-                              </span>
-                            ) : (
+                          ) : (
+                            <div
+                              className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium border ${
+                                isMine
+                                  ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF]'
+                                  : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
+                              }`}
+                            >
                               <span
                                 className={`h-9 min-w-[38px] px-1.5 rounded-lg border flex items-center justify-center text-[10px] font-extrabold tracking-wide shrink-0 ${docBadge.badgeClass}`}
                               >
                                 {docBadge.extLabel}
                               </span>
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate font-semibold leading-tight">
-                                {renderHighlightedText(msg.mediaName || 'Attachment', searchQuery)}
-                              </p>
-                              <p className="text-[10px] font-mono opacity-75 mt-0.5 tabular-nums">
-                                {formatBytes(msg.mediaSize)}
-                                {durLabel ? ` · ${durLabel}` : ''}
-                                {msg.mediaWidth && msg.mediaHeight
-                                  ? ` · ${msg.mediaWidth}×${msg.mediaHeight}`
-                                  : ''}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {docPreviewMode && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setPreviewDocument({
-                                      name: msg.mediaName || 'Document',
-                                      mimeType: msg.mediaMimeType,
-                                      dataUrl: msg.mediaDataUrl!,
-                                      size: msg.mediaSize,
-                                      previewMode: docPreviewMode,
-                                    });
-                                  }}
-                                  aria-label={`Preview ${msg.mediaName || 'file'}`}
-                                  title="Preview File"
-                                  className="min-h-[32px] px-2 rounded-lg bg-white/80 dark:bg-slate-800/80 border border-black/10 dark:border-white/10 text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 cursor-pointer"
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate font-semibold leading-tight">
+                                  {renderHighlightedText(msg.mediaName || 'Attachment', searchQuery)}
+                                </p>
+                                <p className="text-[10px] font-mono opacity-75 mt-0.5 tabular-nums">
+                                  {formatBytes(msg.mediaSize)}
+                                  {durLabel ? ` · ${durLabel}` : ''}
+                                  {msg.mediaWidth && msg.mediaHeight
+                                    ? ` · ${msg.mediaWidth}×${msg.mediaHeight}`
+                                    : ''}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {docPreviewMode && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setPreviewDocument({
+                                        name: msg.mediaName || 'Document',
+                                        mimeType: msg.mediaMimeType,
+                                        dataUrl: msg.mediaDataUrl!,
+                                        size: msg.mediaSize,
+                                        previewMode: docPreviewMode,
+                                      });
+                                    }}
+                                    aria-label={`Preview ${msg.mediaName || 'file'}`}
+                                    title="Preview File"
+                                    className="min-h-[32px] px-2 rounded-lg bg-white/80 dark:bg-slate-800/80 border border-black/10 dark:border-white/10 text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 cursor-pointer"
+                                  >
+                                    <Eye className="h-3.5 w-3.5 text-[#00A884]" />
+                                    <span className="hidden sm:inline">Preview</span>
+                                  </button>
+                                )}
+                                <a
+                                  href={msg.mediaDataUrl}
+                                  download={msg.mediaName || 'encrypted-attachment'}
+                                  onClick={(e) => e.stopPropagation()}
+                                  aria-label={`Download ${msg.mediaName || 'file'}`}
+                                  title="Download File"
+                                  className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white inline-flex items-center justify-center hover:opacity-90"
                                 >
-                                  <Eye className="h-3.5 w-3.5 text-[#00A884]" />
-                                  <span className="hidden sm:inline">Preview</span>
-                                </button>
-                              )}
-                              <a
-                                href={msg.mediaDataUrl}
-                                download={msg.mediaName || 'encrypted-attachment'}
-                                onClick={(e) => e.stopPropagation()}
-                                aria-label={`Download ${msg.mediaName || 'file'}`}
-                                title="Download File"
-                                className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white inline-flex items-center justify-center hover:opacity-90"
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                              </a>
+                                  <Download className="h-3.5 w-3.5" />
+                                </a>
+                              </div>
                             </div>
-                          </div>
+                          )}
                           {msg.text &&
                             msg.text.trim() !== (msg.mediaName || '').trim() && (
                               <p
                                 dir="auto"
-                                className="whitespace-pre-wrap break-words leading-relaxed"
+                                className={`whitespace-pre-wrap break-words leading-relaxed ${
+                                  isCompactMediaFrame ? 'px-2 pt-1.5' : ''
+                                }`}
                               >
                                 {renderRichMessageText(msg.text, searchQuery, isMine)}
                               </p>
@@ -4965,13 +5056,19 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     })()}
 
                     <div
-                      className={`mt-1 flex items-center justify-end gap-1 text-[11px] font-mono tabular-nums ${
-                        isBorderlessExpressive
-                          ? 'px-2 py-0.5 rounded-full bg-white/85 dark:bg-[#182229]/90 text-[#54656F] dark:text-[#AEBAC1] shadow-xs w-fit ml-auto'
-                          : isMine
-                          ? 'text-[#667781] dark:text-white/65'
-                          : 'text-[#667781] dark:text-[#8696A0]'
-                      }`}
+                      className={
+                        isStandalonePhoto
+                          ? 'pointer-events-none absolute bottom-2.5 right-2.5 z-10 flex items-center gap-1 rounded-full bg-black/55 backdrop-blur-xs px-2 py-0.5 text-[10.5px] font-mono tabular-nums text-white shadow-xs'
+                          : `mt-1 flex items-center justify-end gap-1 text-[11px] font-mono tabular-nums ${
+                              isCompactMediaFrame ? 'px-2 pb-1' : ''
+                            } ${
+                              isBorderlessExpressive
+                                ? 'px-2 py-0.5 rounded-full bg-white/85 dark:bg-[#182229]/90 text-[#54656F] dark:text-[#AEBAC1] shadow-xs w-fit ml-auto'
+                                : isMine
+                                ? 'text-[#667781] dark:text-white/65'
+                                : 'text-[#667781] dark:text-[#8696A0]'
+                            }`
+                      }
                     >
                       {(msg.editCount || 0) > 0 && (
                         <span
@@ -5120,8 +5217,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             );
           })}
           {deletedPlaceholders.map((del) => (
-            <div key={del.id} className="flex justify-end my-1">
-              <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-tr-[4px] bg-[#D9FDD3]/80 dark:bg-[#005C4B]/70 px-3 py-1.5 text-xs italic text-[#54656F] dark:text-[#AEBAC1] shadow-xs">
+            <div key={del.id} className="flex justify-end my-1 px-2">
+              <div className="inline-flex items-center gap-1.5 rounded-[12px] rounded-tr-none bg-[#D9FDD3]/80 dark:bg-[#005C4B]/70 px-3 py-1.5 text-xs italic text-[#54656F] dark:text-[#AEBAC1] shadow-xs">
                 <Ban className="h-3.5 w-3.5 opacity-80 shrink-0" />
                 <span>You deleted this message</span>
                 <span className="ml-1 text-[10px] opacity-70 tabular-nums">
@@ -5130,6 +5227,47 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               </div>
             </div>
           ))}
+
+          {/* Live WhatsApp-style incoming typing bubble */}
+          <AnimatePresence>
+            {workspaceSettings.allowTypingIndicators && typingPeers.length > 0 && (
+              <motion.div
+                key="live-typing-bubble"
+                initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.96 }}
+                transition={{ duration: 0.16 }}
+                className="flex flex-col items-start px-2 mt-2"
+                aria-live="polite"
+              >
+                <div className="relative rounded-[12px] rounded-tl-none bg-white dark:bg-[#202C33] px-3.5 py-2.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.14)]">
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 8 13"
+                    width="8"
+                    height="13"
+                    className="pointer-events-none absolute top-0 -left-[7px] text-white dark:text-[#202C33]"
+                  >
+                    <path
+                      fill="currentColor"
+                      d="M1.533 3.568L8 12.193V1H2.812C1.042 1 .474 2.156 1.533 3.568z"
+                    />
+                  </svg>
+                  {chat.type === 'group' && (
+                    <p className="text-[11px] font-semibold text-[#008069] dark:text-[#00A884] mb-1">
+                      {typingPeers.slice(0, 2).join(', ')}
+                    </p>
+                  )}
+                  <div className="flex items-center gap-1.5 h-3.5" aria-label={typingLabel}>
+                    <span className="h-2 w-2 rounded-full bg-[#667781] dark:bg-[#8696A0] animate-bounce [animation-delay:0ms]" />
+                    <span className="h-2 w-2 rounded-full bg-[#667781] dark:bg-[#8696A0] animate-bounce [animation-delay:150ms]" />
+                    <span className="h-2 w-2 rounded-full bg-[#667781] dark:bg-[#8696A0] animate-bounce [animation-delay:300ms]" />
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           <div ref={bottomRef} />
         </div>
 
@@ -5164,11 +5302,11 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   ? `Scroll to ${unreadWhileScrolled} new messages`
                   : 'Scroll to latest message'
               }
-              className="absolute bottom-3 right-4 z-20 h-10 w-10 rounded-full border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-[#1B2531]/95 text-slate-700 dark:text-slate-100 shadow-lg hover:border-emerald-500/60 flex items-center justify-center cursor-pointer transition-colors"
+              className="absolute bottom-3 right-4 z-20 h-10 w-10 rounded-full border border-[#E9EDEF] dark:border-[#2A3942] bg-white/95 dark:bg-[#202C33]/95 text-[#54656F] dark:text-[#AEBAC1] shadow-md hover:border-[#00A884]/60 flex items-center justify-center cursor-pointer transition-colors"
             >
               <ArrowDown className="h-4 w-4" />
               {unreadWhileScrolled > 0 && (
-                <span className="absolute -top-2 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-emerald-600 text-[10px] font-bold text-white flex items-center justify-center tabular-nums shadow-sm">
+                <span className="absolute -top-2 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-[#25D366] text-[10px] font-bold text-[#111B21] flex items-center justify-center tabular-nums shadow-sm">
                   {unreadWhileScrolled > 99 ? '99+' : unreadWhileScrolled}
                 </span>
               )}
@@ -5198,11 +5336,10 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 6 }}
-              className="mb-2 flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] px-3 py-2 text-xs"
+              className="mb-2 flex items-center justify-between gap-2.5 rounded-xl border-l-4 border-[#00A884] bg-white dark:bg-[#2A3942] px-3 py-2 text-xs shadow-xs"
             >
-              <div className="min-w-0">
-                <p className="font-semibold text-emerald-600 dark:text-emerald-400">
-                  Replying to{' '}
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-[#008069] dark:text-[#00A884]">
                   {resolveSenderDisplayName(
                     replyTo.senderId,
                     replyTo.senderName,
@@ -5211,15 +5348,32 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     currentUserName
                   )}
                 </p>
-                <p dir="auto" className="text-slate-600 dark:text-slate-300 truncate">
-                  {replyTo.text}
+                <p dir="auto" className="text-[#54656F] dark:text-[#D1D7DB] truncate">
+                  {replyTo.kind === 'image'
+                    ? `📷 ${replyTo.text && replyTo.text !== replyTo.mediaName ? replyTo.text : 'Photo'}`
+                    : replyTo.kind === 'audio'
+                    ? '🎤 Voice message'
+                    : replyTo.kind === 'file' && replyTo.mediaMimeType?.startsWith('video/')
+                    ? `🎥 ${replyTo.text && replyTo.text !== replyTo.mediaName ? replyTo.text : 'Video'}`
+                    : replyTo.text}
                 </p>
               </div>
+              {replyTo.kind === 'image' && replyTo.mediaDataUrl && (() => {
+                const safeThumb = sanitizeSafeImageSrc(replyTo.mediaDataUrl);
+                if (!safeThumb) return null;
+                return (
+                  <img
+                    src={safeThumb}
+                    alt=""
+                    className="h-10 w-10 rounded-lg object-cover shrink-0 border border-black/10 dark:border-white/10"
+                  />
+                );
+              })()}
               <button
                 type="button"
                 onClick={() => setReplyTo(null)}
                 aria-label="Cancel reply"
-                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -5657,23 +5811,30 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
 
         {emojiOpen && !recording && (
           <EmojiAndStickerPicker
-            initialTab={emojiPickerTab}
             allowStickers={stickersReactionsAllowed}
             animationsEnabled={animatedReactionsEnabled}
             onSelectEmoji={(em) => handleTextChange(`${text}${em}`)}
+            onBackspace={
+              text.length > 0
+                ? () => handleTextChange(Array.from(text).slice(0, -1).join(''))
+                : undefined
+            }
             onSendAnimatedEmoji={(em) => void handleSendAnimatedEmoji(em)}
             onSelectSticker={(sticker) => void handleSendSticker(sticker)}
             onSelectGif={(gif) => void handleSendGif(gif)}
-            onClose={() => setEmojiOpen(false)}
+            onClose={() => {
+              setEmojiOpen(false);
+              composerInputRef.current?.focus();
+            }}
           />
         )}
 
         {formatBarOpen && !recording && (
-          <div className="mb-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] px-2.5 py-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="mb-2 rounded-xl border border-[#E9EDEF] dark:border-[#2A3942] bg-white dark:bg-[#182229] px-2.5 py-1.5 flex flex-wrap items-center gap-1.5 text-xs shadow-xs">
             <button
               type="button"
               onClick={() => applyComposerFormat('*', '*')}
-              className="min-h-[30px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111720] inline-flex items-center gap-1 font-bold cursor-pointer"
+              className="min-h-[30px] px-2.5 rounded-lg border border-[#E9EDEF] dark:border-[#2A3942] bg-[#F0F2F5] dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1 font-bold cursor-pointer hover:border-[#00A884]/50"
             >
               <Bold className="h-3 w-3" />
               <span>Bold</span>
@@ -5681,23 +5842,39 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             <button
               type="button"
               onClick={() => applyComposerFormat('_', '_')}
-              className="min-h-[30px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111720] inline-flex items-center gap-1 italic cursor-pointer"
+              className="min-h-[30px] px-2.5 rounded-lg border border-[#E9EDEF] dark:border-[#2A3942] bg-[#F0F2F5] dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1 italic cursor-pointer hover:border-[#00A884]/50"
             >
               <Italic className="h-3 w-3" />
               <span>Italic</span>
             </button>
             <button
               type="button"
+              onClick={() => applyComposerFormat('~', '~')}
+              className="min-h-[30px] px-2.5 rounded-lg border border-[#E9EDEF] dark:border-[#2A3942] bg-[#F0F2F5] dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1 line-through cursor-pointer hover:border-[#00A884]/50"
+            >
+              <Strikethrough className="h-3 w-3" />
+              <span>Strike</span>
+            </button>
+            <button
+              type="button"
               onClick={() => applyComposerFormat('`', '`')}
-              className="min-h-[30px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111720] inline-flex items-center gap-1 font-mono cursor-pointer"
+              className="min-h-[30px] px-2.5 rounded-lg border border-[#E9EDEF] dark:border-[#2A3942] bg-[#F0F2F5] dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1 font-mono cursor-pointer hover:border-[#00A884]/50"
             >
               <Code className="h-3 w-3" />
               <span>Code</span>
             </button>
             <button
               type="button"
+              onClick={() => applyComposerFormat('- ', '')}
+              className="min-h-[30px] px-2.5 rounded-lg border border-[#E9EDEF] dark:border-[#2A3942] bg-[#F0F2F5] dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1 cursor-pointer hover:border-[#00A884]/50"
+            >
+              <List className="h-3 w-3" />
+              <span>List</span>
+            </button>
+            <button
+              type="button"
               onClick={() => applyComposerFormat('> ', '')}
-              className="min-h-[30px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111720] inline-flex items-center gap-1 cursor-pointer"
+              className="min-h-[30px] px-2.5 rounded-lg border border-[#E9EDEF] dark:border-[#2A3942] bg-[#F0F2F5] dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1 cursor-pointer hover:border-[#00A884]/50"
             >
               <Quote className="h-3 w-3" />
               <span>Quote</span>
@@ -5708,7 +5885,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               className={`min-h-[30px] px-2.5 rounded-lg border inline-flex items-center gap-1 font-semibold cursor-pointer ml-auto ${
                 dictating
                   ? 'border-rose-500 bg-rose-500/15 text-rose-600 dark:text-rose-300 animate-pulse'
-                  : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                  : 'border-[#00A884]/40 bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884]'
               }`}
             >
               {dictating ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
@@ -5718,42 +5895,42 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         )}
 
         {recording ? (
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => stopVoiceRecording('cancel')}
-              aria-label="Cancel voice recording"
-              className="min-h-[46px] min-w-[44px] sm:px-3 inline-flex items-center justify-center gap-1 rounded-full border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#171F2B] text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer shrink-0"
-            >
-              <Trash2 className="h-4 w-4" />
-              <span className="hidden sm:inline">Delete</span>
-            </button>
+          <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0 min-h-[46px] flex items-center justify-between gap-2 rounded-[24px] bg-white dark:bg-[#2A3942] px-2.5 py-1 text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] shadow-xs">
+              <button
+                type="button"
+                onClick={() => stopVoiceRecording('cancel')}
+                aria-label="Discard voice recording"
+                title="Discard recording"
+                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
+              >
+                <Trash2 className="h-[19px] w-[19px]" />
+              </button>
 
-            <div className="flex-1 min-w-[110px] min-h-[46px] flex items-center justify-between gap-2 rounded-full border border-rose-500/35 bg-rose-500/10 px-3.5 text-xs font-medium text-rose-600 dark:text-rose-300">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <span
                   className={`h-2.5 w-2.5 rounded-full bg-rose-500 shrink-0 ${
                     recordingPaused ? '' : 'animate-pulse'
                   }`}
                 />
-                <span className="font-mono font-semibold tabular-nums shrink-0">
+                <span className="font-mono text-[13px] font-semibold tabular-nums shrink-0">
                   {formatRecordingTimer(recordingSeconds)}
                 </span>
                 {/* Live Microphone Waveform Bars */}
                 <div
                   aria-hidden="true"
-                  className="hidden xs:flex sm:flex items-center gap-[3px] h-5 flex-1 max-w-[130px] overflow-hidden"
+                  className="hidden xs:flex sm:flex items-center gap-[3px] h-5 flex-1 max-w-[160px] overflow-hidden"
                 >
                   {recordingLevels.map((lvl, idx) => (
                     <span
                       key={idx}
                       style={{ height: `${lvl}%` }}
-                      className="flex-1 min-w-[3px] rounded-full bg-rose-500/80 dark:bg-rose-400 transition-[height] duration-75"
+                      className="flex-1 min-w-[3px] rounded-full bg-[#008069]/75 dark:bg-[#00A884] transition-[height] duration-75"
                     />
                   ))}
                 </div>
-                <span className="hidden md:inline truncate">
-                  {recordingPaused ? 'Paused' : 'Recording...'}
+                <span className="hidden md:inline truncate text-[#667781] dark:text-[#8696A0]">
+                  {recordingPaused ? 'Paused' : 'Recording audio'}
                 </span>
               </div>
 
@@ -5762,7 +5939,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   type="button"
                   onClick={togglePauseVoiceRecording}
                   aria-label={recordingPaused ? 'Resume voice recording' : 'Pause voice recording'}
-                  className="min-h-[34px] px-2.5 inline-flex items-center gap-1 rounded-full bg-white/80 dark:bg-[#111720]/80 text-[11px] font-semibold text-amber-700 dark:text-amber-300 cursor-pointer"
+                  className="min-h-[34px] px-2.5 inline-flex items-center gap-1 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:opacity-85 cursor-pointer"
                 >
                   {recordingPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
                   <span className="hidden sm:inline">{recordingPaused ? 'Resume' : 'Pause'}</span>
@@ -5770,7 +5947,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 <button
                   type="button"
                   onClick={() => stopVoiceRecording('preview')}
-                  className="min-h-[34px] px-2.5 inline-flex items-center justify-center rounded-full bg-white/80 dark:bg-[#111720]/80 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  className="min-h-[34px] px-2.5 inline-flex items-center justify-center rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[11px] font-semibold text-[#54656F] dark:text-[#E9EDEF] hover:opacity-85 cursor-pointer"
                 >
                   Review
                 </button>
@@ -5784,7 +5961,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               aria-label="Send encrypted voice note"
               className="h-[46px] w-[46px] flex items-center justify-center rounded-full bg-[#008069] dark:bg-[#00A884] text-white hover:bg-[#017561] dark:hover:bg-[#06CF9C] transition-colors shrink-0 cursor-pointer shadow-sm"
             >
-              <Send className="h-5 w-5" />
+              <Send className="h-[18px] w-[18px] ml-0.5" />
             </motion.button>
           </div>
         ) : (
@@ -5802,71 +5979,39 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (emojiOpen && emojiPickerTab === 'emoji') {
-                    setEmojiOpen(false);
-                  } else {
-                    setEmojiPickerTab('emoji');
-                    setEmojiOpen(true);
-                  }
+                  setEmojiOpen((prev) => {
+                    const next = !prev;
+                    if (!next) {
+                      window.setTimeout(() => composerInputRef.current?.focus(), 0);
+                    }
+                    return next;
+                  });
                 }}
                 disabled={!roomKeyReady || maintenanceBlocked}
-                aria-label="Toggle emoji and animated emoji picker"
-                title="Emoji & Animated Emoji"
-                className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full transition-colors shrink-0 cursor-pointer disabled:opacity-40 ${
-                  emojiOpen && (emojiPickerTab === 'emoji' || emojiPickerTab === 'animated')
+                aria-label={
+                  emojiOpen
+                    ? 'Close emoji, GIF, and stickers tray'
+                    : 'Open emoji, animated icons, GIFs, and stickers'
+                }
+                title={
+                  emojiOpen
+                    ? 'Back to keyboard'
+                    : stickersReactionsAllowed
+                    ? 'Emoji, Animated, GIF & Stickers'
+                    : 'Emoji & Animated'
+                }
+                className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full transition-colors shrink-0 cursor-pointer disabled:opacity-40 ${
+                  emojiOpen
                     ? 'bg-[#008069]/15 text-[#008069] dark:text-[#00A884]'
                     : 'text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white'
                 }`}
               >
-                <Smile className="h-5 w-5" />
+                {emojiOpen ? (
+                  <Keyboard className="h-[21px] w-[21px]" />
+                ) : (
+                  <Smile className="h-[21px] w-[21px]" />
+                )}
               </button>
-
-              {stickersReactionsAllowed && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (emojiOpen && emojiPickerTab === 'stickers') {
-                        setEmojiOpen(false);
-                      } else {
-                        setEmojiPickerTab('stickers');
-                        setEmojiOpen(true);
-                      }
-                    }}
-                    disabled={!roomKeyReady || maintenanceBlocked}
-                    aria-label="Toggle animated stickers"
-                    title="Animated Stickers"
-                    className={`min-h-[38px] min-w-[34px] flex items-center justify-center rounded-full transition-colors shrink-0 cursor-pointer disabled:opacity-40 ${
-                      emojiOpen && emojiPickerTab === 'stickers'
-                        ? 'bg-[#008069]/15 text-[#008069] dark:text-[#00A884]'
-                        : 'text-[#54656F] dark:text-[#8696A0] hover:text-[#008069] dark:hover:text-[#00A884]'
-                    }`}
-                  >
-                    <Sticker className="h-[19px] w-[19px]" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (emojiOpen && emojiPickerTab === 'gifs') {
-                        setEmojiOpen(false);
-                      } else {
-                        setEmojiPickerTab('gifs');
-                        setEmojiOpen(true);
-                      }
-                    }}
-                    disabled={!roomKeyReady || maintenanceBlocked}
-                    aria-label="Toggle animated GIFs"
-                    title="Animated GIFs"
-                    className={`min-h-[38px] min-w-[34px] flex items-center justify-center rounded-full transition-colors shrink-0 cursor-pointer disabled:opacity-40 ${
-                      emojiOpen && emojiPickerTab === 'gifs'
-                        ? 'bg-[#008069]/15 text-[#008069] dark:text-[#00A884]'
-                        : 'text-[#54656F] dark:text-[#8696A0] hover:text-[#008069] dark:hover:text-[#00A884]'
-                    }`}
-                  >
-                    <Film className="h-[19px] w-[19px]" />
-                  </button>
-                </>
-              )}
 
               <textarea
                 ref={composerInputRef}
@@ -5896,6 +6041,23 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 disabled={!roomKeyReady || maintenanceBlocked}
                 className="flex-1 min-w-0 min-h-[38px] max-h-32 resize-none bg-transparent px-1 py-2 text-[15px] leading-snug text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none disabled:opacity-50"
               />
+
+              {text.trim().length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFormatBarOpen((prev) => !prev)}
+                  disabled={!roomKeyReady || sending || maintenanceBlocked}
+                  aria-label={formatBarOpen ? 'Hide formatting toolbar' : 'Show text formatting toolbar'}
+                  title="Text formatting (*bold*, _italic_, ~strike~)"
+                  className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full transition-colors shrink-0 cursor-pointer disabled:opacity-40 ${
+                    formatBarOpen
+                      ? 'bg-[#008069]/15 text-[#008069] dark:text-[#00A884]'
+                      : 'text-[#54656F] dark:text-[#8696A0] hover:text-[#008069] dark:hover:text-[#00A884]'
+                  }`}
+                >
+                  <Type className="h-[18px] w-[18px]" />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -6721,6 +6883,17 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           for (let i = 0; i < items.length; i += 1) {
             const it = items[i];
             const itemCaption = it.caption || (i === 0 ? sharedCaption : '') || it.name;
+            let videoPosterDataUrl = it.videoPosterDataUrl;
+            let mediaWidth = it.width;
+            let mediaHeight = it.height;
+            let mediaDurationSec = it.durationSec;
+            if (it.kind === 'video' && (!videoPosterDataUrl || !mediaDurationSec)) {
+              const meta = await extractVideoMetadataAndPoster(it.dataUrl);
+              videoPosterDataUrl = videoPosterDataUrl ?? meta?.posterDataUrl;
+              mediaWidth = mediaWidth ?? meta?.width;
+              mediaHeight = mediaHeight ?? meta?.height;
+              mediaDurationSec = mediaDurationSec ?? meta?.durationSec;
+            }
             await onSendMessage({
               kind: it.kind === 'image' ? 'image' : 'file',
               text: itemCaption,
@@ -6728,7 +6901,10 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               mediaMimeType: it.mimeType,
               mediaName: it.name,
               mediaSize: it.sizeBytes,
-              mediaDurationSec: it.durationSec,
+              mediaDurationSec,
+              mediaWidth,
+              mediaHeight,
+              videoPosterDataUrl,
             });
           }
         }}
@@ -6750,6 +6926,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               mediaName: it.name,
               mediaSize: it.sizeBytes,
               mediaDurationSec: it.durationSec,
+              mediaWidth: it.width,
+              mediaHeight: it.height,
+              videoPosterDataUrl: it.videoPosterDataUrl,
             });
           }
         }}
@@ -6834,7 +7013,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           onSaveTags={async (tags) => {
             if (onSaveContactListTags) {
               await onSaveContactListTags(peerEntry, tags);
-              showActionFeedback(`Updated lists for ${peerEntry.displayName}`);
+              showFeedbackToast(`Updated lists for ${peerEntry.displayName}`);
             }
           }}
         />

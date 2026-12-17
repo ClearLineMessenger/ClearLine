@@ -44,7 +44,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import {
   AnimatedEmojiPickerTray,
   AnimatedEmojiReactionsBar,
@@ -89,13 +89,13 @@ import {
 } from '../lib/profileVisuals';
 import { sanitizeSafeExternalUrl } from '../lib/urlSafety';
 import type {
-  ContactEntry,
   FollowEdge,
   GlobalFeedPost,
   HiddenContentItem,
   ProfileViewRecord,
   ReportTargetInput,
   StatusPost,
+  UserContact,
   UserDirectoryEntry,
   UserPresence,
   UserPrivateProfile,
@@ -106,6 +106,7 @@ interface ProfileViewerModalProps {
   onClose: () => void;
   viewerProfile: UserPrivateProfile;
   viewerDirectoryFallback?: UserDirectoryEntry | null;
+  currentOwnPresence?: UserPresence;
   statusPosts: StatusPost[];
   feedPosts?: GlobalFeedPost[];
   locale?: string;
@@ -140,7 +141,7 @@ interface ProfileViewerModalProps {
   onBlockUser?: (entry: UserDirectoryEntry) => Promise<void>;
   onUnblockUser?: (uid: string, name?: string) => Promise<void>;
   onReportUser?: (target: ReportTargetInput) => void;
-  savedContacts?: ContactEntry[];
+  savedContacts?: UserContact[];
   mySafetyFingerprint?: string;
   onOpenAddressBook?: () => void;
 }
@@ -154,6 +155,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   onClose,
   viewerProfile,
   viewerDirectoryFallback,
+  currentOwnPresence,
   statusPosts,
   feedPosts = [],
   locale = 'en',
@@ -187,7 +189,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   onOpenAddressBook,
 }) => {
   const { t } = useTranslation(locale);
-  const [entry, setEntry] = useState<UserDirectoryEntry | null>(null);
+  const [rawEntry, setRawEntry] = useState<UserDirectoryEntry | null>(null);
   const [loading, setLoading] = useState(false);
   const [metrics, setMetrics] = useState<{
     followersCount: number;
@@ -233,6 +235,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
   const [editSyncDevice, setEditSyncDevice] = useState(true);
   const [editListTags, setEditListTags] = useState<string[]>([]);
   const [savingContactEdit, setSavingContactEdit] = useState(false);
+  const [editContactError, setEditContactError] = useState<string | null>(null);
 
   const showActionToast = (msg: string) => {
     setActionToast(msg);
@@ -243,71 +246,112 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
 
   useEffect(() => {
     if (!targetUid) {
-      setEntry(null);
+      setRawEntry(null);
       return;
     }
     let cancelled = false;
-    setLoading(true);
+    const isSelfTarget = targetUid === viewerProfile.uid;
+    const initialSeed = isSelfTarget
+      ? viewerDirectoryFallback || peerDirectories[targetUid] || null
+      : peerDirectories[targetUid] || null;
+
+    setRawEntry(initialSeed);
+    setLoading(!initialSeed);
     setError(null);
     setBioExpanded(false);
     setSheetMode(null);
     setSheetEdges([]);
     setEditingContact(false);
+    setEditContactError(null);
     setVerifyEncryptionOpen(false);
-
-    const load = async () => {
-      try {
-        const dirSnap = await getDoc(doc(db, 'userDirectory', targetUid));
-        const loadedEntry = dirSnap.exists()
-          ? (dirSnap.data() as UserDirectoryEntry)
-          : targetUid === viewerProfile.uid && viewerDirectoryFallback
-          ? viewerDirectoryFallback
-          : null;
-
-        if (!cancelled) setEntry(loadedEntry);
-
-        if (loadedEntry) {
-          const isSelfTarget = loadedEntry.uid === viewerProfile.uid;
-          if (!isSelfTarget) {
-            void recordProfileView(loadedEntry.uid, viewerProfile, loadedEntry);
-          }
-          const [m, contactSnap, ownViews] = await Promise.all([
-            fetchTargetProfileMetrics(targetUid, viewerProfile.uid),
-            !isSelfTarget
-              ? getDoc(doc(db, 'users', viewerProfile.uid, 'contacts', targetUid)).catch(() => null)
-              : Promise.resolve(null),
-            isSelfTarget && !myProfileViews
-              ? fetchProfileViews(viewerProfile.uid, 80).catch(() => ({
-                  totalViews: 0,
-                  viewers: [] as ProfileViewRecord[],
-                }))
-              : Promise.resolve(null),
-          ]);
-          if (!cancelled) {
-            setMetrics(m);
-            setSavedToContacts(Boolean(contactSnap && contactSnap.exists()));
-            if (ownViews) setLoadedViews(ownViews.viewers);
-          }
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Unable to load user profile.');
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-
     setActiveTab('posts');
     setFeedFilter('all');
     setExpandedComments({});
     setReactionPickerPostId(null);
 
-    void load();
+    const dirRef = doc(db, 'userDirectory', targetUid);
+    const unsubDir = onSnapshot(
+      dirRef,
+      (dirSnap) => {
+        if (cancelled) return;
+        const loadedEntry = dirSnap.exists()
+          ? (dirSnap.data() as UserDirectoryEntry)
+          : isSelfTarget && viewerDirectoryFallback
+          ? viewerDirectoryFallback
+          : null;
+        setRawEntry(loadedEntry);
+        setLoading(false);
+      },
+      (err) => {
+        if (cancelled) return;
+        if (!initialSeed) {
+          setError(err instanceof Error ? err.message : 'Unable to load user profile.');
+        }
+        setLoading(false);
+      }
+    );
+
+    const loadExtras = async () => {
+      try {
+        if (!isSelfTarget) {
+          const dirData = initialSeed || (await getDoc(dirRef).then((s) => (s.exists() ? (s.data() as UserDirectoryEntry) : null)).catch(() => null));
+          if (dirData) {
+            void recordProfileView(dirData.uid, viewerProfile, dirData);
+          }
+        }
+        const [m, contactSnap, ownViews] = await Promise.all([
+          fetchTargetProfileMetrics(targetUid, viewerProfile.uid),
+          !isSelfTarget
+            ? getDoc(doc(db, 'users', viewerProfile.uid, 'contacts', targetUid)).catch(() => null)
+            : Promise.resolve(null),
+          isSelfTarget && !myProfileViews
+            ? fetchProfileViews(viewerProfile.uid, 80).catch(() => ({
+                totalViews: 0,
+                viewers: [] as ProfileViewRecord[],
+              }))
+            : Promise.resolve(null),
+        ]);
+        if (!cancelled) {
+          setMetrics(m);
+          setSavedToContacts(Boolean(contactSnap && contactSnap.exists()));
+          if (ownViews) setLoadedViews(ownViews.viewers);
+        }
+      } catch (err) {
+        if (!cancelled && !initialSeed) {
+          setError(err instanceof Error ? err.message : 'Unable to load user profile.');
+        }
+      }
+    };
+
+    void loadExtras();
     return () => {
       cancelled = true;
+      unsubDir();
     };
-  }, [targetUid, viewerProfile.uid, viewerDirectoryFallback]);
+  }, [targetUid, viewerProfile.uid]);
+
+  const entry = useMemo<UserDirectoryEntry | null>(() => {
+    if (!targetUid) return null;
+    const isSelfTarget = targetUid === viewerProfile.uid;
+    const base = rawEntry || (isSelfTarget ? viewerDirectoryFallback || null : peerDirectories[targetUid] || null);
+    if (!base) return null;
+    if (isSelfTarget && viewerDirectoryFallback) {
+      return {
+        ...base,
+        ...viewerDirectoryFallback,
+        presence: currentOwnPresence || viewerDirectoryFallback.presence || base.presence || 'online',
+        verifiedBadge: viewerDirectoryFallback.verifiedBadge ?? base.verifiedBadge,
+        accountStatus: base.accountStatus,
+        moderationNote: base.moderationNote,
+      };
+    }
+    return base;
+  }, [targetUid, rawEntry, viewerProfile.uid, viewerDirectoryFallback, peerDirectories, currentOwnPresence]);
+
+  const savedContactRecord = useMemo(
+    () => (targetUid ? savedContacts.find((c) => c.contactUid === targetUid) || null : null),
+    [savedContacts, targetUid]
+  );
 
   const userStatuses = useMemo(
     () => (targetUid ? statusPosts.filter((s) => s.authorId === targetUid) : []),
@@ -883,7 +927,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                           setEditFirstName(nameParts[0] || '');
                           setEditLastName(nameParts.slice(1).join(' '));
                           setEditPhone(
-                            existingContact?.phoneNumber || entry.phoneNumber || ''
+                            existingContact?.phoneNumber || ''
                           );
                           setEditListTags(existingContact?.listTags || []);
                           try {
@@ -1105,7 +1149,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                               setSwitchingPresence(true);
                               try {
                                 await onSwitchOwnPresence(mode);
-                                setEntry((curr) => (curr ? { ...curr, presence: mode } : curr));
+                                setRawEntry((curr) => (curr ? { ...curr, presence: mode } : curr));
                                 showActionToast(`Status set to ${mode}`);
                               } finally {
                                 setSwitchingPresence(false);
@@ -1425,6 +1469,23 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                         </div>
                       )}
 
+                      {(isOwnProfile ? viewerProfile.phoneNumber || viewerProfile.email : savedContactRecord?.phoneNumber) && (
+                        <div className="pt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#54656F] dark:text-[#AEBAC1]">
+                          {(isOwnProfile ? viewerProfile.phoneNumber : savedContactRecord?.phoneNumber) && (
+                            <span className="inline-flex items-center gap-1.5 font-mono">
+                              <Phone className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884] shrink-0" />
+                              <span>{isOwnProfile ? viewerProfile.phoneNumber : savedContactRecord?.phoneNumber}</span>
+                            </span>
+                          )}
+                          {isOwnProfile && viewerProfile.email && (
+                            <span className="inline-flex items-center gap-1.5 truncate">
+                              <AtSign className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884] shrink-0" />
+                              <span className="truncate">{viewerProfile.email}</span>
+                            </span>
+                          )}
+                        </div>
+                      )}
+
                       <p className="text-[11px] text-[#667781] dark:text-[#8696A0] pt-1 font-mono tabular-nums">
                         Joined {profileCreatedFormatted} · @username changed {usernameChangeCount}x
                       </p>
@@ -1526,6 +1587,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                             <img
                               src={item.url}
                               alt="Shared media"
+                              referrerPolicy="no-referrer"
                               className="h-full w-full object-cover"
                             />
                           </button>
@@ -1805,6 +1867,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                                             <img
                                               src={post.imageDataUrl}
                                               alt="Profile feed media"
+                                              referrerPolicy="no-referrer"
                                               className="w-full max-h-[340px] object-cover"
                                             />
                                           </button>
@@ -2098,14 +2161,29 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                     </div>
                   </div>
                   {(isOwnProfile || entry.showSafetyNumberPublicly !== false) && entry.safetyFingerprint && (
-                    <button
-                      type="button"
-                      onClick={() => void handleCopySafetyNumber()}
-                      className="min-h-[34px] px-3 rounded-full text-xs font-semibold text-[#008069] dark:text-[#00A884] hover:bg-[#00A884]/10 inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                    >
-                      {copiedSafety ? <Check className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
-                      <span>{copiedSafety ? 'Copied' : 'Verify'}</span>
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySafetyNumber()}
+                        aria-label="Copy safety number"
+                        title="Copy safety number"
+                        className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full text-[#667781] dark:text-[#8696A0] hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                      >
+                        {copiedSafety ? (
+                          <Check className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884]" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVerifyEncryptionOpen(true)}
+                        className="min-h-[34px] px-3 rounded-full text-xs font-semibold text-[#008069] dark:text-[#00A884] hover:bg-[#00A884]/10 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        <span>Verify</span>
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -2498,15 +2576,19 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
               if (savingContactEdit) return;
               const combinedName = `${editFirstName.trim()} ${editLastName.trim()}`.trim() || entry.displayName;
               setSavingContactEdit(true);
+              setEditContactError(null);
               try {
                 await saveUserContact(
                   viewerProfile.uid,
                   {
                     ...entry,
                     displayName: combinedName,
-                    phoneNumber: editPhone.trim() || entry.phoneNumber || '',
                   },
-                  savedContacts.find((c) => c.contactUid === entry.uid)?.verified ?? false
+                  savedContacts.find((c) => c.contactUid === entry.uid)?.verified ?? false,
+                  {
+                    phoneNumber: editPhone.trim(),
+                    listTags: editListTags,
+                  }
                 );
                 await updateContactListTags(viewerProfile.uid, entry.uid, editListTags);
                 try {
@@ -2520,6 +2602,10 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                 setSavedToContacts(true);
                 setEditingContact(false);
                 showActionToast(`Contact "${combinedName}" updated.`);
+              } catch (err) {
+                setEditContactError(
+                  err instanceof Error ? err.message : 'Unable to save contact changes.'
+                );
               } finally {
                 setSavingContactEdit(false);
               }
@@ -2527,6 +2613,11 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
             className="flex-1 overflow-y-auto px-4 sm:px-6 py-6"
           >
             <div className="max-w-lg mx-auto space-y-5">
+              {editContactError && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-600 dark:text-rose-400">
+                  {editContactError}
+                </div>
+              )}
               <div className="rounded-2xl bg-white dark:bg-[#111B21] border border-[#E9EDEF] dark:border-[#222E35] p-4 space-y-4">
                 <div className="flex items-start gap-3">
                   <UserPlus className="h-5 w-5 text-[#667781] dark:text-[#8696A0] mt-2.5 shrink-0" />

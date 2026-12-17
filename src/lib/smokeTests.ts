@@ -15,7 +15,11 @@ import {
   unwrapRoomKey,
   wrapRoomKeyForMember,
 } from './crypto';
-import { sanitizeSafeExternalUrl, sanitizeSafeImageSrc } from './urlSafety';
+import {
+  normalizeProfileMediaDataUrl,
+  sanitizeSafeExternalUrl,
+  sanitizeSafeImageSrc,
+} from './urlSafety';
 import { translateUiKey } from './i18n';
 import {
   PRESENCE_STALE_MS,
@@ -41,10 +45,12 @@ import {
 } from './chatDisplay';
 import {
   buildExportChatTranscript,
+  classifyPreviewMediaType,
   encodeContactCardPayload,
   encodeEventPayload,
   encodePollPayload,
   extractMediaLinksDocs,
+  formatSidebarChatTimestamp,
   formatSixtyDigitSecurityCode,
   parseContactCardPayload,
   parseEventPayload,
@@ -58,7 +64,20 @@ import {
   parseSoloEmojiMessage,
 } from './stickers';
 import { GIF_CATALOG, GIF_CATEGORIES, getGifById } from './animatedGifs';
-import { tuneOpusAndVideoSdp } from '../hooks/useVoiceCall';
+import {
+  calculateAdaptiveVideoBitrate,
+  classifyCallSignalQuality,
+  tuneOpusAndVideoSdp,
+} from '../hooks/useVoiceCall';
+import {
+  MAX_ENCRYPTED_VIDEO_DATA_URL_LEN,
+  MAX_ENCRYPTED_VIDEO_RAW_BYTES,
+  calculateTargetVideoBitrate,
+  clampVideoTrimRange,
+  detectVideoMimeType,
+  fitsEncryptedVideoBudget,
+  isVideoFileLike,
+} from './videoUploadUtils';
 
 async function generateTestEcdhPair() {
   const pair = await crypto.subtle.generateKey(
@@ -638,8 +657,10 @@ async function runTests() {
   const sampleMsgs = [
     {
       id: 'm1',
+      clientMessageId: 'cm1',
       chatId: 'c1',
       senderId: 'u1',
+      senderName: 'Me',
       kind: 'image' as const,
       text: 'photo.jpg',
       mediaDataUrl: 'data:image/jpeg;base64,AA==',
@@ -649,8 +670,10 @@ async function runTests() {
     },
     {
       id: 'm2',
+      clientMessageId: 'cm2',
       chatId: 'c1',
       senderId: 'u2',
+      senderName: 'Campfriend',
       kind: 'text' as const,
       text: 'Check https://example.com/guide right now',
       createdAtMs: baseNow - 2000,
@@ -658,8 +681,10 @@ async function runTests() {
     },
     {
       id: 'm3',
+      clientMessageId: 'cm3',
       chatId: 'c1',
       senderId: 'u1',
+      senderName: 'Me',
       kind: 'file' as const,
       text: 'spec.pdf',
       mediaDataUrl: 'data:application/pdf;base64,JVBERg==',
@@ -670,8 +695,10 @@ async function runTests() {
     },
     {
       id: 'm4',
+      clientMessageId: 'cm4',
       chatId: 'c1',
       senderId: 'u1',
+      senderName: 'Me',
       kind: 'text' as const,
       text: pollEncoded,
       createdAtMs: baseNow,
@@ -692,10 +719,10 @@ async function runTests() {
     peerDirectories: {
       u2: {
         uid: 'u2',
-        email: 'camp@example.com',
         displayName: 'Campfriend',
         publicKeyJwk: {} as JsonWebKey,
         safetyFingerprint: 'FP-B',
+        presence: 'online',
         updatedAt: Timestamp.now(),
       },
     },
@@ -705,6 +732,99 @@ async function runTests() {
   assert.ok(exportedTxt.includes('[Document: spec.pdf]'));
   assert.ok(exportedTxt.includes('[Poll: "Best meetup time?"'));
   console.log('✓ WhatsApp 60-digit verification, Polls/Events/Contacts, Media/Links/Docs & Export checks passed');
+
+  // 16. Profile media data URL normalization (strips codec params for Firestore rule matching)
+  assert.equal(
+    normalizeProfileMediaDataUrl('data:video/webm;codecs=vp8,opus;base64,GkXfo59ChoEBQveBAULygQ=='),
+    'data:video/webm;base64,GkXfo59ChoEBQveBAULygQ=='
+  );
+  assert.equal(
+    normalizeProfileMediaDataUrl('data:video/mp4;codecs="avc1.42E01E";base64,AAAA'),
+    'data:video/mp4;base64,AAAA'
+  );
+  assert.equal(
+    normalizeProfileMediaDataUrl('preset:emerald'),
+    'preset:emerald'
+  );
+  console.log('✓ Profile media data URL codec normalization checks passed');
+
+  // 17. WhatsApp-style video upload validation, MIME detection, trim clamping & bitrate budget
+  assert.equal(isVideoFileLike({ type: 'video/mp4', name: 'clip.mp4' }), true);
+  assert.equal(isVideoFileLike({ type: '', name: 'WhatsApp Video 2026.MOV' }), true);
+  assert.equal(isVideoFileLike({ type: '', name: 'clip.webm' }), true);
+  assert.equal(isVideoFileLike({ type: 'image/jpeg', name: 'photo.jpg' }), false);
+
+  assert.equal(detectVideoMimeType({ type: '', name: 'clip.MOV' }), 'video/quicktime');
+  assert.equal(detectVideoMimeType({ type: '', name: 'clip.webm' }), 'video/webm');
+  assert.equal(detectVideoMimeType({ type: 'video/mp4', name: 'clip.mp4' }), 'video/mp4');
+
+  assert.equal(fitsEncryptedVideoBudget(MAX_ENCRYPTED_VIDEO_RAW_BYTES), true);
+  assert.equal(fitsEncryptedVideoBudget(MAX_ENCRYPTED_VIDEO_RAW_BYTES + 1), false);
+  assert.equal(
+    fitsEncryptedVideoBudget(2_000_000, MAX_ENCRYPTED_VIDEO_DATA_URL_LEN + 1),
+    false
+  );
+
+  const clampedTrim = clampVideoTrimRange(60, 5, 55, 45);
+  assert.equal(clampedTrim.startSec, 5);
+  assert.equal(clampedTrim.endSec, 50);
+  assert.equal(clampedTrim.clipDurationSec, 45);
+
+  const shortTrim = clampVideoTrimRange(12, 8, 8.1, 45);
+  assert.ok(shortTrim.clipDurationSec >= 0.5);
+
+  const bpsSd = calculateTargetVideoBitrate(15, false);
+  const bpsHd = calculateTargetVideoBitrate(15, true);
+  assert.ok(bpsHd >= bpsSd);
+  assert.ok(bpsSd >= 220_000 && bpsHd <= 1_800_000);
+  console.log('✓ Video upload validation, MIME detection, trim & bitrate checks passed');
+
+  // 18. WebRTC call signal classification & adaptive video bitrate profiles
+  assert.equal(
+    classifyCallSignalQuality({ connectionState: 'connected', rttMs: 42, packetLossPct: 0.2 }),
+    'excellent'
+  );
+  assert.equal(
+    classifyCallSignalQuality({ connectionState: 'connected', rttMs: 130, packetLossPct: 0.5 }),
+    'good'
+  );
+  assert.equal(
+    classifyCallSignalQuality({ connectionState: 'reconnecting', rttMs: 90, packetLossPct: 0 }),
+    'fair'
+  );
+  assert.equal(
+    classifyCallSignalQuality({ connectionState: 'disconnected', rttMs: 80, packetLossPct: 0 }),
+    'poor'
+  );
+  assert.equal(
+    classifyCallSignalQuality({ connectionState: 'connected', rttMs: 410, packetLossPct: 0 }),
+    'poor'
+  );
+
+  const hdProfile = calculateAdaptiveVideoBitrate(false, false);
+  const saverProfile = calculateAdaptiveVideoBitrate(true, false);
+  const screenProfile = calculateAdaptiveVideoBitrate(false, true);
+  assert.equal(hdProfile.maxBitrate, 1_800_000);
+  assert.equal(hdProfile.maxFramerate, 30);
+  assert.equal(saverProfile.maxBitrate, 420_000);
+  assert.equal(screenProfile.maxBitrate, 2_200_000);
+  assert.equal(screenProfile.maxFramerate, 15);
+  console.log('✓ WebRTC call signal classification & adaptive video bitrate checks passed');
+
+  // 19. WhatsApp sidebar preview classification & Yesterday/today timestamp helpers
+  assert.equal(classifyPreviewMediaType('📷 Sunset').kind, 'photo');
+  assert.equal(classifyPreviewMediaType('📷 Sunset').label, 'Sunset');
+  assert.equal(classifyPreviewMediaType('🎥 Clip').kind, 'video');
+  assert.equal(classifyPreviewMediaType('🎤 Voice message (12s)').kind, 'voice');
+  assert.equal(classifyPreviewMediaType(pollEncoded).kind, 'poll');
+  assert.equal(classifyPreviewMediaType(pollEncoded).label, 'Poll: Best meetup time?');
+  assert.equal(classifyPreviewMediaType('Hello world').kind, null);
+  assert.equal(
+    formatSidebarChatTimestamp(baseNow - 86_400_000, 'en-US', baseNow),
+    'Yesterday'
+  );
+  assert.ok(formatSidebarChatTimestamp(baseNow, 'en-US', baseNow).length > 0);
+  console.log('✓ WhatsApp sidebar preview & timestamp checks passed');
 
   console.log('All ClearLine smoke tests passed cleanly.');
 }

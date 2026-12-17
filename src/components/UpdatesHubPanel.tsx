@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Camera,
+  Check,
   ChevronDown,
   ChevronUp,
   Compass,
@@ -12,10 +13,8 @@ import {
   MoreVertical,
   Pencil,
   Plus,
-  Radio,
   Search,
   Sparkles,
-  Users,
   X,
 } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
@@ -52,6 +51,7 @@ interface UpdatesHubPanelProps {
   onOpenGlobalFeed: (openComposer?: boolean) => void;
   onOpenPagesHub: (tab?: 'pages' | 'groups' | 'create', createKind?: 'page' | 'group') => void;
   onOpenPageById: (pageId: string) => void;
+  onToggleFollowPage?: (page: CommunityPage) => Promise<void> | void;
   onOpenProfileViewer: (uid: string) => void;
   onOpenUniversalSearch?: (q?: string) => void;
 }
@@ -66,6 +66,14 @@ interface GroupedStatusAuthor {
   unseenCount: number;
   posts: StatusPost[];
 }
+
+const STATUS_TILE_GRADIENTS: Record<string, string> = {
+  emerald: 'bg-gradient-to-br from-emerald-600 to-teal-900',
+  slate: 'bg-gradient-to-br from-slate-800 to-slate-950',
+  ocean: 'bg-gradient-to-br from-sky-600 to-indigo-900',
+  amber: 'bg-gradient-to-br from-amber-600 to-rose-800',
+  plum: 'bg-gradient-to-br from-fuchsia-700 to-slate-900',
+};
 
 function formatUpdateTime(tsMs: number, locale: string): string {
   if (!tsMs) return 'Just now';
@@ -132,7 +140,7 @@ export const SegmentedStoryRing: React.FC<{
               r={radius}
               fill="none"
               stroke={isUnseen ? '#25D366' : '#8696A0'}
-              strokeOpacity={isUnseen ? 1 : 0.45}
+              strokeOpacity={isUnseen ? 1 : 0.55}
               strokeWidth={strokeWidth}
               strokeLinecap="round"
               strokeDasharray={`${dashLen} ${circumference}`}
@@ -168,13 +176,16 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
   onOpenGlobalFeed,
   onOpenPagesHub,
   onOpenPageById,
+  onToggleFollowPage,
   onOpenProfileViewer,
   onOpenUniversalSearch,
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [sectionTab, setSectionTab] = useState<'all' | 'status' | 'channels'>('all');
+  const [showStatusPeopleList, setShowStatusPeopleList] = useState(false);
   const [showAllUpdates, setShowAllUpdates] = useState(false);
+  const [followLoadingId, setFollowLoadingId] = useState<string | null>(null);
 
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -228,13 +239,13 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
   );
 
   const visibleUpdates = useMemo(() => {
-    if (showAllUpdates || normalizedQuery) return combinedUpdates;
-    return combinedUpdates.slice(0, 4);
-  }, [combinedUpdates, showAllUpdates, normalizedQuery]);
+    if (showAllUpdates || normalizedQuery || sectionTab === 'status') return combinedUpdates;
+    return combinedUpdates.slice(0, 6);
+  }, [combinedUpdates, showAllUpdates, normalizedQuery, sectionTab]);
 
   const hiddenUpdatesCount = Math.max(0, combinedUpdates.length - visibleUpdates.length);
 
-  const channelList = useMemo(() => {
+  const { joinedChannels, discoverChannels, totalChannelCount } = useMemo(() => {
     const map = new Map<string, CommunityPage & { isJoined: boolean }>();
     for (const p of joinedPages) {
       map.set(p.id, { ...p, isJoined: true });
@@ -252,12 +263,17 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
         (p.category || '').toLowerCase().includes(normalizedQuery)
       );
     });
-    return items.sort((a, b) => {
-      if (a.isJoined !== b.isJoined) return a.isJoined ? -1 : 1;
-      const aMs = a.updatedAt?.toMillis?.() ?? 0;
-      const bMs = b.updatedAt?.toMillis?.() ?? 0;
-      return bMs - aMs;
-    });
+    const joined = items
+      .filter((p) => p.isJoined)
+      .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
+    const discover = items
+      .filter((p) => !p.isJoined)
+      .sort((a, b) => (b.followersCount || 0) - (a.followersCount || 0));
+    return {
+      joinedChannels: joined,
+      discoverChannels: discover,
+      totalChannelCount: items.length,
+    };
   }, [joinedPages, publicPages, profile.uid, normalizedQuery]);
 
   const recentFeedHighlights = useMemo(() => {
@@ -271,6 +287,19 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
     });
     return items.slice(0, 6);
   }, [feedPosts, normalizedQuery]);
+
+  const handleQuickFollow = async (page: CommunityPage) => {
+    if (!onToggleFollowPage) {
+      onOpenPageById(page.id);
+      return;
+    }
+    setFollowLoadingId(page.id);
+    try {
+      await onToggleFollowPage(page);
+    } finally {
+      setFollowLoadingId((curr) => (curr === page.id ? null : curr));
+    }
+  };
 
   const menuItems: ActionMenuItem[] = [
     {
@@ -305,6 +334,12 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
         ]
       : []),
   ];
+
+  const myLatestStory = myStories?.posts?.[0];
+  const myLatestImage =
+    myLatestStory?.imageDataUrl && !myLatestStory.imageDataUrl.startsWith('data:video/')
+      ? myLatestStory.imageDataUrl
+      : undefined;
 
   return (
     <div className="relative flex-1 flex flex-col h-full w-full bg-white dark:bg-[#111B21] overflow-hidden">
@@ -370,13 +405,13 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
           </div>
         )}
 
-        {/* Section Filter Chips */}
+        {/* Section Filter Tabs */}
         <div className="max-w-4xl mx-auto w-full flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {(
             [
               ['all', 'All Updates'],
               ['status', `Status (${combinedUpdates.length + (myStories ? 1 : 0)})`],
-              ['channels', `Channels & Feed (${channelList.length})`],
+              ['channels', `Channels & Feed (${totalChannelCount})`],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -396,22 +431,45 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
       </header>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto pb-24">
+      <div className="flex-1 overflow-y-auto pb-28">
         <div className="max-w-4xl mx-auto w-full">
-          {/* STATUS SECTION */}
+          {/* WHATSAPP-STYLE STATUS SECTION */}
           {sectionTab !== 'channels' && (
-            <section className="px-4 sm:px-6 pt-4 pb-3 border-b border-[#E9EDEF] dark:border-[#222E35]">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <h3 className="text-[17px] font-bold text-[#111B21] dark:text-[#E9EDEF]">Status</h3>
-                <button
-                  type="button"
-                  onClick={onOpenStatusPrivacy}
-                  aria-label="Status privacy settings"
-                  title="Status privacy settings"
-                  className="min-h-[38px] min-w-[38px] rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1] hover:text-[#008069] dark:hover:text-[#00A884] flex items-center justify-center cursor-pointer"
-                >
-                  <Lock className="h-4 w-4" />
-                </button>
+            <section className="px-4 sm:px-6 pt-4 pb-4 border-b border-[#E9EDEF] dark:border-[#222E35] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[17px] font-bold text-[#111B21] dark:text-[#E9EDEF]">Status</h3>
+                  <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                    {combinedUpdates.length > 0
+                      ? `${recentAuthors.length} new · ${combinedUpdates.length} active`
+                      : 'Disappears after 24h–7d'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {combinedUpdates.length > 0 && sectionTab === 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowStatusPeopleList((v) => !v)}
+                      className="min-h-[34px] px-3 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-xs font-semibold text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>{showStatusPeopleList ? 'Hide list' : 'List'}</span>
+                      {showStatusPeopleList ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onOpenStatusPrivacy}
+                    aria-label="Status privacy settings"
+                    title="Status privacy settings"
+                    className="min-h-[36px] min-w-[36px] rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1] hover:text-[#008069] dark:hover:text-[#00A884] flex items-center justify-center cursor-pointer"
+                  >
+                    <Lock className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               {!allowStatuses ? (
@@ -419,99 +477,207 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                   Status stories are currently paused by workspace administrators.
                 </p>
               ) : (
-                <div className="space-y-1">
-                  {/* Add Status / My Status Row */}
-                  <div className="flex items-center justify-between gap-3 py-2 rounded-2xl hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]/70 px-1.5 -mx-1.5 transition-colors">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        myStories ? onOpenStatusViewer(profile.uid) : onOpenStatusComposer('image')
-                      }
-                      className="flex items-center gap-3.5 min-w-0 flex-1 text-left cursor-pointer"
-                    >
-                      <div className="relative shrink-0">
-                        {myStories ? (
-                          <SegmentedStoryRing
-                            totalSegments={myStories.totalCount}
-                            unseenSegments={myStories.totalCount}
-                            sizePx={52}
-                          >
-                            <ProfileAvatar
-                              avatarDataUrl={profile.avatarDataUrl}
-                              photoURL={profile.photoURL}
-                              displayName={profile.displayName}
-                              className="h-full w-full rounded-full"
-                              textClassName="text-sm font-bold"
-                              iconClassName="h-5 w-5"
-                              emojiClassName="text-lg"
-                            />
-                          </SegmentedStoryRing>
-                        ) : (
-                          <div className="relative h-12 w-12">
-                            <ProfileAvatar
-                              avatarDataUrl={profile.avatarDataUrl}
-                              photoURL={profile.photoURL}
-                              displayName={profile.displayName}
-                              className="h-12 w-12 rounded-full"
-                              textClassName="text-sm font-bold"
-                              iconClassName="h-5 w-5"
-                              emojiClassName="text-lg"
-                            />
-                            <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-full bg-[#25D366] text-white ring-2 ring-white dark:ring-[#111B21] flex items-center justify-center">
-                              <Plus className="h-3.5 w-3.5 stroke-[2.75]" />
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                          {myStories ? `My status (${myStories.totalCount})` : 'Add status'}
-                        </p>
-                        <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
-                          {myStories
-                            ? `Updated ${formatUpdateTime(myStories.latestMs, locale)} · Tap to view`
-                            : profile.statusMessage || "Share a mood, song, or moment"}
-                        </p>
-                      </div>
-                    </button>
-                    {myStories && (
+                <>
+                  {/* Horizontal WhatsApp Status Tiles Strip */}
+                  <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 -mx-1 px-1">
+                    {/* My Status / Add Status Tile (sibling buttons, never nested) */}
+                    <div className="relative shrink-0 w-[108px] h-[148px] rounded-2xl overflow-hidden border border-[#E9EDEF] dark:border-[#222E35] bg-[#F0F2F5] dark:bg-[#202C33] shadow-xs group">
                       <button
                         type="button"
-                        onClick={() => onOpenStatusComposer('image')}
-                        className="min-h-[36px] px-3 rounded-full bg-[#D8FDD2] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] text-xs font-semibold shrink-0 cursor-pointer"
+                        onClick={() =>
+                          myStories ? onOpenStatusViewer(profile.uid) : onOpenStatusComposer('image')
+                        }
+                        className="relative w-full h-full text-left flex flex-col justify-between p-2.5 cursor-pointer"
                       >
-                        + Add
+                        {myLatestImage ? (
+                          <img
+                            src={myLatestImage}
+                            alt="My status preview"
+                            referrerPolicy="no-referrer"
+                            className="absolute inset-0 h-full w-full object-cover"
+                          />
+                        ) : myStories ? (
+                          <div
+                            className={`absolute inset-0 ${
+                              STATUS_TILE_GRADIENTS[myLatestStory?.bgStyle || 'emerald'] ||
+                              STATUS_TILE_GRADIENTS.emerald
+                            }`}
+                          />
+                        ) : null}
+                        {myStories && (
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-black/35" />
+                        )}
+
+                        <div className="relative z-10 flex items-start justify-between">
+                          {myStories ? (
+                            <SegmentedStoryRing
+                              totalSegments={myStories.totalCount}
+                              unseenSegments={myStories.totalCount}
+                              sizePx={42}
+                            >
+                              <ProfileAvatar
+                                avatarDataUrl={profile.avatarDataUrl}
+                                photoURL={profile.photoURL}
+                                displayName={profile.displayName}
+                                className="h-full w-full rounded-full"
+                                textClassName="text-xs font-bold"
+                                iconClassName="h-4 w-4"
+                                emojiClassName="text-base"
+                              />
+                            </SegmentedStoryRing>
+                          ) : (
+                            <div className="relative h-10 w-10">
+                              <ProfileAvatar
+                                avatarDataUrl={profile.avatarDataUrl}
+                                photoURL={profile.photoURL}
+                                displayName={profile.displayName}
+                                className="h-10 w-10 rounded-full ring-2 ring-white dark:ring-[#111B21]"
+                                textClassName="text-xs font-bold"
+                                iconClassName="h-4 w-4"
+                                emojiClassName="text-base"
+                              />
+                              <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-full bg-[#25D366] text-[#111B21] ring-2 ring-white dark:ring-[#202C33] flex items-center justify-center">
+                                <Plus className="h-3.5 w-3.5 stroke-[2.75]" />
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        {myStories && !myLatestImage && myLatestStory?.text && (
+                          <p
+                            dir="auto"
+                            className="relative z-10 text-[10px] font-medium text-white/95 line-clamp-2 leading-snug"
+                          >
+                            {myLatestStory.text}
+                          </p>
+                        )}
+
+                        <div className="relative z-10">
+                          <p
+                            className={`text-xs font-semibold truncate ${
+                              myStories ? 'text-white' : 'text-[#111B21] dark:text-[#E9EDEF]'
+                            }`}
+                          >
+                            {myStories ? `My status (${myStories.totalCount})` : 'Add status'}
+                          </p>
+                          <p
+                            className={`text-[10px] truncate ${
+                              myStories ? 'text-white/80' : 'text-[#667781] dark:text-[#8696A0]'
+                            }`}
+                          >
+                            {myStories ? formatUpdateTime(myStories.latestMs, locale) : 'Tap to share'}
+                          </p>
+                        </div>
                       </button>
-                    )}
+
+                      {myStories && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenStatusComposer('image')}
+                          aria-label="Add another status"
+                          title="Add another status"
+                          className="absolute top-2 right-2 z-20 h-7 w-7 rounded-full bg-[#25D366] hover:bg-[#1FA855] text-[#111B21] shadow-md flex items-center justify-center cursor-pointer"
+                        >
+                          <Plus className="h-4 w-4 stroke-[2.75]" />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Contact Status Tiles */}
+                    {combinedUpdates.map((author) => {
+                      const latestPost = author.posts[0];
+                      const previewImg =
+                        latestPost?.imageDataUrl && !latestPost.imageDataUrl.startsWith('data:video/')
+                          ? latestPost.imageDataUrl
+                          : undefined;
+                      const peer = peerDirectories[author.authorId];
+                      const isSaved = savedContactUidSet.has(author.authorId);
+                      const canSee = canViewerSeeOnlineStatus(peer, profile.uid, {
+                        isSavedContact: isSaved,
+                      });
+                      const effPresence = canSee ? resolveEffectivePresence(peer, nowMs) : undefined;
+                      const tileGradient =
+                        STATUS_TILE_GRADIENTS[latestPost?.bgStyle || 'slate'] ||
+                        STATUS_TILE_GRADIENTS.slate;
+
+                      return (
+                        <button
+                          key={author.authorId}
+                          type="button"
+                          onClick={() => onOpenStatusViewer(author.authorId)}
+                          className={`relative shrink-0 w-[108px] h-[148px] rounded-2xl overflow-hidden border border-[#E9EDEF] dark:border-[#222E35] ${
+                            previewImg ? 'bg-[#182229]' : tileGradient
+                          } text-left flex flex-col justify-between p-2.5 cursor-pointer group hover:border-[#00A884]/60 transition-colors`}
+                        >
+                          {previewImg && (
+                            <img
+                              src={previewImg}
+                              alt={`${author.authorName} status`}
+                              referrerPolicy="no-referrer"
+                              className="absolute inset-0 h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/40" />
+
+                          <div className="relative z-10 flex items-start justify-between">
+                            <div className="relative shrink-0">
+                              <SegmentedStoryRing
+                                totalSegments={author.totalCount}
+                                unseenSegments={author.unseenCount}
+                                sizePx={42}
+                              >
+                                <ProfileAvatar
+                                  avatarDataUrl={author.avatarDataUrl}
+                                  photoURL={author.authorPhotoURL}
+                                  displayName={author.authorName}
+                                  className="h-full w-full rounded-full"
+                                  textClassName="text-xs font-bold"
+                                  iconClassName="h-4 w-4"
+                                  emojiClassName="text-base"
+                                />
+                              </SegmentedStoryRing>
+                              {effPresence && (
+                                <AnimatedPresenceBadge
+                                  presence={effPresence}
+                                  size="xs"
+                                  showOffline={false}
+                                  ringClassName="ring-[#182229]"
+                                  className="absolute -bottom-0.5 -right-0.5"
+                                />
+                              )}
+                            </div>
+                          </div>
+
+                          {!previewImg && latestPost?.text && (
+                            <p
+                              dir="auto"
+                              className="relative z-10 text-[10px] font-medium text-white/95 line-clamp-2 leading-snug"
+                            >
+                              {latestPost.text}
+                            </p>
+                          )}
+
+                          <div className="relative z-10 min-w-0">
+                            <p className="text-xs font-semibold text-white truncate flex items-center gap-1">
+                              <span className="truncate">{author.authorName}</span>
+                              {peer?.verifiedBadge && <VerifiedBadge size="xs" />}
+                            </p>
+                            <p className="text-[10px] text-white/80 truncate">
+                              {author.unseenCount > 0
+                                ? `${author.unseenCount} new · ${formatUpdateTime(author.latestMs, locale)}`
+                                : formatUpdateTime(author.latestMs, locale)}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
 
-                  {/* Add Channel / Feed Highlight Row */}
-                  <button
-                    type="button"
-                    onClick={() => onOpenGlobalFeed(true)}
-                    className="w-full flex items-center gap-3.5 py-2 px-1.5 -mx-1.5 rounded-2xl hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]/70 text-left cursor-pointer transition-colors"
-                  >
-                    <div className="relative h-12 w-12 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] flex items-center justify-center shrink-0">
-                      <Radio className="h-5 w-5 text-[#008069] dark:text-[#00A884]" />
-                      <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-full bg-[#25D366] text-white ring-2 ring-white dark:ring-[#111B21] flex items-center justify-center">
-                        <Plus className="h-3.5 w-3.5 stroke-[2.75]" />
-                      </span>
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                        Post to Global Feed
-                      </p>
-                      <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
-                        Share public updates, photos, or location moments
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* Recent Contact Status Updates */}
-                  {combinedUpdates.length > 0 && (
-                    <div className="pt-2.5 space-y-1">
+                  {/* Detailed Status List + Profile Quick Open (always visible on Status tab, collapsible on All) */}
+                  {combinedUpdates.length > 0 && (showStatusPeopleList || sectionTab === 'status') && (
+                    <div className="pt-2 space-y-1">
                       <p className="text-xs font-semibold text-[#667781] dark:text-[#8696A0] pb-1">
-                        Recent updates
+                        Recent &amp; viewed updates
                       </p>
                       {visibleUpdates.map((author) => {
                         const peer = peerDirectories[author.authorId];
@@ -543,7 +709,7 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                                 <SegmentedStoryRing
                                   totalSegments={author.totalCount}
                                   unseenSegments={author.unseenCount}
-                                  sizePx={52}
+                                  sizePx={48}
                                 >
                                   <ProfileAvatar
                                     avatarDataUrl={author.avatarDataUrl}
@@ -568,15 +734,11 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                               <div className="min-w-0">
                                 <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate inline-flex items-center gap-1 max-w-full">
                                   <span className="truncate">{author.authorName}</span>
-                                  {peerDirectories[author.authorId]?.verifiedBadge && (
-                                    <VerifiedBadge size="xs" />
-                                  )}
+                                  {peer?.verifiedBadge && <VerifiedBadge size="xs" />}
                                 </p>
                                 <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
                                   {formatUpdateTime(author.latestMs, locale)}
-                                  {author.unseenCount > 0
-                                    ? ` · ${author.unseenCount} new`
-                                    : ''}
+                                  {author.unseenCount > 0 ? ` · ${author.unseenCount} new` : ''}
                                   {peerStatusLbl ? ` · ${peerStatusLbl}` : ''}
                                 </p>
                               </div>
@@ -584,7 +746,7 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                             <button
                               type="button"
                               onClick={() => onOpenProfileViewer(author.authorId)}
-                              className="min-h-[34px] px-2.5 rounded-full text-[11px] font-semibold text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
+                              className="min-h-[36px] px-3 rounded-full text-xs font-semibold text-[#008069] dark:text-[#00A884] hover:bg-[#008069]/10 shrink-0 cursor-pointer"
                             >
                               Profile
                             </button>
@@ -592,48 +754,64 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                         );
                       })}
 
-                      {(hiddenUpdatesCount > 0 || showAllUpdates) && combinedUpdates.length > 4 && (
-                        <button
-                          type="button"
-                          onClick={() => setShowAllUpdates((v) => !v)}
-                          className="w-full min-h-[42px] flex items-center gap-4 px-2 text-sm font-medium text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white cursor-pointer"
-                        >
-                          <span className="h-8 w-8 rounded-full flex items-center justify-center shrink-0">
+                      {(hiddenUpdatesCount > 0 || showAllUpdates) &&
+                        combinedUpdates.length > 6 &&
+                        sectionTab !== 'status' && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllUpdates((v) => !v)}
+                            className="w-full min-h-[40px] flex items-center gap-3 px-2 text-xs font-semibold text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white cursor-pointer"
+                          >
                             {showAllUpdates ? (
                               <ChevronUp className="h-4 w-4" />
                             ) : (
                               <ChevronDown className="h-4 w-4" />
                             )}
-                          </span>
-                          <span>
-                            {showAllUpdates ? 'Show fewer updates' : `View ${hiddenUpdatesCount} more`}
-                          </span>
-                        </button>
-                      )}
+                            <span>
+                              {showAllUpdates
+                                ? 'Show fewer updates'
+                                : `View ${hiddenUpdatesCount} more`}
+                            </span>
+                          </button>
+                        )}
                     </div>
                   )}
-                </div>
+                </>
               )}
             </section>
           )}
 
-          {/* CHANNELS & PAGES SECTION */}
+          {/* WHATSAPP-STYLE CHANNELS & PAGES SECTION */}
           {sectionTab !== 'status' && (
-            <section className="px-4 sm:px-6 pt-4 pb-4 space-y-3 border-b border-[#E9EDEF] dark:border-[#222E35]">
+            <section className="px-4 sm:px-6 pt-4 pb-5 space-y-4 border-b border-[#E9EDEF] dark:border-[#222E35]">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-[17px] font-bold text-[#111B21] dark:text-[#E9EDEF]">
-                  Channels &amp; Pages
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => onOpenPagesHub('pages')}
-                  className="min-h-[34px] px-4 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] hover:bg-[#E7FCE3] hover:text-[#008069] dark:hover:bg-[#0A332C] dark:hover:text-[#00A884] transition-colors cursor-pointer"
-                >
-                  Explore
-                </button>
+                <div>
+                  <h3 className="text-[17px] font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                    Channels &amp; Pages
+                  </h3>
+                  <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                    Stay updated on topics &amp; creators you follow
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenPagesHub('create', 'page')}
+                    className="min-h-[34px] px-3 rounded-full bg-[#D8FDD2] dark:bg-[#0A332C] text-xs font-semibold text-[#008069] dark:text-[#00A884] cursor-pointer"
+                  >
+                    + Create
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenPagesHub('pages')}
+                    className="min-h-[34px] px-3.5 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] hover:bg-[#E7FCE3] hover:text-[#008069] dark:hover:bg-[#0A332C] dark:hover:text-[#00A884] transition-colors cursor-pointer"
+                  >
+                    Explore
+                  </button>
+                </div>
               </div>
 
-              {channelList.length === 0 ? (
+              {totalChannelCount === 0 ? (
                 <div className="rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-4 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
@@ -646,60 +824,137 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenPagesHub('create', 'page')}
-                    className="min-h-[38px] px-3.5 rounded-full bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] text-xs font-semibold shrink-0 cursor-pointer"
+                    className="min-h-[38px] px-4 rounded-full bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] text-xs font-semibold shrink-0 cursor-pointer"
                   >
                     Create
                   </button>
                 </div>
               ) : (
-                <div className="divide-y divide-[#E9EDEF] dark:divide-[#222E35]">
-                  {channelList.slice(0, 12).map((page) => {
-                    const updatedMs = page.updatedAt?.toMillis?.() ?? 0;
-                    return (
-                      <button
-                        key={page.id}
-                        type="button"
-                        onClick={() => onOpenPageById(page.id)}
-                        className="w-full py-2.5 flex items-center justify-between gap-3 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]/70 px-1.5 -mx-1.5 rounded-2xl text-left cursor-pointer transition-colors"
-                      >
-                        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                          <ProfileAvatar
-                            avatarDataUrl={page.avatarDataUrl}
-                            displayName={page.title}
-                            className="h-12 w-12 rounded-full shrink-0"
-                            textClassName="text-sm font-bold"
-                            iconClassName="h-5 w-5"
-                            emojiClassName="text-lg"
-                            fallbackBgClassName="bg-[#008069]/15 dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                                {page.title}
-                              </p>
-                              <span className="text-[11px] font-medium text-[#008069] dark:text-[#00A884] shrink-0">
-                                {formatUpdateTime(updatedMs, locale)}
-                              </span>
+                <>
+                  {/* Followed / Joined Channels List */}
+                  {joinedChannels.length > 0 && (
+                    <div className="divide-y divide-[#E9EDEF] dark:divide-[#222E35]">
+                      {joinedChannels.slice(0, 10).map((page) => {
+                        const updatedMs = page.updatedAt?.toMillis?.() ?? 0;
+                        return (
+                          <button
+                            key={page.id}
+                            type="button"
+                            onClick={() => onOpenPageById(page.id)}
+                            className="w-full py-2.5 flex items-center justify-between gap-3 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]/70 px-1.5 -mx-1.5 rounded-2xl text-left cursor-pointer transition-colors"
+                          >
+                            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                              <ProfileAvatar
+                                avatarDataUrl={page.avatarDataUrl}
+                                displayName={page.title}
+                                className="h-12 w-12 rounded-full shrink-0"
+                                textClassName="text-sm font-bold"
+                                iconClassName="h-5 w-5"
+                                emojiClassName="text-lg"
+                                fallbackBgClassName="bg-[#008069]/15 dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                                    {page.title}
+                                  </p>
+                                  <span className="text-[11px] font-medium text-[#008069] dark:text-[#00A884] shrink-0">
+                                    {formatUpdateTime(updatedMs, locale)}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 flex items-center justify-between gap-2">
+                                  <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate flex items-center gap-1">
+                                    <ImageIcon className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                                    <span className="truncate">
+                                      {page.description ||
+                                        `${page.category} · ${page.followersCount} followers`}
+                                    </span>
+                                  </p>
+                                  {page.postsCount > 0 && (
+                                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#25D366] text-[#111B21] text-[11px] font-bold inline-flex items-center justify-center tabular-nums shrink-0">
+                                      {page.postsCount > 99 ? '99+' : page.postsCount}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
                             </div>
-                            <div className="mt-0.5 flex items-center justify-between gap-2">
-                              <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate flex items-center gap-1">
-                                <ImageIcon className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                                <span className="truncate">
-                                  {page.description || `${page.category} · ${page.followersCount} followers`}
-                                </span>
-                              </p>
-                              {page.postsCount > 0 && (
-                                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#25D366] text-[#111B21] text-[11px] font-bold inline-flex items-center justify-center tabular-nums shrink-0">
-                                  {page.postsCount > 99 ? '99+' : page.postsCount}
-                                </span>
-                              )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Find Channels Horizontal Carousel (WhatsApp signature pattern) */}
+                  {discoverChannels.length > 0 && (
+                    <div className="space-y-2.5 pt-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="text-sm font-semibold text-[#54656F] dark:text-[#AEBAC1]">
+                          Find channels
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => onOpenPagesHub('pages')}
+                          className="text-xs font-semibold text-[#008069] dark:text-[#00A884] hover:underline cursor-pointer"
+                        >
+                          See all
+                        </button>
+                      </div>
+
+                      <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 -mx-1 px-1">
+                        {discoverChannels.slice(0, 12).map((page) => {
+                          const isBusy = followLoadingId === page.id;
+                          return (
+                            <div
+                              key={page.id}
+                              className="shrink-0 w-[156px] rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] p-3 flex flex-col justify-between"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onOpenPageById(page.id)}
+                                className="w-full flex flex-col items-center text-center gap-2 cursor-pointer"
+                              >
+                                <ProfileAvatar
+                                  avatarDataUrl={page.avatarDataUrl}
+                                  displayName={page.title}
+                                  className="h-14 w-14 rounded-full"
+                                  textClassName="text-base font-bold"
+                                  iconClassName="h-6 w-6"
+                                  emojiClassName="text-2xl"
+                                  fallbackBgClassName="bg-[#008069]/15 dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]"
+                                />
+                                <div className="w-full min-w-0">
+                                  <p className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                                    {page.title}
+                                  </p>
+                                  <p className="text-[11px] text-[#667781] dark:text-[#8696A0] truncate mt-0.5">
+                                    {page.followersCount.toLocaleString()} followers
+                                  </p>
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleQuickFollow(page)}
+                                className="mt-3 w-full min-h-[34px] rounded-full bg-[#D8FDD2] hover:bg-[#c5f9bc] dark:bg-[#0A332C] dark:hover:bg-[#10473d] text-[#008069] dark:text-[#00A884] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                              >
+                                {isBusy ? (
+                                  <span>Joining...</span>
+                                ) : page.isJoined ? (
+                                  <>
+                                    <Check className="h-3.5 w-3.5" />
+                                    <span>Following</span>
+                                  </>
+                                ) : (
+                                  <span>Follow</span>
+                                )}
+                              </button>
                             </div>
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </section>
           )}
@@ -716,14 +971,14 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenGlobalFeed(true)}
-                    className="min-h-[32px] px-3 rounded-full bg-[#D8FDD2] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] text-xs font-semibold cursor-pointer"
+                    className="min-h-[34px] px-3.5 rounded-full bg-[#D8FDD2] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884] text-xs font-semibold cursor-pointer"
                   >
                     + Post
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenGlobalFeed(false)}
-                    className="min-h-[32px] px-3 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                    className="min-h-[34px] px-3.5 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
                   >
                     Open Feed
                   </button>
@@ -750,19 +1005,22 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                   <Sparkles className="h-4 w-4 text-[#008069] dark:text-[#00A884] shrink-0" />
                 </button>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {recentFeedHighlights.map((post) => {
                     const postMs = post.createdAt?.toMillis?.() ?? 0;
                     const reactionCount = Object.values(post.reactions || {}).reduce(
                       (sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0),
                       0
                     );
+                    const hasPhotoThumb =
+                      Boolean(post.imageDataUrl) && !post.imageDataUrl?.startsWith('data:video/');
+
                     return (
                       <button
                         key={post.id}
                         type="button"
                         onClick={() => onOpenGlobalFeed(false)}
-                        className="w-full rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#182229] hover:border-[#008069]/45 p-3.5 text-left transition-colors cursor-pointer space-y-1.5"
+                        className="w-full rounded-2xl border border-[#E9EDEF] dark:border-[#222E35] bg-white dark:bg-[#182229] hover:border-[#008069]/45 p-3.5 text-left transition-colors cursor-pointer space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
@@ -780,8 +1038,8 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                               )}
                             </span>
                             {post.category && (
-                              <span className="px-2 py-0.5 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[10px] font-semibold text-[#54656F] dark:text-[#AEBAC1] shrink-0">
-                                {post.category}
+                              <span className="text-[11px] font-medium text-[#008069] dark:text-[#00A884] shrink-0">
+                                · {post.category}
                               </span>
                             )}
                           </div>
@@ -789,17 +1047,32 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                             {formatUpdateTime(postMs, locale)}
                           </span>
                         </div>
-                        {post.text && (
-                          <p dir="auto" className="text-xs text-[#54656F] dark:text-[#AEBAC1] line-clamp-2">
-                            {post.text}
-                          </p>
-                        )}
+
+                        <div className="flex items-start gap-3">
+                          {post.text && (
+                            <p
+                              dir="auto"
+                              className="flex-1 text-xs text-[#54656F] dark:text-[#AEBAC1] line-clamp-2 leading-relaxed"
+                            >
+                              {post.text}
+                            </p>
+                          )}
+                          {hasPhotoThumb && (
+                            <img
+                              src={post.imageDataUrl}
+                              alt="Post attachment"
+                              referrerPolicy="no-referrer"
+                              className="h-14 w-14 rounded-xl object-cover shrink-0 border border-[#E9EDEF] dark:border-[#222E35]"
+                            />
+                          )}
+                        </div>
+
                         <div className="flex items-center justify-between text-[11px] text-[#667781] dark:text-[#8696A0]">
                           <span className="truncate">
-                            {post.locationLabel ? `📍 ${post.locationLabel}` : 'Public / Followers'}
+                            {post.locationLabel || 'Public & Followers'}
                           </span>
                           <span className="inline-flex items-center gap-2 shrink-0">
-                            {reactionCount > 0 && <span>✨ {reactionCount}</span>}
+                            {reactionCount > 0 && <span>{reactionCount} reactions</span>}
                             <span className="text-[#008069] dark:text-[#00A884] font-semibold inline-flex items-center gap-1">
                               <MessageSquare className="h-3 w-3" />
                               View

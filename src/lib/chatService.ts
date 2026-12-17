@@ -47,6 +47,7 @@ import {
   MAX_PROFILE_BIO_CHARS,
   MAX_PROFILE_BIO_WORDS,
   MAX_PROFILE_COVER_DATA_LENGTH,
+  normalizeProfileMediaDataUrl,
   SOCIAL_PLATFORMS,
 } from './profileVisuals';
 import type {
@@ -137,8 +138,8 @@ export const DEFAULT_WORKSPACE_SETTINGS: Omit<WorkspaceSettings, 'updatedBy' | '
   latestVersion: '2.4.0',
 };
 
-function cleanDisplayName(user: User): string {
-  const raw = user.displayName?.trim() || user.email?.split('@')[0] || 'ClearLine User';
+function cleanDisplayName(user: User | null | undefined): string {
+  const raw = user?.displayName?.trim() || user?.email?.split('@')[0] || 'ClearLine User';
   return raw.slice(0, 80);
 }
 
@@ -600,12 +601,13 @@ export async function initializeUserIdentityAndProfile(
     statusVisibility: effectiveStatusVisibility,
     statusVisibleUids: cleanStatusVisibleUids,
     showSafetyNumberPublicly: effectiveShowSafetyPublicly,
+    profileViewsEnabled: existingProfile?.profileViewsEnabled ?? true,
     updatedAt: serverTimestamp(),
   };
   if (photoURL) dirPayload.photoURL = photoURL;
   if (effectiveUsername) dirPayload.username = effectiveUsername;
-  if (effectiveAvatar) dirPayload.avatarDataUrl = effectiveAvatar;
-  if (effectiveCover) dirPayload.coverDataUrl = effectiveCover;
+  if (effectiveAvatar) dirPayload.avatarDataUrl = normalizeProfileMediaDataUrl(effectiveAvatar);
+  if (effectiveCover) dirPayload.coverDataUrl = normalizeProfileMediaDataUrl(effectiveCover);
 
   const syncDirectoryAndLookups = async () => {
     const tasks: Promise<unknown>[] = [
@@ -626,9 +628,15 @@ export async function initializeUserIdentityAndProfile(
           }
           const dirUpdatePayload = { ...dirPayload };
           delete dirUpdatePayload.uid;
-          await updateDoc(dirRef, dirUpdatePayload);
+          await updateDirectoryDocWithRepair(user.uid, dirUpdatePayload, dirPayload);
         } else {
-          await setDoc(dirRef, dirPayload);
+          try {
+            await setDoc(dirRef, dirPayload);
+          } catch {
+            const dirUpdatePayload = { ...dirPayload };
+            delete dirUpdatePayload.uid;
+            await updateDirectoryDocWithRepair(user.uid, dirUpdatePayload, dirPayload);
+          }
         }
       })().catch((error) => {
         if (!isFirestoreUnavailableError(error)) {
@@ -735,6 +743,7 @@ export async function initializeUserIdentityAndProfile(
     statusVisibility: effectiveStatusVisibility,
     statusVisibleUids: effectiveStatusVisibleUids.slice(0, 100),
     showSafetyNumberPublicly: effectiveShowSafetyPublicly,
+    profileViewsEnabled: existingProfile?.profileViewsEnabled ?? true,
     updatedAt: Timestamp.now(),
   };
 
@@ -748,7 +757,555 @@ export async function initializeUserIdentityAndProfile(
   };
 }
 
-const VALID_SOCIAL_PLATFORM_SET = new Set<string>(SOCIAL_PLATFORMS.map((p) => p.id));
+const VALID_SOCIAL_PLATFORM_SET = new Set<string>([
+  'whatsapp',
+  ...SOCIAL_PLATFORMS.map((p) => p.id),
+]);
+
+const ALLOWED_USER_PROFILE_KEYS = new Set<string>([
+  'uid',
+  'email',
+  'displayName',
+  'username',
+  'usernameChangeCount',
+  'profileCreatedAtMs',
+  'bio',
+  'socialLinks',
+  'statusMessage',
+  'locale',
+  'photoURL',
+  'avatarDataUrl',
+  'coverDataUrl',
+  'biometricEnabled',
+  'biometricCredentialId',
+  'pushEnabled',
+  'typingIndicatorsEnabled',
+  'readReceiptsEnabled',
+  'phoneNumber',
+  'onlineVisibility',
+  'onlineVisibleUids',
+  'onlineExceptUids',
+  'onlineShareMode',
+  'profileVisibility',
+  'profileVisibleUids',
+  'allowSearchByUsername',
+  'allowSearchByEmail',
+  'allowSearchByPhone',
+  'messagePermission',
+  'callPermission',
+  'groupInvitePermission',
+  'statusVisibility',
+  'statusVisibleUids',
+  'showSafetyNumberPublicly',
+  'profileViewsEnabled',
+  'notifyOnFollow',
+  'notifyOnOnline',
+  'notifyOnOffline',
+  'notifySubscribedContent',
+  'notifyOnProfileView',
+  'watchedPresenceUids',
+  'archivedChatIds',
+  'customContactLists',
+  'themePreference',
+  'createdAt',
+  'updatedAt',
+]);
+
+const ALLOWED_USER_DIRECTORY_KEYS = new Set<string>([
+  'uid',
+  'displayName',
+  'username',
+  'usernameChangeCount',
+  'profileCreatedAtMs',
+  'bio',
+  'socialLinks',
+  'statusMessage',
+  'photoURL',
+  'avatarDataUrl',
+  'coverDataUrl',
+  'publicKeyJwk',
+  'safetyFingerprint',
+  'presence',
+  'onlineVisibility',
+  'onlineVisibleUids',
+  'onlineExceptUids',
+  'onlineShareMode',
+  'profileVisibility',
+  'profileVisibleUids',
+  'allowSearchByUsername',
+  'allowSearchByEmail',
+  'allowSearchByPhone',
+  'messagePermission',
+  'callPermission',
+  'groupInvitePermission',
+  'statusVisibility',
+  'statusVisibleUids',
+  'showSafetyNumberPublicly',
+  'profileViewsEnabled',
+  'verifiedBadge',
+  'accountStatus',
+  'moderationNote',
+  'updatedAt',
+]);
+
+function isSafeHttpUrlRule(url: unknown): url is string {
+  return (
+    typeof url === 'string' &&
+    url.length <= 512 &&
+    (url === '' || /^https?:\/\/[^\s]+$/i.test(url))
+  );
+}
+
+function isSafeProfileMediaRule(url: unknown, maxLen: number): url is string {
+  if (typeof url !== 'string' || url.length > maxLen) return false;
+  if (url === '') return true;
+  if (/^(preset|icon|emoji|anim|asset):[a-zA-Z0-9_-]{1,48}$/.test(url)) return true;
+  if (/^https?:\/\/[^\s]+$/i.test(url)) return true;
+  if (/^data:image\/(jpeg|jpg|png|webp|gif)(;[a-zA-Z0-9=._-]+)*;base64,[A-Za-z0-9+/=_-]+$/.test(url)) {
+    return true;
+  }
+  if (/^data:video\/(mp4|webm|quicktime|ogg)(;[a-zA-Z0-9=._-]+)*;base64,[A-Za-z0-9+/=_-]+$/.test(url)) {
+    return true;
+  }
+  return false;
+}
+
+function sanitizeSocialLinksForFirestore(raw: unknown): SocialProfileLink[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (item): item is SocialProfileLink =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as { value?: unknown }).value === 'string' &&
+        (item as { value: string }).value.trim().length > 0
+    )
+    .slice(0, 15)
+    .map((item, idx) => {
+      const rawId = typeof item.id === 'string' ? item.id.trim() : '';
+      const rawLabel = typeof item.label === 'string' ? item.label.trim().slice(0, 60) : '';
+      return {
+        id: (rawId || `link_${idx + 1}`).slice(0, 64),
+        platform: VALID_SOCIAL_PLATFORM_SET.has(item.platform) ? item.platform : 'website',
+        value: item.value.trim().slice(0, 300),
+        ...(rawLabel ? { label: rawLabel } : {}),
+      };
+    });
+}
+
+function sanitizeUidList(raw: unknown, maxLen: number): string[] {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(
+    new Set(
+      raw
+        .filter((item): item is string => typeof item === 'string')
+        .map((id) => id.trim())
+        .filter((id) => id.length >= 1 && id.length <= 128)
+    )
+  ).slice(0, maxLen);
+}
+
+function buildUserDocRepairPatch(
+  uid: string,
+  existingData: Record<string, unknown>,
+  incomingPayload: Record<string, unknown>
+): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  const willSet = (key: string) => Object.prototype.hasOwnProperty.call(incomingPayload, key);
+
+  for (const key of Object.keys(existingData)) {
+    if (!ALLOWED_USER_PROFILE_KEYS.has(key)) {
+      patch[key] = deleteField();
+      continue;
+    }
+    if (existingData[key] === null && !willSet(key)) {
+      patch[key] = deleteField();
+    }
+  }
+
+  const currentUser = auth.currentUser;
+  if (typeof existingData.uid !== 'string' || existingData.uid !== uid) {
+    patch.uid = uid;
+  }
+  if (typeof existingData.email !== 'string' || existingData.email.length < 3 || existingData.email.length > 254) {
+    patch.email = (currentUser?.email || `${uid}@clearline.local`).trim().toLowerCase().slice(0, 254);
+  }
+  if (
+    !willSet('displayName') &&
+    (typeof existingData.displayName !== 'string' ||
+      existingData.displayName.trim().length < 1 ||
+      existingData.displayName.length > 80)
+  ) {
+    patch.displayName = cleanDisplayName(currentUser);
+  }
+  if (!willSet('biometricEnabled') && typeof existingData.biometricEnabled !== 'boolean') {
+    patch.biometricEnabled = false;
+  }
+  if (!willSet('pushEnabled') && typeof existingData.pushEnabled !== 'boolean') {
+    patch.pushEnabled = false;
+  }
+  if (
+    !willSet('themePreference') &&
+    existingData.themePreference !== 'dark' &&
+    existingData.themePreference !== 'light'
+  ) {
+    patch.themePreference = 'dark';
+  }
+  if (!existingData.createdAt || typeof (existingData.createdAt as { toMillis?: unknown }).toMillis !== 'function') {
+    patch.createdAt = serverTimestamp();
+  }
+
+  if (!willSet('username') && 'username' in existingData && existingData.username !== undefined) {
+    if (typeof existingData.username !== 'string' || !isValidUsernameFormat(existingData.username)) {
+      const normalized = typeof existingData.username === 'string' ? normalizeUsername(existingData.username) : '';
+      patch.username = isValidUsernameFormat(normalized) ? normalized : deleteField();
+    }
+  }
+  if (!willSet('usernameChangeCount') && 'usernameChangeCount' in existingData) {
+    if (
+      typeof existingData.usernameChangeCount !== 'number' ||
+      existingData.usernameChangeCount < 0 ||
+      existingData.usernameChangeCount > 10000
+    ) {
+      patch.usernameChangeCount = 0;
+    }
+  }
+  if (!willSet('profileCreatedAtMs') && 'profileCreatedAtMs' in existingData) {
+    if (typeof existingData.profileCreatedAtMs !== 'number' || existingData.profileCreatedAtMs <= 0) {
+      patch.profileCreatedAtMs = Date.now();
+    }
+  }
+  if (!willSet('locale') && 'locale' in existingData) {
+    const loc = typeof existingData.locale === 'string' ? existingData.locale.trim().slice(0, 20) : '';
+    if (loc.length < 2) patch.locale = 'en-US';
+  }
+  if (!willSet('bio') && 'bio' in existingData) {
+    if (typeof existingData.bio !== 'string' || existingData.bio.length > MAX_PROFILE_BIO_CHARS) {
+      patch.bio = typeof existingData.bio === 'string' ? existingData.bio.slice(0, MAX_PROFILE_BIO_CHARS) : '';
+    }
+  }
+  if (!willSet('statusMessage') && 'statusMessage' in existingData) {
+    if (typeof existingData.statusMessage !== 'string' || existingData.statusMessage.length > 120) {
+      patch.statusMessage =
+        typeof existingData.statusMessage === 'string'
+          ? existingData.statusMessage.slice(0, 120)
+          : 'Available on ClearLine';
+    }
+  }
+  if (!willSet('socialLinks') && 'socialLinks' in existingData && existingData.socialLinks !== undefined) {
+    if (!Array.isArray(existingData.socialLinks) || existingData.socialLinks.length > 15) {
+      patch.socialLinks = sanitizeSocialLinksForFirestore(existingData.socialLinks);
+    }
+  }
+  if (!willSet('photoURL') && 'photoURL' in existingData && !isSafeHttpUrlRule(existingData.photoURL)) {
+    patch.photoURL = deleteField();
+  }
+  if (
+    !willSet('avatarDataUrl') &&
+    'avatarDataUrl' in existingData &&
+    !isSafeProfileMediaRule(existingData.avatarDataUrl, 450000)
+  ) {
+    patch.avatarDataUrl = deleteField();
+  }
+  if (
+    !willSet('coverDataUrl') &&
+    'coverDataUrl' in existingData &&
+    !isSafeProfileMediaRule(existingData.coverDataUrl, 450000)
+  ) {
+    patch.coverDataUrl = deleteField();
+  }
+  if (
+    !willSet('biometricCredentialId') &&
+    'biometricCredentialId' in existingData &&
+    (typeof existingData.biometricCredentialId !== 'string' || existingData.biometricCredentialId.length > 512)
+  ) {
+    patch.biometricCredentialId = deleteField();
+  }
+  if (
+    !willSet('phoneNumber') &&
+    'phoneNumber' in existingData &&
+    (typeof existingData.phoneNumber !== 'string' || existingData.phoneNumber.length > 32)
+  ) {
+    patch.phoneNumber = typeof existingData.phoneNumber === 'string' ? existingData.phoneNumber.slice(0, 32) : '';
+  }
+
+  const stringListLimits: Array<[string, number]> = [
+    ['onlineVisibleUids', 100],
+    ['onlineExceptUids', 100],
+    ['profileVisibleUids', 100],
+    ['statusVisibleUids', 100],
+    ['watchedPresenceUids', 100],
+    ['archivedChatIds', 200],
+    ['customContactLists', 30],
+  ];
+  for (const [key, maxLen] of stringListLimits) {
+    if (!willSet(key) && key in existingData && existingData[key] !== undefined) {
+      const val = existingData[key];
+      const firstInvalid =
+        Array.isArray(val) &&
+        val.length > 0 &&
+        (typeof val[0] !== 'string' || val[0].length < 1 || val[0].length > 128);
+      if (!Array.isArray(val) || val.length > maxLen || firstInvalid) {
+        patch[key] = sanitizeUidList(val, maxLen);
+      }
+    }
+  }
+
+  const boolKeys = [
+    'typingIndicatorsEnabled',
+    'readReceiptsEnabled',
+    'allowSearchByUsername',
+    'allowSearchByEmail',
+    'allowSearchByPhone',
+    'showSafetyNumberPublicly',
+    'profileViewsEnabled',
+    'notifyOnFollow',
+    'notifyOnOnline',
+    'notifyOnOffline',
+    'notifySubscribedContent',
+    'notifyOnProfileView',
+  ];
+  for (const bKey of boolKeys) {
+    if (!willSet(bKey) && bKey in existingData && typeof existingData[bKey] !== 'boolean') {
+      patch[bKey] = Boolean(existingData[bKey]);
+    }
+  }
+
+  const enumDefaults: Array<[string, string[], string]> = [
+    ['onlineVisibility', ['everyone', 'contacts', 'except', 'nobody', 'specific'], 'everyone'],
+    ['onlineShareMode', ['everyone', 'same_as_last_seen'], 'same_as_last_seen'],
+    ['profileVisibility', ['public', 'private', 'specific'], 'public'],
+    ['messagePermission', ['everyone', 'contacts', 'followers'], 'everyone'],
+    ['callPermission', ['everyone', 'contacts', 'nobody'], 'everyone'],
+    ['groupInvitePermission', ['everyone', 'contacts', 'nobody'], 'everyone'],
+    ['statusVisibility', ['everyone', 'contacts', 'specific', 'nobody'], 'everyone'],
+  ];
+  for (const [key, allowed, fallback] of enumDefaults) {
+    if (!willSet(key) && key in existingData && !allowed.includes(String(existingData[key]))) {
+      patch[key] = fallback;
+    }
+  }
+
+  return patch;
+}
+
+async function buildDirectoryDocRepairPatch(
+  uid: string,
+  existingData: Record<string, unknown>,
+  incomingPayload: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const patch: Record<string, unknown> = {};
+  const willSet = (key: string) => Object.prototype.hasOwnProperty.call(incomingPayload, key);
+
+  for (const key of Object.keys(existingData)) {
+    if (!ALLOWED_USER_DIRECTORY_KEYS.has(key)) {
+      patch[key] = deleteField();
+      continue;
+    }
+    if (
+      existingData[key] === null &&
+      !willSet(key) &&
+      key !== 'verifiedBadge' &&
+      key !== 'accountStatus' &&
+      key !== 'moderationNote'
+    ) {
+      patch[key] = deleteField();
+    }
+  }
+
+  if (typeof existingData.uid !== 'string' || existingData.uid !== uid) {
+    patch.uid = uid;
+  }
+  if (
+    !willSet('displayName') &&
+    (typeof existingData.displayName !== 'string' ||
+      existingData.displayName.trim().length < 1 ||
+      existingData.displayName.length > 80)
+  ) {
+    patch.displayName = cleanDisplayName(auth.currentUser);
+  }
+  if (
+    !willSet('publicKeyJwk') &&
+    (!existingData.publicKeyJwk ||
+      typeof existingData.publicKeyJwk !== 'object' ||
+      Object.keys(existingData.publicKeyJwk as object).length > 12)
+  ) {
+    const keyRecord = await getOrCreateIdentityKeyPair(uid);
+    patch.publicKeyJwk = keyRecord.publicKeyJwk;
+    if (!willSet('safetyFingerprint')) patch.safetyFingerprint = keyRecord.safetyFingerprint;
+  }
+  if (
+    !willSet('safetyFingerprint') &&
+    (typeof existingData.safetyFingerprint !== 'string' ||
+      existingData.safetyFingerprint.length < 8 ||
+      existingData.safetyFingerprint.length > 128)
+  ) {
+    const keyRecord = await getOrCreateIdentityKeyPair(uid);
+    patch.safetyFingerprint = keyRecord.safetyFingerprint;
+  }
+  if (
+    !willSet('presence') &&
+    existingData.presence !== 'online' &&
+    existingData.presence !== 'away' &&
+    existingData.presence !== 'offline'
+  ) {
+    patch.presence = 'online';
+  }
+  if (!willSet('username') && 'username' in existingData && existingData.username !== undefined) {
+    if (typeof existingData.username !== 'string' || !isValidUsernameFormat(existingData.username)) {
+      const normalized = typeof existingData.username === 'string' ? normalizeUsername(existingData.username) : '';
+      patch.username = isValidUsernameFormat(normalized) ? normalized : deleteField();
+    }
+  }
+  if (!willSet('usernameChangeCount') && 'usernameChangeCount' in existingData) {
+    if (
+      typeof existingData.usernameChangeCount !== 'number' ||
+      existingData.usernameChangeCount < 0 ||
+      existingData.usernameChangeCount > 10000
+    ) {
+      patch.usernameChangeCount = 0;
+    }
+  }
+  if (!willSet('profileCreatedAtMs') && 'profileCreatedAtMs' in existingData) {
+    if (typeof existingData.profileCreatedAtMs !== 'number' || existingData.profileCreatedAtMs <= 0) {
+      patch.profileCreatedAtMs = Date.now();
+    }
+  }
+  if (!willSet('bio') && 'bio' in existingData) {
+    if (typeof existingData.bio !== 'string' || existingData.bio.length > MAX_PROFILE_BIO_CHARS) {
+      patch.bio = typeof existingData.bio === 'string' ? existingData.bio.slice(0, MAX_PROFILE_BIO_CHARS) : '';
+    }
+  }
+  if (!willSet('statusMessage') && 'statusMessage' in existingData) {
+    if (typeof existingData.statusMessage !== 'string' || existingData.statusMessage.length > 120) {
+      patch.statusMessage =
+        typeof existingData.statusMessage === 'string'
+          ? existingData.statusMessage.slice(0, 120)
+          : 'Available on ClearLine';
+    }
+  }
+  if (!willSet('socialLinks') && 'socialLinks' in existingData && existingData.socialLinks !== undefined) {
+    if (!Array.isArray(existingData.socialLinks) || existingData.socialLinks.length > 15) {
+      patch.socialLinks = sanitizeSocialLinksForFirestore(existingData.socialLinks);
+    }
+  }
+  if (!willSet('photoURL') && 'photoURL' in existingData && !isSafeHttpUrlRule(existingData.photoURL)) {
+    patch.photoURL = deleteField();
+  }
+  if (
+    !willSet('avatarDataUrl') &&
+    'avatarDataUrl' in existingData &&
+    !isSafeProfileMediaRule(existingData.avatarDataUrl, 450000)
+  ) {
+    patch.avatarDataUrl = deleteField();
+  }
+  if (
+    !willSet('coverDataUrl') &&
+    'coverDataUrl' in existingData &&
+    !isSafeProfileMediaRule(existingData.coverDataUrl, 450000)
+  ) {
+    patch.coverDataUrl = deleteField();
+  }
+
+  for (const [key, maxLen] of [
+    ['onlineVisibleUids', 100],
+    ['onlineExceptUids', 100],
+    ['profileVisibleUids', 100],
+    ['statusVisibleUids', 100],
+  ] as Array<[string, number]>) {
+    if (!willSet(key) && key in existingData && existingData[key] !== undefined) {
+      const val = existingData[key];
+      const firstInvalid =
+        Array.isArray(val) &&
+        val.length > 0 &&
+        (typeof val[0] !== 'string' || val[0].length < 1 || val[0].length > 128);
+      if (!Array.isArray(val) || val.length > maxLen || firstInvalid) {
+        patch[key] = sanitizeUidList(val, maxLen);
+      }
+    }
+  }
+
+  for (const bKey of [
+    'allowSearchByUsername',
+    'allowSearchByEmail',
+    'allowSearchByPhone',
+    'showSafetyNumberPublicly',
+    'profileViewsEnabled',
+  ]) {
+    if (!willSet(bKey) && bKey in existingData && typeof existingData[bKey] !== 'boolean') {
+      patch[bKey] = Boolean(existingData[bKey]);
+    }
+  }
+
+  for (const [key, allowed, fallback] of [
+    ['onlineVisibility', ['everyone', 'contacts', 'except', 'nobody', 'specific'], 'everyone'],
+    ['onlineShareMode', ['everyone', 'same_as_last_seen'], 'same_as_last_seen'],
+    ['profileVisibility', ['public', 'private', 'specific'], 'public'],
+    ['messagePermission', ['everyone', 'contacts', 'followers'], 'everyone'],
+    ['callPermission', ['everyone', 'contacts', 'nobody'], 'everyone'],
+    ['groupInvitePermission', ['everyone', 'contacts', 'nobody'], 'everyone'],
+    ['statusVisibility', ['everyone', 'contacts', 'specific', 'nobody'], 'everyone'],
+  ] as Array<[string, string[], string]>) {
+    if (!willSet(key) && key in existingData && !allowed.includes(String(existingData[key]))) {
+      patch[key] = fallback;
+    }
+  }
+
+  return patch;
+}
+
+async function updateDirectoryDocWithRepair(
+  uid: string,
+  payload: Record<string, unknown>,
+  createFallback?: Record<string, unknown>
+): Promise<void> {
+  const dirRef = doc(db, 'userDirectory', uid);
+  try {
+    await updateDoc(dirRef, payload);
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    const shouldCheckServer =
+      code === 'not-found' ||
+      code === 'permission-denied' ||
+      msg.includes('not found') ||
+      msg.includes('permission');
+    if (!shouldCheckServer) {
+      throw err;
+    }
+
+    const serverSnap = await getDocFromServer(dirRef)
+      .catch(() => getDocFromCache(dirRef))
+      .catch(() => null);
+    if (serverSnap && !serverSnap.exists() && createFallback) {
+      await setDoc(dirRef, createFallback);
+      return;
+    }
+    if (serverSnap?.exists()) {
+      const existingData = serverSnap.data() as Record<string, unknown>;
+      const repairPatch = await buildDirectoryDocRepairPatch(uid, existingData, payload);
+      if (typeof existingData.profileCreatedAtMs === 'number' && existingData.profileCreatedAtMs > 0) {
+        delete repairPatch.profileCreatedAtMs;
+      }
+      if (typeof existingData.usernameChangeCount === 'number' && typeof payload.usernameChangeCount === 'number') {
+        payload.usernameChangeCount = Math.max(
+          Math.floor(existingData.usernameChangeCount),
+          Math.floor(payload.usernameChangeCount)
+        );
+      }
+      if (Object.keys(repairPatch).length > 0) {
+        await updateDoc(dirRef, {
+          ...repairPatch,
+          ...payload,
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      }
+    }
+    throw err;
+  }
+}
 
 export async function updateUserPreferences(
   uid: string,
@@ -872,7 +1429,7 @@ export async function updateUserPreferences(
       updatedAt: serverTimestamp(),
     });
     if (updates.profileViewsEnabled !== undefined) {
-      await updateDoc(doc(db, 'userDirectory', uid), {
+      await updateDirectoryDocWithRepair(uid, {
         profileViewsEnabled: Boolean(updates.profileViewsEnabled),
         updatedAt: serverTimestamp(),
       }).catch(() => undefined);
@@ -902,7 +1459,9 @@ async function updateUserDocWithRepair(
       throw err;
     }
 
-    const serverSnap = await getDocFromServer(userRef).catch(() => null);
+    const serverSnap = await getDocFromServer(userRef)
+      .catch(() => getDocFromCache(userRef))
+      .catch(() => null);
     if (serverSnap && !serverSnap.exists()) {
       const currentUser = auth.currentUser;
       if (currentUser && currentUser.uid === uid) {
@@ -929,28 +1488,7 @@ async function updateUserDocWithRepair(
 
     if (serverSnap?.exists()) {
       const existingData = serverSnap.data() as Record<string, unknown>;
-      const repairPatch: Record<string, unknown> = {};
-      if (existingData.username === '') {
-        repairPatch.username = deleteField();
-      } else if (
-        typeof existingData.username === 'string' &&
-        !/^[a-z0-9_]{3,24}$/.test(existingData.username)
-      ) {
-        const normalized = normalizeUsername(existingData.username);
-        repairPatch.username = isValidUsernameFormat(normalized) ? normalized : deleteField();
-      }
-      if (typeof existingData.biometricEnabled !== 'boolean') {
-        repairPatch.biometricEnabled = false;
-      }
-      if (typeof existingData.pushEnabled !== 'boolean') {
-        repairPatch.pushEnabled = false;
-      }
-      if (existingData.themePreference !== 'dark' && existingData.themePreference !== 'light') {
-        repairPatch.themePreference = 'dark';
-      }
-      if (existingData.photoURL === null) {
-        repairPatch.photoURL = deleteField();
-      }
+      const repairPatch = buildUserDocRepairPatch(uid, existingData, payload);
       if (Object.keys(repairPatch).length > 0) {
         await updateDoc(userRef, {
           ...repairPatch,
@@ -1076,10 +1614,23 @@ export async function updateUserProfileAndDirectory(
     throw new Error('Username must be 3–24 lowercase letters, numbers, or underscores.');
   }
 
-  if (updates.avatarDataUrl && updates.avatarDataUrl.length > MAX_PROFILE_AVATAR_DATA_LENGTH) {
+  const normalizedAvatarUrl =
+    typeof updates.avatarDataUrl === 'string' && updates.avatarDataUrl.trim()
+      ? normalizeProfileMediaDataUrl(updates.avatarDataUrl)
+      : updates.avatarDataUrl === null
+      ? null
+      : undefined;
+  const normalizedCoverUrl =
+    typeof updates.coverDataUrl === 'string' && updates.coverDataUrl.trim()
+      ? normalizeProfileMediaDataUrl(updates.coverDataUrl)
+      : updates.coverDataUrl === null
+      ? null
+      : undefined;
+
+  if (normalizedAvatarUrl && normalizedAvatarUrl.length > MAX_PROFILE_AVATAR_DATA_LENGTH) {
     throw new Error('Profile media exceeds ~320 KB limit. Try a smaller photo, GIF, or shorter clip.');
   }
-  if (updates.coverDataUrl && updates.coverDataUrl.length > MAX_PROFILE_COVER_DATA_LENGTH) {
+  if (normalizedCoverUrl && normalizedCoverUrl.length > MAX_PROFILE_COVER_DATA_LENGTH) {
     throw new Error('Wall cover media exceeds ~320 KB limit. Try a smaller photo, GIF, or shorter clip.');
   }
 
@@ -1259,21 +1810,21 @@ export async function updateUserProfileAndDirectory(
     dirUpdate.profileVisibleUids = safeProfileVisibleUids;
   }
   if (updates.avatarDataUrl !== undefined) {
-    if (updates.avatarDataUrl) {
-      userUpdate.avatarDataUrl = updates.avatarDataUrl;
-      dirUpdate.avatarDataUrl = updates.avatarDataUrl;
+    if (normalizedAvatarUrl) {
+      userUpdate.avatarDataUrl = normalizedAvatarUrl;
+      dirUpdate.avatarDataUrl = normalizedAvatarUrl;
     } else {
-      if (serverProfile?.avatarDataUrl !== undefined) userUpdate.avatarDataUrl = deleteField();
-      if (serverDir?.avatarDataUrl !== undefined) dirUpdate.avatarDataUrl = deleteField();
+      userUpdate.avatarDataUrl = deleteField();
+      dirUpdate.avatarDataUrl = deleteField();
     }
   }
   if (updates.coverDataUrl !== undefined) {
-    if (updates.coverDataUrl) {
-      userUpdate.coverDataUrl = updates.coverDataUrl;
-      dirUpdate.coverDataUrl = updates.coverDataUrl;
+    if (normalizedCoverUrl) {
+      userUpdate.coverDataUrl = normalizedCoverUrl;
+      dirUpdate.coverDataUrl = normalizedCoverUrl;
     } else {
-      if (serverProfile?.coverDataUrl !== undefined) userUpdate.coverDataUrl = deleteField();
-      if (serverDir?.coverDataUrl !== undefined) dirUpdate.coverDataUrl = deleteField();
+      userUpdate.coverDataUrl = deleteField();
+      dirUpdate.coverDataUrl = deleteField();
     }
   }
   if (hasUsernameArg) {
@@ -1281,8 +1832,8 @@ export async function updateUserProfileAndDirectory(
       userUpdate.username = normalizedUsername;
       dirUpdate.username = normalizedUsername;
     } else {
-      if (serverProfile?.username !== undefined) userUpdate.username = deleteField();
-      if (serverDir?.username !== undefined) dirUpdate.username = deleteField();
+      userUpdate.username = deleteField();
+      dirUpdate.username = deleteField();
     }
     if (
       usernameActuallyChanged ||
@@ -1305,17 +1856,10 @@ export async function updateUserProfileAndDirectory(
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
   }
 
-  // Update or create public directory document cleanly without masking path on failure
-  if (dirExists) {
-    try {
-      await updateDoc(dirRef, dirUpdate);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `userDirectory/${uid}`);
-    }
-  } else {
+  const buildCreateDirPayload = async (): Promise<Record<string, unknown>> => {
     const keyRecord = await getOrCreateIdentityKeyPair(uid);
     const createdMs =
-      typeof serverProfile?.profileCreatedAtMs === 'number'
+      typeof serverProfile?.profileCreatedAtMs === 'number' && serverProfile.profileCreatedAtMs > 0
         ? serverProfile.profileCreatedAtMs
         : typeof serverProfile?.createdAt?.toMillis === 'function'
           ? serverProfile.createdAt.toMillis()
@@ -1326,19 +1870,19 @@ export async function updateUserProfileAndDirectory(
       usernameChangeCount: nextUsernameChangeCount,
       profileCreatedAtMs: Math.max(1, createdMs),
       bio: safeBio ?? serverProfile?.bio ?? '',
-      socialLinks: safeSocialLinks ?? serverProfile?.socialLinks ?? [],
+      socialLinks: safeSocialLinks ?? sanitizeSocialLinksForFirestore(serverProfile?.socialLinks),
       statusMessage: safeStatus,
       publicKeyJwk: keyRecord.publicKeyJwk,
       safetyFingerprint: safetyFingerprint || keyRecord.safetyFingerprint,
       presence: updates.presence,
       onlineVisibility: updates.onlineVisibility,
       onlineVisibleUids: safeVisibleUids,
-      onlineExceptUids: safeExceptUids ?? serverProfile?.onlineExceptUids ?? [],
+      onlineExceptUids: safeExceptUids ?? sanitizeUidList(serverProfile?.onlineExceptUids, 100),
       onlineShareMode:
         updates.onlineShareMode ??
         (serverProfile?.onlineShareMode === 'everyone' ? 'everyone' : 'same_as_last_seen'),
       profileVisibility: updates.profileVisibility ?? serverProfile?.profileVisibility ?? 'public',
-      profileVisibleUids: safeProfileVisibleUids ?? serverProfile?.profileVisibleUids ?? [],
+      profileVisibleUids: safeProfileVisibleUids ?? sanitizeUidList(serverProfile?.profileVisibleUids, 100),
       allowSearchByUsername: allowUsernameSearch,
       allowSearchByEmail: allowEmailSearch,
       allowSearchByPhone: allowPhoneSearch,
@@ -1347,7 +1891,7 @@ export async function updateUserProfileAndDirectory(
       groupInvitePermission:
         updates.groupInvitePermission ?? serverProfile?.groupInvitePermission ?? 'everyone',
       statusVisibility: updates.statusVisibility ?? serverProfile?.statusVisibility ?? 'everyone',
-      statusVisibleUids: safeStatusVisibleUids ?? serverProfile?.statusVisibleUids ?? [],
+      statusVisibleUids: safeStatusVisibleUids ?? sanitizeUidList(serverProfile?.statusVisibleUids, 100),
       showSafetyNumberPublicly:
         updates.showSafetyNumberPublicly ?? serverProfile?.showSafetyNumberPublicly ?? true,
       profileViewsEnabled:
@@ -1355,7 +1899,7 @@ export async function updateUserProfileAndDirectory(
       updatedAt: serverTimestamp(),
     };
     const effectivePhoto = serverProfile?.photoURL;
-    if (effectivePhoto && effectivePhoto.length <= 512) {
+    if (effectivePhoto && isSafeHttpUrlRule(effectivePhoto)) {
       createDirPayload.photoURL = effectivePhoto;
     }
     const effectiveUsername = normalizedUsername || serverProfile?.username;
@@ -1363,16 +1907,35 @@ export async function updateUserProfileAndDirectory(
       createDirPayload.username = effectiveUsername;
     }
     const effectiveAvatar =
-      updates.avatarDataUrl !== undefined ? updates.avatarDataUrl : serverProfile?.avatarDataUrl;
-    if (effectiveAvatar) createDirPayload.avatarDataUrl = effectiveAvatar;
+      updates.avatarDataUrl !== undefined ? normalizedAvatarUrl : serverProfile?.avatarDataUrl;
+    if (effectiveAvatar && isSafeProfileMediaRule(effectiveAvatar, MAX_PROFILE_AVATAR_DATA_LENGTH)) {
+      createDirPayload.avatarDataUrl = normalizeProfileMediaDataUrl(effectiveAvatar);
+    }
     const effectiveCover =
-      updates.coverDataUrl !== undefined ? updates.coverDataUrl : serverProfile?.coverDataUrl;
-    if (effectiveCover) createDirPayload.coverDataUrl = effectiveCover;
+      updates.coverDataUrl !== undefined ? normalizedCoverUrl : serverProfile?.coverDataUrl;
+    if (effectiveCover && isSafeProfileMediaRule(effectiveCover, MAX_PROFILE_COVER_DATA_LENGTH)) {
+      createDirPayload.coverDataUrl = normalizeProfileMediaDataUrl(effectiveCover);
+    }
+    return createDirPayload;
+  };
 
+  // Update or create public directory document cleanly with full repair fallback
+  if (dirExists) {
+    try {
+      await updateDirectoryDocWithRepair(uid, dirUpdate);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `userDirectory/${uid}`);
+    }
+  } else {
+    const createDirPayload = await buildCreateDirPayload();
     try {
       await setDoc(dirRef, createDirPayload);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, `userDirectory/${uid}`);
+    } catch (createErr) {
+      try {
+        await updateDirectoryDocWithRepair(uid, dirUpdate, createDirPayload);
+      } catch {
+        handleFirestoreError(createErr, OperationType.CREATE, `userDirectory/${uid}`);
+      }
     }
   }
 

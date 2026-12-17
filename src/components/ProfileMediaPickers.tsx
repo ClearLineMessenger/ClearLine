@@ -203,13 +203,35 @@ export const CoverPresetSelector: React.FC<{
 export const SocialLinksEditor: React.FC<{
   links: SocialProfileLink[];
   onChange: (links: SocialProfileLink[]) => void;
-}> = ({ links, onChange }) => {
+  commitDraftRef?: React.MutableRefObject<(() => SocialProfileLink[] | null) | null>;
+}> = ({ links, onChange, commitDraftRef }) => {
   const [platform, setPlatform] = useState<SocialLinkPlatform>('signal');
   const [value, setValue] = useState('');
   const [label, setLabel] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
   const selectedMeta = getSocialPlatformMeta(platform);
+
+  const commitDraftLink = (): SocialProfileLink[] | null => {
+    const trimmed = value.trim();
+    if (!trimmed || links.length >= 15) return null;
+    const nextItem: SocialProfileLink = {
+      id: `sl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      platform,
+      value: trimmed.slice(0, 300),
+      ...(label.trim() ? { label: label.trim().slice(0, 60) } : {}),
+    };
+    const nextLinks = [...links, nextItem];
+    onChange(nextLinks);
+    setValue('');
+    setLabel('');
+    setLocalError(null);
+    return nextLinks;
+  };
+
+  if (commitDraftRef) {
+    commitDraftRef.current = commitDraftLink;
+  }
 
   const handleAddLink = () => {
     const trimmed = value.trim();
@@ -221,16 +243,7 @@ export const SocialLinksEditor: React.FC<{
       setLocalError('Maximum 15 social & messenger links allowed.');
       return;
     }
-    setLocalError(null);
-    const nextItem: SocialProfileLink = {
-      id: `sl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-      platform,
-      value: trimmed.slice(0, 300),
-      ...(label.trim() ? { label: label.trim().slice(0, 60) } : {}),
-    };
-    onChange([...links, nextItem]);
-    setValue('');
-    setLabel('');
+    commitDraftLink();
   };
 
   const handleRemove = (id: string) => {

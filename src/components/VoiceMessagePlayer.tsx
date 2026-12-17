@@ -332,31 +332,29 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
         className="hidden"
       />
 
-      <div
-        className={`flex items-center gap-2.5 rounded-2xl px-2.5 py-2 ${
-          isMine
-            ? 'bg-black/[0.06] dark:bg-black/25 text-[#111B21] dark:text-[#E9EDEF]'
-            : 'bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-[#E9EDEF]'
-        }`}
-      >
-        {/* Sender avatar + mic badge */}
-        <div className="relative h-10 w-10 shrink-0">
+      <div className="flex items-center gap-2.5 py-0.5 text-[#111B21] dark:text-[#E9EDEF]">
+        {/* Sender avatar + WhatsApp mic badge (emerald unplayed -> blue played) */}
+        <div className="relative h-11 w-11 shrink-0">
           {senderPhotoUrl ? (
             <img
               src={senderPhotoUrl}
               alt={senderName || 'Voice sender'}
-              className="h-10 w-10 rounded-full object-cover border border-white/40 dark:border-slate-700"
+              className="h-11 w-11 rounded-full object-cover border border-black/10 dark:border-white/15"
             />
           ) : (
-            <div className="h-10 w-10 rounded-full bg-[#008069]/18 dark:bg-[#00A884]/25 text-[#008069] dark:text-[#00A884] font-bold text-sm flex items-center justify-center">
+            <div className="h-11 w-11 rounded-full bg-[#008069]/18 dark:bg-[#00A884]/25 text-[#008069] dark:text-[#00A884] font-bold text-sm flex items-center justify-center">
               {senderInitial}
             </div>
           )}
           <span
             aria-hidden="true"
-            className={`absolute -bottom-0.5 -right-0.5 h-4 w-4 rounded-full flex items-center justify-center border border-white dark:border-[#111B21] ${
+            className={`absolute -bottom-0.5 -right-0.5 h-[18px] w-[18px] rounded-full flex items-center justify-center ring-2 ${
+              isMine
+                ? 'ring-[#D9FDD3] dark:ring-[#005C4B]'
+                : 'ring-white dark:ring-[#202C33]'
+            } ${
               !isMine && !listened
-                ? 'bg-[#00A884] text-white'
+                ? 'bg-[#25D366] text-[#111B21]'
                 : 'bg-[#53BDEB] text-slate-950'
             }`}
           >
@@ -371,13 +369,17 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
             void togglePlay();
           }}
           aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
-          className="h-9 w-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95 bg-[#008069] dark:bg-[#00A884] text-white hover:opacity-90"
+          className="h-9 w-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95 text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10"
         >
-          {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 ml-0.5" />}
+          {isPlaying ? (
+            <Pause className="h-5 w-5 fill-current" />
+          ) : (
+            <Play className="h-5 w-5 ml-0.5 fill-current" />
+          )}
         </button>
 
         <div className="flex-1 min-w-0 space-y-1">
-          {/* Interactive Pointer-Scrubbable Waveform */}
+          {/* Interactive Pointer-Scrubbable Waveform with WhatsApp Scrubber Knob */}
           <div
             ref={waveformRef}
             onClick={(e) => e.stopPropagation()}
@@ -392,40 +394,48 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
             aria-valuemax={Math.round(duration)}
             aria-valuenow={Math.round(currentTime)}
             tabIndex={0}
-            className="flex items-center gap-[3px] h-7 cursor-pointer touch-none select-none focus:outline-none focus:ring-2 focus:ring-[#00A884] rounded"
+            className="relative flex items-center gap-[2.5px] h-7 cursor-pointer touch-none select-none focus:outline-none focus:ring-2 focus:ring-[#00A884] rounded"
           >
+            <span
+              aria-hidden="true"
+              style={{ left: `calc(${(progressRatio * 100).toFixed(1)}% - 5px)` }}
+              className={`pointer-events-none absolute top-1/2 -translate-y-1/2 h-3 w-3 rounded-full shadow-xs transition-colors ${
+                !isMine && !listened
+                  ? 'bg-[#25D366]'
+                  : isMine
+                  ? 'bg-[#53BDEB]'
+                  : 'bg-[#00A884]'
+              }`}
+            />
             {activeWaveform.map((pct, idx) => {
               const barRatio = (idx + 1) / activeWaveform.length;
               const active = barRatio <= progressRatio;
-              const isHead =
-                progressRatio > 0 &&
-                Math.abs(barRatio - progressRatio) < 1 / activeWaveform.length;
               return (
                 <span
                   key={idx}
                   style={{ height: `${pct}%` }}
-                  className={`flex-1 rounded-full transition-all ${
-                    isHead
-                      ? 'bg-[#00A884] dark:bg-[#7CE7D3] scale-y-110'
-                      : active
+                  className={`flex-1 rounded-full transition-colors ${
+                    active
                       ? isMine
-                        ? 'bg-[#008069] dark:bg-[#53BDEB]'
+                        ? 'bg-[#027EB5] dark:bg-[#53BDEB]'
+                        : !listened
+                        ? 'bg-[#25D366]'
                         : 'bg-[#008069] dark:bg-[#00A884]'
                       : isMine
                       ? 'bg-black/20 dark:bg-white/30'
-                      : 'bg-slate-300 dark:bg-slate-600'
+                      : 'bg-slate-300 dark:bg-slate-500/60'
                   }`}
                 />
               );
             })}
           </div>
 
-          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums opacity-90">
+          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums opacity-85">
             <div className="flex items-center gap-1.5">
               {!isMine && !listened && (
                 <span
                   title="Unplayed voice message"
-                  className="h-2 w-2 rounded-full bg-[#00A884] shrink-0"
+                  className="h-2 w-2 rounded-full bg-[#25D366] shrink-0"
                 />
               )}
               <span>
@@ -442,10 +452,10 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
                   handleCycleSpeed();
                 }}
                 aria-label={`Change playback speed (currently ${speed}x)`}
-                className={`min-h-[24px] px-2 rounded-full text-[10px] font-bold cursor-pointer ${
+                className={`min-h-[22px] px-2 rounded-full text-[10px] font-bold cursor-pointer ${
                   isMine
                     ? 'bg-black/10 hover:bg-black/15 dark:bg-white/20 dark:hover:bg-white/30 text-[#111B21] dark:text-white'
-                    : 'bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700'
+                    : 'bg-[#E9EDEF] dark:bg-[#2A3942] hover:opacity-85 text-[#54656F] dark:text-[#E9EDEF]'
                 }`}
               >
                 {speed}x
@@ -456,7 +466,7 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
                 onClick={(e) => e.stopPropagation()}
                 aria-label="Download voice note"
                 title="Download"
-                className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded-full opacity-80 hover:opacity-100"
+                className="min-h-[22px] min-w-[22px] inline-flex items-center justify-center rounded-full opacity-75 hover:opacity-100"
               >
                 <Download className="h-3.5 w-3.5" />
               </a>

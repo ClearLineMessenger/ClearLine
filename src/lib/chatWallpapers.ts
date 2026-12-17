@@ -12,12 +12,22 @@ export interface ChatWallpaperPreset {
   previewThumb?: string;
 }
 
+const DOODLE_TILE_SHAPES = `<path d="M18 22h18a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H25l-5 5v-5h-2a4 4 0 0 1-4-4V26a4 4 0 0 1 4-4z"/><circle cx="88" cy="26" r="9"/><path d="M84 26l3 3 5-6"/><path d="M22 86a8 8 0 0 1 16 0c0 6-8 11-8 11s-8-5-8-11z"/><rect x="74" y="74" width="22" height="16" rx="4"/><path d="M80 74v-4a5 5 0 0 1 10 0v4"/><circle cx="56" cy="56" r="2.2"/><path d="M52 18l2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/><path d="M12 56h10l3-4 3 8 3-4h7"/><path d="M98 50a7 7 0 0 1 7 7v4a3 3 0 0 1-3 3h-1v-6h3"/>`;
+
+const DOODLE_SVG_SUBTLE_DARK = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 120 120" fill="none" stroke="rgba(233,237,239,0.045)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">${DOODLE_TILE_SHAPES}</svg>`
+);
+
+const DOODLE_SVG_SUBTLE_LIGHT = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 120 120" fill="none" stroke="rgba(84,101,111,0.075)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">${DOODLE_TILE_SHAPES}</svg>`
+);
+
 const DOODLE_SVG_DARK = encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" fill="none" stroke="rgba(16,185,129,0.13)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 22h18a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H25l-5 5v-5h-2a4 4 0 0 1-4-4V26a4 4 0 0 1 4-4z"/><circle cx="88" cy="28" r="9"/><path d="M84 28l3 3 5-6"/><path d="M22 86a8 8 0 0 1 16 0c0 6-8 11-8 11s-8-5-8-11z"/><rect x="76" y="74" width="22" height="16" rx="4"/><path d="M82 74v-4a5 5 0 0 1 10 0v4"/><circle cx="58" cy="56" r="2.5"/></svg>`
+  `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" fill="none" stroke="rgba(0,168,132,0.14)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${DOODLE_TILE_SHAPES}</svg>`
 );
 
 const DOODLE_SVG_LIGHT = encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" fill="none" stroke="rgba(15,118,110,0.13)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 22h18a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H25l-5 5v-5h-2a4 4 0 0 1-4-4V26a4 4 0 0 1 4-4z"/><circle cx="88" cy="28" r="9"/><path d="M84 28l3 3 5-6"/><path d="M22 86a8 8 0 0 1 16 0c0 6-8 11-8 11s-8-5-8-11z"/><rect x="76" y="74" width="22" height="16" rx="4"/><path d="M82 74v-4a5 5 0 0 1 10 0v4"/><circle cx="58" cy="56" r="2.5"/></svg>`
+  `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" fill="none" stroke="rgba(0,128,105,0.13)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${DOODLE_TILE_SHAPES}</svg>`
 );
 
 const TOPO_SVG_DARK = encodeURIComponent(
@@ -31,15 +41,15 @@ const TOPO_SVG_LIGHT = encodeURIComponent(
 export const CHAT_WALLPAPER_PRESETS: ChatWallpaperPreset[] = [
   {
     id: 'default',
-    label: 'Clean Default',
+    label: 'Classic Doodle',
     category: 'clean',
-    description: 'Adapts cleanly to Light & Dark mode',
+    description: 'Signature messenger doodle over warm light or obsidian dark',
   },
   {
     id: 'whatsapp-doodle',
-    label: 'Messenger Doodle',
+    label: 'Emerald Doodle',
     category: 'pattern',
-    description: 'Classic chat icons & locks pattern',
+    description: 'Tinted emerald chat icons & locks pattern',
   },
   {
     id: 'signal-topo',
@@ -140,7 +150,7 @@ export function resolveChatWallpaperStyle(
     case 'whatsapp-doodle':
       return {
         backgroundStyle: {
-          backgroundColor: isDark ? '#0B1217' : '#EFEAE2',
+          backgroundColor: isDark ? '#0B141A' : '#EFEAE2',
           backgroundImage: `url("data:image/svg+xml,${isDark ? DOODLE_SVG_DARK : DOODLE_SVG_LIGHT}")`,
           backgroundSize: '120px 120px',
           backgroundRepeat: 'repeat',
@@ -151,7 +161,7 @@ export function resolveChatWallpaperStyle(
             : `rgba(255, 255, 255, ${(dimPct / 220).toFixed(2)})`,
         },
         hasCustomWallpaper: true,
-        presetLabel: 'Messenger Doodle',
+        presetLabel: 'Emerald Doodle',
       };
     case 'signal-topo':
       return {
@@ -222,10 +232,13 @@ export function resolveChatWallpaperStyle(
       return {
         backgroundStyle: {
           backgroundColor: isDark ? '#0B141A' : '#EFEAE2',
+          backgroundImage: `url("data:image/svg+xml,${isDark ? DOODLE_SVG_SUBTLE_DARK : DOODLE_SVG_SUBTLE_LIGHT}")`,
+          backgroundSize: '144px 144px',
+          backgroundRepeat: 'repeat',
         },
         dimLayerStyle: {},
         hasCustomWallpaper: false,
-        presetLabel: 'Classic Messenger',
+        presetLabel: 'Classic Doodle',
       };
   }
 }

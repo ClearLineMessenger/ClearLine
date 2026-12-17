@@ -1398,34 +1398,39 @@ export const YouHubPanel: React.FC<YouHubPanelProps> = ({
         {/* Clean Single-Column Settings & Tools List */}
         <div className="max-w-3xl mx-auto w-full px-4 sm:px-6 py-2 divide-y divide-[#E9EDEF]/80 dark:divide-[#222E35]/80">
           {filteredRows.map((row) => (
-            <button
+            <div
               key={row.id}
-              type="button"
-              onClick={row.onClick}
-              className="w-full py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]/60 px-2 -mx-2 rounded-xl transition-colors cursor-pointer"
+              className="w-full flex items-center justify-between gap-3 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]/60 px-2 -mx-2 rounded-xl transition-colors"
             >
-              <div className="flex items-center gap-4 min-w-0 flex-1">
-                <span className="h-9 w-9 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-center shrink-0">
-                  {row.icon}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                    {row.title}
-                  </p>
-                  <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
-                    {row.subtitle}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {row.badge && (
-                  <span className="px-2 py-0.5 rounded-full bg-[#D8FDD2] dark:bg-[#0A332C] text-[10px] font-bold text-[#008069] dark:text-[#00A884]">
-                    {row.badge}
+              <button
+                type="button"
+                onClick={row.onClick}
+                className="flex-1 min-w-0 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-4 min-w-0 flex-1">
+                  <span className="h-9 w-9 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-center shrink-0">
+                    {row.icon}
                   </span>
-                )}
-                {row.trailing || <ChevronRight className="h-4 w-4 text-[#8696A0]" />}
-              </div>
-            </button>
+                  <div className="min-w-0">
+                    <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                      {row.title}
+                    </p>
+                    <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
+                      {row.subtitle}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {row.badge && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#D8FDD2] dark:bg-[#0A332C] text-[10px] font-bold text-[#008069] dark:text-[#00A884]">
+                      {row.badge}
+                    </span>
+                  )}
+                  {!row.trailing && <ChevronRight className="h-4 w-4 text-[#8696A0]" />}
+                </div>
+              </button>
+              {row.trailing && <div className="shrink-0 py-2">{row.trailing}</div>}
+            </div>
           ))}
 
           {/* Session Actions */}

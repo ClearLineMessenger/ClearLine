@@ -89,6 +89,18 @@ export interface AudioProcessingPrefs {
 
 export type SignalQualityLevel = 'excellent' | 'good' | 'fair' | 'poor';
 
+export interface PeerMediaState {
+  isMuted: boolean;
+  isVideoEnabled: boolean;
+  isOnHold: boolean;
+  isScreenSharing: boolean;
+}
+
+export interface CallAudioDeviceOption {
+  deviceId: string;
+  label: string;
+}
+
 export interface CallQualityStats {
   rttMs: number | null;
   packetLossPct: number | null;
@@ -101,6 +113,48 @@ export interface CallQualityStats {
   connectionState: string;
   turnConfigured?: boolean;
   reconnecting?: boolean;
+  transportPath?: 'direct' | 'relay' | 'unknown';
+}
+
+export function classifyCallSignalQuality(input: {
+  connectionState: string;
+  rttMs: number | null;
+  packetLossPct: number | null;
+}): SignalQualityLevel {
+  const { connectionState, rttMs, packetLossPct } = input;
+  if (
+    connectionState === 'disconnected' ||
+    connectionState === 'failed' ||
+    (rttMs !== null && rttMs > 380) ||
+    (packetLossPct !== null && packetLossPct > 8)
+  ) {
+    return 'poor';
+  }
+  if (
+    connectionState === 'checking' ||
+    connectionState === 'reconnecting' ||
+    (rttMs !== null && rttMs > 180) ||
+    (packetLossPct !== null && packetLossPct > 3)
+  ) {
+    return 'fair';
+  }
+  if ((rttMs !== null && rttMs > 90) || (packetLossPct !== null && packetLossPct > 1)) {
+    return 'good';
+  }
+  return 'excellent';
+}
+
+export function calculateAdaptiveVideoBitrate(
+  saver: boolean,
+  isScreenSharing: boolean
+): { maxBitrate: number; maxFramerate: number } {
+  if (isScreenSharing) {
+    return { maxBitrate: 2_200_000, maxFramerate: 15 };
+  }
+  if (saver) {
+    return { maxBitrate: 420_000, maxFramerate: 24 };
+  }
+  return { maxBitrate: 1_800_000, maxFramerate: 30 };
 }
 
 export interface UseVoiceCallOptions {
@@ -258,12 +312,9 @@ async function applySenderQualityParameters(
       if (sender.track.kind === 'audio') {
         params.encodings[0].maxBitrate = saver ? 28_000 : 64_000;
       } else if (sender.track.kind === 'video') {
-        params.encodings[0].maxBitrate = isScreenSharing
-          ? 2_200_000
-          : saver
-          ? 420_000
-          : 1_800_000;
-        params.encodings[0].maxFramerate = isScreenSharing ? 15 : saver ? 24 : 30;
+        const videoProfile = calculateAdaptiveVideoBitrate(saver, isScreenSharing);
+        params.encodings[0].maxBitrate = videoProfile.maxBitrate;
+        params.encodings[0].maxFramerate = videoProfile.maxFramerate;
         (params as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference =
           isScreenSharing ? 'maintain-resolution' : 'maintain-framerate';
       }
@@ -272,6 +323,16 @@ async function applySenderQualityParameters(
       // Some browsers restrict setParameters updates on certain tracks
     }
   }
+}
+
+const CALL_VIDEO_EFFECTS_STORAGE_KEY = 'clearline_call_video_effects_v1';
+
+export interface FloatingCallReaction {
+  id: string;
+  emoji: string;
+  senderName: string;
+  fromSelf: boolean;
+  createdAtMs: number;
 }
 
 export interface ActiveCallState {
@@ -304,10 +365,32 @@ export function useVoiceCall(
     (VoiceCallSession & { chatTitle: string }) | null
   >(null);
   const [audioLevel, setAudioLevel] = useState<number>(0);
+  const [remoteAudioLevel, setRemoteAudioLevel] = useState<number>(0);
+  const [peerMediaState, setPeerMediaState] = useState<PeerMediaState | null>(null);
+  const [audioInputDevices, setAudioInputDevices] = useState<CallAudioDeviceOption[]>([]);
+  const [audioOutputDevices, setAudioOutputDevices] = useState<CallAudioDeviceOption[]>([]);
+  const [selectedAudioInputId, setSelectedAudioInputId] = useState<string>('');
+  const [selectedAudioOutputId, setSelectedAudioOutputId] = useState<string>('');
   const [callError, setCallError] = useState<string | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
-  const [videoEffects, setVideoEffects] = useState<VideoEffectsOptions>(DEFAULT_VIDEO_EFFECTS);
+  const [videoEffects, setVideoEffects] = useState<VideoEffectsOptions>(() => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem(CALL_VIDEO_EFFECTS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<VideoEffectsOptions>;
+          return { ...DEFAULT_VIDEO_EFFECTS, ...parsed };
+        }
+      }
+    } catch {
+      // Ignore malformed stored preferences
+    }
+    return DEFAULT_VIDEO_EFFECTS;
+  });
+  const [floatingReactions, setFloatingReactions] = useState<FloatingCallReaction[]>([]);
+  const [selfRaisedHand, setSelfRaisedHand] = useState<boolean>(false);
+  const [peerRaisedHand, setPeerRaisedHand] = useState<boolean>(false);
   const [audioPrefs, setAudioPrefs] = useState<AudioProcessingPrefs>({
     echoCancellation: true,
     noiseSuppression: true,
@@ -332,6 +415,7 @@ export function useVoiceCall(
     connectionState: 'new',
     turnConfigured: false,
     reconnecting: false,
+    transportPath: 'unknown',
   });
   const [remoteVolume, setRemoteVolume] = useState<number>(1);
   const remoteVolumeRef = useRef<number>(1);
@@ -340,8 +424,14 @@ export function useVoiceCall(
   const adaptiveSaverActiveRef = useRef<boolean>(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
+  const dataChannelRef = useRef<RTCDataChannel | null>(null);
+  const reactionTimeoutsRef = useRef<number[]>([]);
+  const currentUserNameRef = useRef<string>(currentUserName);
+  currentUserNameRef.current = currentUserName;
   const activeCallRef = useRef<ActiveCallState | null>(null);
   activeCallRef.current = activeCall;
+  const selfRaisedHandRef = useRef<boolean>(false);
+  selfRaisedHandRef.current = selfRaisedHand;
   const pushEnabledRef = useRef<boolean>(pushEnabled);
   pushEnabledRef.current = pushEnabled;
   const chatsMapRef = useRef<Map<string, ChatRoom>>(new Map());
@@ -356,8 +446,10 @@ export function useVoiceCall(
   const callUnsubRef = useRef<(() => void) | null>(null);
   const candidatesUnsubRef = useRef<(() => void) | null>(null);
   const meterTimerRef = useRef<number | null>(null);
+  const remoteMeterTimerRef = useRef<number | null>(null);
   const statsTimerRef = useRef<number | null>(null);
   const audioMeterCtxRef = useRef<AudioContext | null>(null);
+  const remoteAudioMeterCtxRef = useRef<AudioContext | null>(null);
   const seenCallIdsRef = useRef<Set<string>>(new Set());
   const turnConfiguredRef = useRef<boolean>(false);
   const lastRemoteOfferSdpRef = useRef<string>('');
@@ -440,6 +532,10 @@ export function useVoiceCall(
       window.clearInterval(meterTimerRef.current);
       meterTimerRef.current = null;
     }
+    if (remoteMeterTimerRef.current !== null) {
+      window.clearInterval(remoteMeterTimerRef.current);
+      remoteMeterTimerRef.current = null;
+    }
     if (statsTimerRef.current !== null) {
       window.clearInterval(statsTimerRef.current);
       statsTimerRef.current = null;
@@ -456,6 +552,27 @@ export function useVoiceCall(
       void audioMeterCtxRef.current.close();
       audioMeterCtxRef.current = null;
     }
+    if (remoteAudioMeterCtxRef.current) {
+      void remoteAudioMeterCtxRef.current.close();
+      remoteAudioMeterCtxRef.current = null;
+    }
+    reactionTimeoutsRef.current.forEach((tid) => window.clearTimeout(tid));
+    reactionTimeoutsRef.current = [];
+    if (dataChannelRef.current) {
+      try {
+        dataChannelRef.current.onopen = null;
+        dataChannelRef.current.onmessage = null;
+        dataChannelRef.current.onclose = null;
+        dataChannelRef.current.close();
+      } catch {
+        // Ignore close error on ended DataChannel
+      }
+      dataChannelRef.current = null;
+    }
+    setFloatingReactions([]);
+    setSelfRaisedHand(false);
+    setPeerRaisedHand(false);
+    setPeerMediaState(null);
     stopProcessedVideo();
     if (pcRef.current) {
       pcRef.current.close();
@@ -489,6 +606,7 @@ export function useVoiceCall(
       remoteAudioRef.current.srcObject = null;
     }
     setAudioLevel(0);
+    setRemoteAudioLevel(0);
     setCallQualityStats({
       rttMs: null,
       packetLossPct: null,
@@ -501,11 +619,136 @@ export function useVoiceCall(
       connectionState: 'new',
       turnConfigured: turnConfiguredRef.current,
       reconnecting: false,
+      transportPath: 'unknown',
     });
   }, [stopProcessedVideo]);
 
+  const sendMediaStateOverDataChannel = useCallback((override?: Partial<PeerMediaState>) => {
+    const dc = dataChannelRef.current;
+    const call = activeCallRef.current;
+    if (!dc || dc.readyState !== 'open' || !call) return;
+    try {
+      dc.send(
+        JSON.stringify({
+          type: 'media-state',
+          isMuted: override?.isMuted ?? call.isMuted,
+          isVideoEnabled: override?.isVideoEnabled ?? call.isVideoEnabled,
+          isOnHold: override?.isOnHold ?? call.isOnHold,
+          isScreenSharing: override?.isScreenSharing ?? call.isScreenSharing,
+        })
+      );
+    } catch {
+      // Ignore transient DataChannel send errors
+    }
+  }, []);
+
+  const pushFloatingReaction = useCallback(
+    (emoji: string, fromSelf: boolean, senderName: string) => {
+      const id = `rx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      setFloatingReactions((prev) => [
+        ...prev.slice(-9),
+        { id, emoji, senderName, fromSelf, createdAtMs: Date.now() },
+      ]);
+      const tid = window.setTimeout(() => {
+        setFloatingReactions((prev) => prev.filter((item) => item.id !== id));
+      }, 2800);
+      reactionTimeoutsRef.current.push(tid);
+    },
+    []
+  );
+
+  const attachCallDataChannel = useCallback(
+    (dc: RTCDataChannel) => {
+      dataChannelRef.current = dc;
+      dc.onopen = () => {
+        sendMediaStateOverDataChannel();
+        if (selfRaisedHandRef.current) {
+          try {
+            dc.send(JSON.stringify({ type: 'hand', raised: true }));
+          } catch {
+            // Ignore transient DataChannel errors
+          }
+        }
+      };
+      dc.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(String(event.data || '{}')) as {
+            type?: string;
+            emoji?: string;
+            raised?: boolean;
+            isMuted?: boolean;
+            isVideoEnabled?: boolean;
+            isOnHold?: boolean;
+            isScreenSharing?: boolean;
+          };
+          if (payload.type === 'reaction' && typeof payload.emoji === 'string' && payload.emoji) {
+            const peerLabel = activeCallRef.current?.chatTitle || activeCallRef.current?.callerName || 'Peer';
+            pushFloatingReaction(payload.emoji, false, peerLabel);
+          } else if (payload.type === 'hand') {
+            setPeerRaisedHand(Boolean(payload.raised));
+          } else if (payload.type === 'media-state') {
+            setPeerMediaState({
+              isMuted: Boolean(payload.isMuted),
+              isVideoEnabled: payload.isVideoEnabled !== false,
+              isOnHold: Boolean(payload.isOnHold),
+              isScreenSharing: Boolean(payload.isScreenSharing),
+            });
+          }
+        } catch {
+          // Ignore malformed peer call event messages
+        }
+      };
+      dc.onclose = () => {
+        if (dataChannelRef.current === dc) {
+          dataChannelRef.current = null;
+        }
+      };
+    },
+    [pushFloatingReaction, sendMediaStateOverDataChannel]
+  );
+
+  const sendCallReaction = useCallback(
+    (emoji: string) => {
+      if (!emoji) return;
+      pushFloatingReaction(emoji, true, currentUserNameRef.current || 'You');
+      const dc = dataChannelRef.current;
+      if (dc && dc.readyState === 'open') {
+        try {
+          dc.send(JSON.stringify({ type: 'reaction', emoji }));
+        } catch {
+          // Ignore transient DataChannel send errors
+        }
+      }
+    },
+    [pushFloatingReaction]
+  );
+
+  const toggleRaiseHand = useCallback(() => {
+    setSelfRaisedHand((prev) => {
+      const next = !prev;
+      const dc = dataChannelRef.current;
+      if (dc && dc.readyState === 'open') {
+        try {
+          dc.send(JSON.stringify({ type: 'hand', raised: next }));
+        } catch {
+          // Ignore transient DataChannel send errors
+        }
+      }
+      return next;
+    });
+  }, []);
+
   const startMicMeter = useCallback((stream: MediaStream) => {
     try {
+      if (meterTimerRef.current !== null) {
+        window.clearInterval(meterTimerRef.current);
+        meterTimerRef.current = null;
+      }
+      if (audioMeterCtxRef.current) {
+        void audioMeterCtxRef.current.close();
+        audioMeterCtxRef.current = null;
+      }
+      if (stream.getAudioTracks().length === 0) return;
       const Ctor =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -528,18 +771,55 @@ export function useVoiceCall(
     }
   }, []);
 
-  const attachRemoteMedia = useCallback((stream: MediaStream) => {
-    remoteStreamRef.current = stream;
-    setRemoteStream(stream);
-    if (!remoteAudioRef.current) {
-      const audio = new Audio();
-      audio.autoplay = true;
-      remoteAudioRef.current = audio;
+  const startRemoteMeter = useCallback((stream: MediaStream) => {
+    try {
+      if (remoteMeterTimerRef.current !== null) {
+        window.clearInterval(remoteMeterTimerRef.current);
+        remoteMeterTimerRef.current = null;
+      }
+      if (remoteAudioMeterCtxRef.current) {
+        void remoteAudioMeterCtxRef.current.close();
+        remoteAudioMeterCtxRef.current = null;
+      }
+      if (stream.getAudioTracks().length === 0) return;
+      const Ctor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return;
+      const ctx = new Ctor();
+      remoteAudioMeterCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      remoteMeterTimerRef.current = window.setInterval(() => {
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        setRemoteAudioLevel(Math.min(100, Math.round((sum / data.length / 128) * 100)));
+      }, 90);
+    } catch {
+      // Remote AudioContext meter is optional
     }
-    remoteAudioRef.current.volume = Math.max(0, Math.min(1, remoteVolumeRef.current));
-    remoteAudioRef.current.srcObject = stream;
-    void remoteAudioRef.current.play().catch(() => {});
   }, []);
+
+  const attachRemoteMedia = useCallback(
+    (stream: MediaStream) => {
+      remoteStreamRef.current = stream;
+      setRemoteStream(stream);
+      if (!remoteAudioRef.current) {
+        const audio = new Audio();
+        audio.autoplay = true;
+        remoteAudioRef.current = audio;
+      }
+      remoteAudioRef.current.volume = Math.max(0, Math.min(1, remoteVolumeRef.current));
+      remoteAudioRef.current.srcObject = stream;
+      void remoteAudioRef.current.play().catch(() => {});
+      startRemoteMeter(stream);
+    },
+    [startRemoteMeter]
+  );
 
   const setRemoteAudioVolume = useCallback((vol: number) => {
     const clamped = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 1));
@@ -547,6 +827,121 @@ export function useVoiceCall(
     setRemoteVolume(clamped);
     if (remoteAudioRef.current) {
       remoteAudioRef.current.volume = clamped;
+    }
+  }, []);
+
+  const refreshAudioDevices = useCallback(async () => {
+    try {
+      if (
+        typeof navigator === 'undefined' ||
+        !navigator.mediaDevices ||
+        typeof navigator.mediaDevices.enumerateDevices !== 'function'
+      ) {
+        return;
+      }
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs: CallAudioDeviceOption[] = [];
+      const outputs: CallAudioDeviceOption[] = [];
+      let micIdx = 1;
+      let spkIdx = 1;
+      devices.forEach((d) => {
+        if (d.kind === 'audioinput') {
+          inputs.push({
+            deviceId: d.deviceId,
+            label: d.label || `Microphone ${micIdx++}`,
+          });
+        } else if (d.kind === 'audiooutput') {
+          outputs.push({
+            deviceId: d.deviceId,
+            label: d.label || `Speaker ${spkIdx++}`,
+          });
+        }
+      });
+      setAudioInputDevices(inputs);
+      setAudioOutputDevices(outputs);
+    } catch {
+      // Ignore device enumeration restrictions
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!activeCall) return;
+    void refreshAudioDevices();
+    const md = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+    if (md && typeof md.addEventListener === 'function') {
+      const onDeviceChange = () => void refreshAudioDevices();
+      md.addEventListener('devicechange', onDeviceChange);
+      return () => md.removeEventListener('devicechange', onDeviceChange);
+    }
+  }, [activeCall?.callId, refreshAudioDevices]);
+
+  const switchAudioInputDevice = useCallback(
+    async (deviceId: string) => {
+      const current = activeCallRef.current;
+      if (!current) return;
+      try {
+        const audioConstraint: MediaTrackConstraints = {
+          ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+          echoCancellation: audioPrefs.echoCancellation,
+          noiseSuppression: audioPrefs.noiseSuppression,
+          autoGainControl: audioPrefs.autoGainControl,
+          sampleRate: { ideal: 48000 },
+          channelCount: { ideal: 1 },
+        };
+        const newMicStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
+        const newAudioTrack = newMicStream.getAudioTracks()[0];
+        if (!newAudioTrack) return;
+
+        newAudioTrack.enabled = !current.isMuted && !current.isOnHold;
+        const oldAudioTracks = localStreamRef.current?.getAudioTracks() || [];
+        oldAudioTracks.forEach((t) => {
+          t.stop();
+          localStreamRef.current?.removeTrack(t);
+        });
+        if (!localStreamRef.current) {
+          localStreamRef.current = new MediaStream([newAudioTrack]);
+        } else {
+          localStreamRef.current.addTrack(newAudioTrack);
+        }
+
+        if (pcRef.current) {
+          const audioSender =
+            pcRef.current.getSenders().find((s) => s.track?.kind === 'audio') ||
+            pcRef.current.getTransceivers().find((t) => t.receiver.track.kind === 'audio')?.sender;
+          if (audioSender) {
+            await audioSender.replaceTrack(newAudioTrack);
+            void applySenderQualityParameters(
+              pcRef.current,
+              dataSaverModeRef.current,
+              current.isScreenSharing
+            );
+          }
+        }
+        setSelectedAudioInputId(deviceId);
+        startMicMeter(localStreamRef.current);
+        if (!processedVideoRef.current) {
+          setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
+        }
+      } catch {
+        setCallError('Unable to switch microphone on this device.');
+      }
+    },
+    [audioPrefs, startMicMeter]
+  );
+
+  const switchAudioOutputDevice = useCallback(async (deviceId: string) => {
+    const audioEl = remoteAudioRef.current as
+      | (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })
+      | null;
+    if (!audioEl || typeof audioEl.setSinkId !== 'function') {
+      setCallError('Speaker output switching is controlled by your OS/browser.');
+      return;
+    }
+    try {
+      await audioEl.setSinkId(deviceId);
+      setSelectedAudioOutputId(deviceId);
+    } catch {
+      setCallError('Unable to switch audio output device.');
     }
   }, []);
 
@@ -558,6 +953,7 @@ export function useVoiceCall(
     ) => {
       const saver = dataSaverModeRef.current;
       const audioConstraint: MediaTrackConstraints = {
+        ...(selectedAudioInputId ? { deviceId: { exact: selectedAudioInputId } } : {}),
         echoCancellation: prefs.echoCancellation,
         noiseSuppression: prefs.noiseSuppression,
         autoGainControl: prefs.autoGainControl,
@@ -585,7 +981,7 @@ export function useVoiceCall(
         return { stream: audioFallback, hasVideo: false };
       }
     },
-    [audioPrefs]
+    [audioPrefs, selectedAudioInputId]
   );
 
   const syncVideoEffectsPipeline = useCallback(
@@ -596,7 +992,9 @@ export function useVoiceCall(
       const needsCanvas =
         nextEffects.filterId !== 'none' ||
         nextEffects.backgroundId !== 'none' ||
-        nextEffects.lowLightBoost;
+        nextEffects.lowLightBoost ||
+        nextEffects.touchUp ||
+        (nextEffects.zoom ?? 1) !== 1;
 
       if (!needsCanvas) {
         stopProcessedVideo();
@@ -613,12 +1011,16 @@ export function useVoiceCall(
         return;
       }
 
+      const effectiveOptions: VideoEffectsOptions = {
+        ...nextEffects,
+        hdMode: !dataSaverModeRef.current,
+      };
       if (processedVideoRef.current) {
-        processedVideoRef.current.updateOptions(nextEffects);
+        processedVideoRef.current.updateOptions(effectiveOptions);
         return;
       }
 
-      const controller = createProcessedVideoStream(raw, nextEffects);
+      const controller = createProcessedVideoStream(raw, effectiveOptions);
       processedVideoRef.current = controller;
       setLocalStream(controller.stream);
       if (pcRef.current && controller.videoTrack) {
@@ -636,6 +1038,11 @@ export function useVoiceCall(
   const updateVideoEffects = useCallback(
     (next: VideoEffectsOptions) => {
       setVideoEffects(next);
+      try {
+        localStorage.setItem(CALL_VIDEO_EFFECTS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage write errors
+      }
       void syncVideoEffectsPipeline(next);
     },
     [syncVideoEffectsPipeline]
@@ -786,6 +1193,7 @@ export function useVoiceCall(
       let bitrateKbps: number | null = null;
       let fps: number | null = null;
       let maxResHeight = 0;
+      let transportPath: 'direct' | 'relay' | 'unknown' = 'unknown';
 
       try {
         const stats = await pc.getStats();
@@ -793,13 +1201,21 @@ export function useVoiceCall(
         let totalReceived = 0;
         let totalInboundBytes = 0;
         const jitters: number[] = [];
+        const localCandidates = new Map<string, string>();
+        let activeLocalCandidateId: string | undefined;
 
         stats.forEach((report) => {
-          if (
+          if (report.type === 'local-candidate') {
+            const lc = report as unknown as { id: string; candidateType?: string };
+            if (lc.candidateType) localCandidates.set(lc.id, lc.candidateType);
+          } else if (
             report.type === 'candidate-pair' &&
             (report as RTCIceCandidatePairStats).state === 'succeeded'
           ) {
-            const pair = report as RTCIceCandidatePairStats;
+            const pair = report as RTCIceCandidatePairStats & { nominated?: boolean };
+            if (pair.nominated || activeLocalCandidateId === undefined) {
+              activeLocalCandidateId = pair.localCandidateId;
+            }
             if (typeof pair.currentRoundTripTime === 'number') {
               rttMs = Math.round(pair.currentRoundTripTime * 1000);
             }
@@ -854,6 +1270,15 @@ export function useVoiceCall(
           }
         });
 
+        if (activeLocalCandidateId) {
+          const candType = localCandidates.get(activeLocalCandidateId);
+          if (candType === 'relay') {
+            transportPath = 'relay';
+          } else if (candType) {
+            transportPath = 'direct';
+          }
+        }
+
         const nowStatsTs = Date.now();
         if (lastInboundBytesRef.current && totalInboundBytes >= lastInboundBytesRef.current.bytes) {
           const dtSec = Math.max(0.5, (nowStatsTs - lastInboundBytesRef.current.ts) / 1000);
@@ -879,27 +1304,11 @@ export function useVoiceCall(
 
       const connState = pc.iceConnectionState || pc.connectionState || 'connected';
       const reconnecting = connState === 'checking' || connState === 'disconnected';
-
-      let signalQuality: SignalQualityLevel = 'excellent';
-      if (
-        connState === 'disconnected' ||
-        connState === 'failed' ||
-        (rttMs !== null && rttMs > 380) ||
-        (packetLossPct !== null && packetLossPct > 8)
-      ) {
-        signalQuality = 'poor';
-      } else if (
-        connState === 'checking' ||
-        (rttMs !== null && rttMs > 180) ||
-        (packetLossPct !== null && packetLossPct > 3)
-      ) {
-        signalQuality = 'fair';
-      } else if (
-        (rttMs !== null && rttMs > 90) ||
-        (packetLossPct !== null && packetLossPct > 1)
-      ) {
-        signalQuality = 'good';
-      }
+      const signalQuality = classifyCallSignalQuality({
+        connectionState: connState,
+        rttMs,
+        packetLossPct,
+      });
 
       // Dynamic bitrate adaptation to preserve smooth voice & video fluidity on fluctuating links
       const isScreen = Boolean(activeCallRef.current?.isScreenSharing);
@@ -928,6 +1337,7 @@ export function useVoiceCall(
         connectionState: connState,
         turnConfigured: turnConfiguredRef.current,
         reconnecting,
+        transportPath,
       });
     }, 2500);
     statsTimerRef.current = timer;
@@ -1156,6 +1566,7 @@ export function useVoiceCall(
         iceCandidatePoolSize: 4,
       });
       pcRef.current = pc;
+      attachCallDataChannel(pc.createDataChannel('clearline-call-events', { ordered: true }));
       attachIceStateMonitor(pc);
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
       preferCallCodecs(pc);
@@ -1294,11 +1705,18 @@ export function useVoiceCall(
           ) {
             lastRemoteOfferSdpRef.current = data.offerSdp;
             try {
+              if (pc.signalingState !== 'stable') {
+                await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+              }
               await pc.setRemoteDescription({ type: 'offer', sdp: data.offerSdp });
               await flushPendingRemoteCandidates(pc);
               const newAnswer = await pc.createAnswer();
-              await pc.setLocalDescription(newAnswer);
-              lastLocalAnswerSdpRef.current = newAnswer.sdp || '';
+              const tunedAnswerSdp = await setLocalDescriptionSafe(
+                pc,
+                newAnswer,
+                dataSaverModeRef.current
+              );
+              lastLocalAnswerSdpRef.current = tunedAnswerSdp;
               setActiveCall((prev) =>
                 prev
                   ? {
@@ -1308,7 +1726,7 @@ export function useVoiceCall(
                   : null
               );
               await updateDoc(callDocRef, {
-                answerSdp: newAnswer.sdp || '',
+                answerSdp: tunedAnswerSdp,
                 updatedAt: serverTimestamp(),
               });
             } catch {
@@ -1364,6 +1782,7 @@ export function useVoiceCall(
       startMicMeter,
       attachRemoteMedia,
       attachIceStateMonitor,
+      attachCallDataChannel,
       syncVideoEffectsPipeline,
       flushPendingRemoteCandidates,
       queueOrAddRemoteCandidate,
@@ -1371,11 +1790,12 @@ export function useVoiceCall(
     ]
   );
 
-  const answerIncomingCall = useCallback(async () => {
+  const answerIncomingCall = useCallback(async (answerOptions?: { startMuted?: boolean }) => {
     if (!incomingCall || !currentUserId) return;
     setCallError(null);
     const call = incomingCall;
     const mode: CallMode = call.callMode === 'video' ? 'video' : 'voice';
+    const startMuted = Boolean(answerOptions?.startMuted);
     setIncomingCall(null);
     if (stopRingtoneRef.current) {
       stopRingtoneRef.current();
@@ -1391,6 +1811,11 @@ export function useVoiceCall(
       const res = await acquireUserMedia(mode === 'video', 'user');
       stream = res.stream;
       hasVideo = res.hasVideo;
+      if (startMuted) {
+        stream.getAudioTracks().forEach((t) => {
+          t.enabled = false;
+        });
+      }
     } catch (err) {
       setCallError(
         err instanceof Error
@@ -1409,6 +1834,11 @@ export function useVoiceCall(
       iceCandidatePoolSize: 4,
     });
     pcRef.current = pc;
+    pc.ondatachannel = (event) => {
+      if (event.channel.label === 'clearline-call-events') {
+        attachCallDataChannel(event.channel);
+      }
+    };
     attachIceStateMonitor(pc);
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
     preferCallCodecs(pc);
@@ -1469,7 +1899,7 @@ export function useVoiceCall(
       direction: 'incoming',
       callMode: mode,
       status: 'active',
-      isMuted: false,
+      isMuted: startMuted,
       isSpeakerMuted: false,
       isOnHold: false,
       isVideoEnabled: hasVideo,
@@ -1503,11 +1933,18 @@ export function useVoiceCall(
         ) {
           lastRemoteOfferSdpRef.current = data.offerSdp;
           try {
+            if (pc.signalingState !== 'stable') {
+              await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+            }
             await pc.setRemoteDescription({ type: 'offer', sdp: data.offerSdp });
             await flushPendingRemoteCandidates(pc);
             const newAnswer = await pc.createAnswer();
-            await pc.setLocalDescription(newAnswer);
-            lastLocalAnswerSdpRef.current = newAnswer.sdp || '';
+            const tunedAnswerSdp = await setLocalDescriptionSafe(
+              pc,
+              newAnswer,
+              dataSaverModeRef.current
+            );
+            lastLocalAnswerSdpRef.current = tunedAnswerSdp;
             setActiveCall((prev) =>
               prev
                 ? {
@@ -1517,7 +1954,7 @@ export function useVoiceCall(
                 : null
             );
             await updateDoc(callDocRef, {
-              answerSdp: newAnswer.sdp || '',
+              answerSdp: tunedAnswerSdp,
               updatedAt: serverTimestamp(),
             });
           } catch {
@@ -1586,6 +2023,7 @@ export function useVoiceCall(
     startMicMeter,
     attachRemoteMedia,
     attachIceStateMonitor,
+    attachCallDataChannel,
     cleanupMediaAndPeer,
     syncVideoEffectsPipeline,
     flushPendingRemoteCandidates,
@@ -1635,9 +2073,10 @@ export function useVoiceCall(
       localStreamRef.current?.getAudioTracks().forEach((t) => {
         t.enabled = !nextMuted && !prev.isOnHold;
       });
+      sendMediaStateOverDataChannel({ isMuted: nextMuted });
       return { ...prev, isMuted: nextMuted };
     });
-  }, []);
+  }, [sendMediaStateOverDataChannel]);
 
   const toggleHold = useCallback(() => {
     setActiveCall((prev) => {
@@ -1649,9 +2088,10 @@ export function useVoiceCall(
       if (remoteAudioRef.current) {
         remoteAudioRef.current.muted = nextHold || prev.isSpeakerMuted;
       }
+      sendMediaStateOverDataChannel({ isOnHold: nextHold });
       return { ...prev, isOnHold: nextHold };
     });
-  }, []);
+  }, [sendMediaStateOverDataChannel]);
 
   const toggleSpeaker = useCallback(() => {
     setActiveCall((prev) => {
@@ -1700,6 +2140,7 @@ export function useVoiceCall(
             }
           : null
       );
+      sendMediaStateOverDataChannel({ isScreenSharing: false, isVideoEnabled: true });
       void syncVideoEffectsPipeline(videoEffects);
       return;
     }
@@ -1722,7 +2163,8 @@ export function useVoiceCall(
           }
         : null
     );
-  }, [syncVideoEffectsPipeline, videoEffects]);
+    sendMediaStateOverDataChannel({ isScreenSharing: false, isVideoEnabled: false });
+  }, [sendMediaStateOverDataChannel, syncVideoEffectsPipeline, videoEffects]);
 
   stopScreenShareRef.current = stopScreenShareInternal;
 
@@ -1773,6 +2215,7 @@ export function useVoiceCall(
             }
           : null
       );
+      sendMediaStateOverDataChannel({ isVideoEnabled: true, isScreenSharing: true });
 
       if (pcRef.current && current.direction !== 'loopback') {
         const videoSender =
@@ -1785,12 +2228,16 @@ export function useVoiceCall(
           pcRef.current.addTrack(screenTrack, new MediaStream([screenTrack]));
           void applySenderQualityParameters(pcRef.current, dataSaverModeRef.current, true);
           const offer = await pcRef.current.createOffer();
-          await pcRef.current.setLocalDescription(offer);
-          if (offer.sdp) {
-            lastLocalOfferSdpRef.current = offer.sdp;
+          const tunedOfferSdp = await setLocalDescriptionSafe(
+            pcRef.current,
+            offer,
+            dataSaverModeRef.current
+          );
+          if (tunedOfferSdp) {
+            lastLocalOfferSdpRef.current = tunedOfferSdp;
             await updateDoc(doc(db, 'chats', current.chatId, 'calls', current.callId), {
               callMode: 'video',
-              offerSdp: offer.sdp,
+              offerSdp: tunedOfferSdp,
               updatedAt: serverTimestamp(),
             });
           }
@@ -1802,7 +2249,7 @@ export function useVoiceCall(
         setCallError('Unable to start screen sharing on this device.');
       }
     }
-  }, [stopProcessedVideo, stopScreenShareInternal]);
+  }, [sendMediaStateOverDataChannel, stopProcessedVideo, stopScreenShareInternal]);
 
   const toggleVideo = useCallback(async () => {
     const current = activeCallRef.current;
@@ -1831,6 +2278,7 @@ export function useVoiceCall(
             }
           : null
       );
+      sendMediaStateOverDataChannel({ isVideoEnabled: nextEnabled });
       return;
     }
 
@@ -1864,6 +2312,7 @@ export function useVoiceCall(
             }
           : null
       );
+      sendMediaStateOverDataChannel({ isVideoEnabled: true });
 
       if (pcRef.current && current.direction !== 'loopback') {
         const existingSender =
@@ -1876,12 +2325,16 @@ export function useVoiceCall(
           pcRef.current.addTrack(camTrack, localStreamRef.current);
           void applySenderQualityParameters(pcRef.current, dataSaverModeRef.current, false);
           const offer = await pcRef.current.createOffer();
-          await pcRef.current.setLocalDescription(offer);
-          if (offer.sdp) {
-            lastLocalOfferSdpRef.current = offer.sdp;
+          const tunedOfferSdp = await setLocalDescriptionSafe(
+            pcRef.current,
+            offer,
+            dataSaverModeRef.current
+          );
+          if (tunedOfferSdp) {
+            lastLocalOfferSdpRef.current = tunedOfferSdp;
             await updateDoc(doc(db, 'chats', current.chatId, 'calls', current.callId), {
               callMode: 'video',
-              offerSdp: offer.sdp,
+              offerSdp: tunedOfferSdp,
               updatedAt: serverTimestamp(),
             });
           }
@@ -1892,7 +2345,7 @@ export function useVoiceCall(
     } catch {
       setCallError('Camera access is needed to switch to video.');
     }
-  }, [stopScreenShareInternal, syncVideoEffectsPipeline, videoEffects]);
+  }, [sendMediaStateOverDataChannel, stopScreenShareInternal, syncVideoEffectsPipeline, videoEffects]);
 
   const switchCamera = useCallback(async () => {
     if (!activeCall || activeCall.callMode !== 'video') return;
@@ -1956,11 +2409,20 @@ export function useVoiceCall(
     activeCall,
     incomingCall,
     audioLevel,
+    remoteAudioLevel,
+    peerMediaState,
+    audioInputDevices,
+    audioOutputDevices,
+    selectedAudioInputId,
+    selectedAudioOutputId,
     callError,
     localStream,
     remoteStream,
     remoteVolume,
     videoEffects,
+    floatingReactions,
+    selfRaisedHand,
+    peerRaisedHand,
     audioPrefs,
     dataSaverMode,
     callQualityStats,
@@ -1973,6 +2435,8 @@ export function useVoiceCall(
     toggleHold,
     toggleSpeaker,
     setRemoteAudioVolume,
+    switchAudioInputDevice,
+    switchAudioOutputDevice,
     toggleVideo,
     toggleScreenShare,
     switchCamera,
@@ -1980,5 +2444,7 @@ export function useVoiceCall(
     updateVideoEffects,
     updateAudioPrefs,
     toggleDataSaverMode,
+    sendCallReaction,
+    toggleRaiseHand,
   };
 }

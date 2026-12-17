@@ -266,7 +266,7 @@ export function buildExportChatTranscript(params: {
       return `[${dt}] ${sender}: [Photo] ${msg.text || msg.mediaName || ''}`.trim();
     }
     if (msg.kind === 'audio') {
-      const dur = msg.audioDurationSec ? `${Math.round(msg.audioDurationSec)}s` : 'voice note';
+      const dur = msg.mediaDurationSec ? `${Math.round(msg.mediaDurationSec)}s` : 'voice note';
       return `[${dt}] ${sender}: [Voice message (${dur})]`;
     }
     if (msg.kind === 'file') {
@@ -298,3 +298,132 @@ export function buildExportChatTranscript(params: {
 
   return [...header, ...lines].join('\n');
 }
+
+export type PreviewMediaBadgeKind =
+  | 'photo'
+  | 'video'
+  | 'voice'
+  | 'sticker'
+  | 'gif'
+  | 'location'
+  | 'poll'
+  | 'event'
+  | 'contact'
+  | 'document'
+  | null;
+
+export function classifyPreviewMediaType(previewText: string): {
+  kind: PreviewMediaBadgeKind;
+  label: string;
+} {
+  const raw = (previewText || '').trim();
+  if (!raw) return { kind: null, label: '' };
+
+  if (raw.startsWith(POLL_PREFIX)) {
+    const parsed = parsePollPayload(raw);
+    return {
+      kind: 'poll',
+      label: parsed ? `Poll: ${parsed.question}` : 'Poll',
+    };
+  }
+  if (raw.startsWith(EVENT_PREFIX)) {
+    const parsed = parseEventPayload(raw);
+    return {
+      kind: 'event',
+      label: parsed ? `Event: ${parsed.title}` : 'Event',
+    };
+  }
+  if (raw.startsWith(CONTACT_PREFIX)) {
+    const parsed = parseContactCardPayload(raw);
+    return {
+      kind: 'contact',
+      label: parsed ? `Contact: ${parsed.displayName}` : 'Contact',
+    };
+  }
+
+  const lower = raw.toLowerCase();
+  if (lower.startsWith('📷') || lower === 'photo' || lower.startsWith('[photo]') || lower.startsWith('photo:')) {
+    const clean = raw.replace(/^📷\s*/u, '').replace(/^\[photo\]\s*/i, '').trim();
+    return { kind: 'photo', label: clean || 'Photo' };
+  }
+  if (lower.startsWith('🎥') || lower.startsWith('🎬') || lower === 'video' || lower.startsWith('[video]') || lower.startsWith('video:')) {
+    const clean = raw.replace(/^[🎥🎬]\s*/u, '').replace(/^\[video\]\s*/i, '').trim();
+    return { kind: 'video', label: clean || 'Video' };
+  }
+  if (
+    lower.startsWith('🎤') ||
+    lower === 'voice message' ||
+    lower.startsWith('voice note') ||
+    lower.startsWith('[voice')
+  ) {
+    const clean = raw.replace(/^🎤\s*/u, '').replace(/^\[voice[^\]]*\]\s*/i, '').trim();
+    return { kind: 'voice', label: clean || 'Voice message' };
+  }
+  if (lower.startsWith('gif') || lower.startsWith('[gif]')) {
+    return { kind: 'gif', label: raw.replace(/^\[gif\]\s*/i, '').trim() || 'GIF' };
+  }
+  if (lower.startsWith('sticker:') || lower.startsWith('[sticker')) {
+    return { kind: 'sticker', label: raw.replace(/^sticker:\s*/i, '').trim() || 'Sticker' };
+  }
+  if (lower.startsWith('📍') || lower.startsWith('live location') || lower.startsWith('shared location')) {
+    return { kind: 'location', label: raw.replace(/^📍\s*/u, '').trim() || 'Location' };
+  }
+  if (lower.startsWith('📎') || lower.startsWith('[document') || lower.startsWith('file:')) {
+    const clean = raw.replace(/^📎\s*/u, '').replace(/^\[document[:\s]*/i, '').replace(/\]$/, '').trim();
+    return { kind: 'document', label: clean || 'Document' };
+  }
+
+  return { kind: null, label: raw };
+}
+
+export function formatSidebarChatTimestamp(
+  tsMs: number | undefined,
+  locale: string,
+  nowMs: number = Date.now()
+): string {
+  if (!tsMs || !Number.isFinite(tsMs)) return '';
+  const date = new Date(tsMs);
+  const now = new Date(nowMs);
+  if (date.toDateString() === now.toDateString()) {
+    try {
+      return new Intl.DateTimeFormat(locale, {
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(date);
+    } catch {
+      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) {
+    return 'Yesterday';
+  }
+  const diffDays = Math.floor((nowMs - tsMs) / 86_400_000);
+  if (diffDays >= 0 && diffDays < 7) {
+    try {
+      return new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(date);
+    } catch {
+      // Fallback below
+    }
+  }
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      month: 'numeric',
+      day: 'numeric',
+      year: '2-digit',
+    }).format(date);
+  } catch {
+    return date.toLocaleDateString();
+  }
+}
+
+export function readChatDraftPreview(chatId: string): string {
+  if (!chatId || typeof localStorage === 'undefined') return '';
+  try {
+    return (localStorage.getItem(`clearline_draft_v1_${chatId}`) || '').trim();
+  } catch {
+    return '';
+  }
+}
+

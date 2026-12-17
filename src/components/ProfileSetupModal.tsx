@@ -119,9 +119,18 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const socialDraftRef = useRef<(() => SocialProfileLink[] | null) | null>(null);
+  const initializedUidRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initializedUidRef.current = null;
+      return;
+    }
+    if (initializedUidRef.current === profile.uid) {
+      return;
+    }
+    initializedUidRef.current = profile.uid;
     setDisplayName(profile.displayName);
     setUsername(profile.username || '');
     setUsernameStatus({ state: 'idle' });
@@ -228,12 +237,13 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
 
     setSaving(true);
     setError(null);
+    const committedSocialLinks = socialDraftRef.current?.() ?? socialLinks;
     try {
       await onSaveProfile({
         displayName: trimmedName,
         username: cleanedUsername,
         bio: bio.trim(),
-        socialLinks,
+        socialLinks: committedSocialLinks,
         statusMessage: statusMessage.trim(),
         phoneNumber: profile.phoneNumber || '',
         locale: profile.locale || 'en-US',
@@ -542,7 +552,11 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
             />
           </div>
 
-          <SocialLinksEditor links={socialLinks} onChange={setSocialLinks} />
+          <SocialLinksEditor
+            links={socialLinks}
+            onChange={setSocialLinks}
+            commitDraftRef={socialDraftRef}
+          />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>

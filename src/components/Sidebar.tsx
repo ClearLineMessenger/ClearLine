@@ -4,10 +4,12 @@ import {
   AlertTriangle,
   Archive,
   ArchiveRestore,
+  BarChart2,
   Bell,
   BellOff,
   Bookmark,
   BookUser,
+  Calendar,
   CalendarClock,
   Camera,
   Check,
@@ -17,12 +19,15 @@ import {
   Eraser,
   Eye,
   FilePlus2,
+  FileText,
   HelpCircle,
   Languages,
   Layers,
   Lock,
+  MapPin,
   MessageSquare,
   MessageSquarePlus,
+  Mic,
   MoreVertical,
   Phone,
   Pin,
@@ -34,6 +39,7 @@ import {
   Shield,
   ShieldCheck,
   Sparkles,
+  Sticker,
   Trash2,
   User as UserIcon,
   UserRound,
@@ -58,6 +64,11 @@ import { ProfileAvatar } from './ProfileMediaVisuals';
 import { SegmentedStoryRing } from './UpdatesHubPanel';
 import { VerifiedBadge } from './VerifiedBadge';
 import { resolveChatDisplayTitle } from '../lib/chatDisplay';
+import {
+  classifyPreviewMediaType,
+  formatSidebarChatTimestamp,
+  readChatDraftPreview,
+} from '../lib/whatsappChatUtils';
 import type {
   CallMode,
   ChatCustomization,
@@ -134,26 +145,6 @@ interface SidebarProps {
   onEnableBrowserNotifications?: () => Promise<void>;
   allowStatuses?: boolean;
   myVerifiedBadge?: boolean;
-}
-
-function formatShortTime(tsMs: number | undefined, locale: string): string {
-  if (!tsMs) return '';
-  const date = new Date(tsMs);
-  const now = new Date();
-  try {
-    if (date.toDateString() === now.toDateString()) {
-      return new Intl.DateTimeFormat(locale, {
-        hour: '2-digit',
-        minute: '2-digit',
-      }).format(date);
-    }
-    return new Intl.DateTimeFormat(locale, {
-      month: 'short',
-      day: 'numeric',
-    }).format(date);
-  } catch {
-    return date.toLocaleDateString();
-  }
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -1004,7 +995,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 : chat.type === 'self'
                 ? myVerifiedBadge
                 : false;
+            const draftPreview = !isActive ? readChatDraftPreview(chat.id) : '';
+            const previewMeta = classifyPreviewMediaType(preview);
             const showPreviewTick =
+              !draftPreview &&
               !isClearedPreview &&
               Boolean(decryptedPreviews[chat.id]) &&
               chat.lastMessageSenderId === profile.uid;
@@ -1143,43 +1137,83 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             : 'text-[#667781] dark:text-[#8696A0]'
                         }`}
                       >
-                        {formatShortTime(timeMs, locale)}
+                        {formatSidebarChatTimestamp(timeMs, locale, effectiveNowMs)}
                       </span>
                     </div>
 
                     <div className="mt-0.5 flex items-center justify-between gap-2 text-[13px] text-[#667781] dark:text-[#8696A0]">
                       <div className="flex items-center gap-1 min-w-0 flex-1">
-                        {showPreviewTick &&
-                          (previewReadByPeer ? (
-                            <CheckCheck
-                              className="h-3.5 w-3.5 text-[#53BDEB] shrink-0"
-                              aria-label="Read"
-                            />
-                          ) : previewDeliveredToPeer ? (
-                            <CheckCheck
-                              className="h-3.5 w-3.5 text-[#8696A0] shrink-0"
-                              aria-label="Delivered"
-                            />
-                          ) : (
-                            <Check
-                              className="h-3.5 w-3.5 text-[#8696A0] shrink-0"
-                              aria-label="Sent"
-                            />
-                          ))}
-                        <span
-                          dir="auto"
-                          className={`truncate flex-1 ${
-                            isClearedPreview
-                              ? 'italic opacity-75'
-                              : unreadCount > 0
-                              ? 'font-medium text-[#111B21] dark:text-[#E9EDEF]'
-                              : ''
-                          }`}
-                        >
-                          {participantSubtitle && searchQuery.trim()
-                            ? `${participantSubtitle} · ${preview}`
-                            : preview}
-                        </span>
+                        {draftPreview ? (
+                          <span dir="auto" className="truncate flex-1">
+                            <span className="font-semibold text-[#008069] dark:text-[#00A884]">
+                              Draft:{' '}
+                            </span>
+                            <span className="text-[#54656F] dark:text-[#AEBAC1]">
+                              {draftPreview}
+                            </span>
+                          </span>
+                        ) : (
+                          <>
+                            {showPreviewTick &&
+                              (previewReadByPeer ? (
+                                <CheckCheck
+                                  className="h-3.5 w-3.5 text-[#53BDEB] shrink-0"
+                                  aria-label="Read"
+                                />
+                              ) : previewDeliveredToPeer ? (
+                                <CheckCheck
+                                  className="h-3.5 w-3.5 text-[#8696A0] shrink-0"
+                                  aria-label="Delivered"
+                                />
+                              ) : (
+                                <Check
+                                  className="h-3.5 w-3.5 text-[#8696A0] shrink-0"
+                                  aria-label="Sent"
+                                />
+                              ))}
+                            {!isClearedPreview && previewMeta.kind === 'photo' && (
+                              <Camera className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                            )}
+                            {!isClearedPreview && previewMeta.kind === 'video' && (
+                              <Video className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                            )}
+                            {!isClearedPreview && previewMeta.kind === 'voice' && (
+                              <Mic className="h-3.5 w-3.5 shrink-0 text-[#00A884]" aria-hidden="true" />
+                            )}
+                            {!isClearedPreview && previewMeta.kind === 'location' && (
+                              <MapPin className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                            )}
+                            {!isClearedPreview && previewMeta.kind === 'poll' && (
+                              <BarChart2 className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                            )}
+                            {!isClearedPreview && previewMeta.kind === 'event' && (
+                              <Calendar className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                            )}
+                            {!isClearedPreview && previewMeta.kind === 'contact' && (
+                              <UserRound className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                            )}
+                            {!isClearedPreview && previewMeta.kind === 'document' && (
+                              <FileText className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                            )}
+                            {!isClearedPreview && (previewMeta.kind === 'sticker' || previewMeta.kind === 'gif') && (
+                              <Sticker className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                            )}
+                            <span
+                              dir="auto"
+                              className={`truncate flex-1 ${
+                                isClearedPreview
+                                  ? 'italic opacity-75'
+                                  : unreadCount > 0
+                                  ? 'font-medium text-[#111B21] dark:text-[#E9EDEF]'
+                                  : ''
+                              }`}
+                            >
+                              {participantSubtitle && searchQuery.trim()
+                                ? `${participantSubtitle} · ${previewMeta.label || preview}`
+                                : previewMeta.label || preview}
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">

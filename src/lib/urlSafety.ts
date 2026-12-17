@@ -28,6 +28,19 @@ export function sanitizeSafeExternalUrl(raw?: string | null): string | null {
   }
 }
 
+export function normalizeProfileMediaDataUrl(value: string): string {
+  const trimmed = value.trim();
+  const base64Marker = ';base64,';
+  const idx = trimmed.toLowerCase().indexOf(base64Marker);
+  if (!trimmed.toLowerCase().startsWith('data:') || idx === -1) {
+    return trimmed;
+  }
+  const mimePart = trimmed.slice(5, idx).split(';')[0].trim().toLowerCase();
+  const payload = trimmed.slice(idx + base64Marker.length).replace(/\s+/g, '');
+  if (!mimePart) return trimmed;
+  return `data:${mimePart};base64,${payload}`;
+}
+
 export function sanitizeSafeVideoDataUrl(raw?: string | null): string | null {
   if (!raw || typeof raw !== 'string') return null;
   const trimmed = raw.trim();
