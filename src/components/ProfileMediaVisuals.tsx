@@ -101,7 +101,7 @@ export const ProfileAvatar: React.FC<ProfileAvatarProps> = ({
         muted
         playsInline
         onError={() => setMediaBroken(true)}
-        className={`${className} object-cover bg-slate-900`}
+        className={`${className} aspect-square shrink-0 overflow-hidden object-cover object-center bg-slate-900`}
       />
     );
   }
@@ -113,7 +113,7 @@ export const ProfileAvatar: React.FC<ProfileAvatarProps> = ({
         alt={safeName}
         referrerPolicy="no-referrer"
         onError={() => setMediaBroken(true)}
-        className={`${className} object-cover`}
+        className={`${className} aspect-square shrink-0 overflow-hidden object-cover object-center`}
       />
     );
   }
@@ -123,7 +123,7 @@ export const ProfileAvatar: React.FC<ProfileAvatarProps> = ({
     return (
       <div
         aria-label={`${safeName} avatar (${preset.label})`}
-        className={`${className} ${preset.bgClass} text-white flex items-center justify-center relative overflow-hidden select-none`}
+        className={`${className} ${preset.bgClass} aspect-square shrink-0 text-white flex items-center justify-center relative overflow-hidden select-none`}
       >
         {preset.isAnimated && (
           <span
@@ -144,7 +144,7 @@ export const ProfileAvatar: React.FC<ProfileAvatarProps> = ({
 
   return (
     <div
-      className={`${className} ${fallbackBgClassName} flex items-center justify-center ${textClassName} select-none`}
+      className={`${className} ${fallbackBgClassName} aspect-square shrink-0 overflow-hidden flex items-center justify-center ${textClassName} select-none`}
     >
       {initials}
     </div>

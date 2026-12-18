@@ -97,6 +97,7 @@ import {
 import { getLocaleOption } from '../lib/locales';
 import { canViewerSeeOnlineStatus, resolveEffectivePresence } from '../lib/presence';
 import { useTranslation } from '../lib/i18n';
+import { playReactionPop, playVoiceRecordTone } from '../lib/notifications';
 import { translateBatchTexts, translateSingleText } from '../lib/translator';
 import { resolveChatWallpaperStyle } from '../lib/chatWallpapers';
 import {
@@ -787,6 +788,1353 @@ function renderRichMessageText(
   );
 }
 
+interface MessageListActionHandlers {
+  setSwipeReplyState: React.Dispatch<React.SetStateAction<{ msgId: string; offsetX: number } | null>>;
+  activateReply: (msg: DecryptedMessage) => void;
+  handleReactionSelect: (messageId: string, emoji: string) => void | Promise<void>;
+  handleMessageBubbleClick: (e: React.MouseEvent<HTMLDivElement>, msg: DecryptedMessage) => void;
+  handleMessageBubbleContextMenu: (e: React.MouseEvent<HTMLDivElement>, msg: DecryptedMessage) => void;
+  openMessageOptionsMenu: (msg: DecryptedMessage, el: HTMLElement | null) => void;
+  onOpenUserProfile?: (uid: string) => void;
+  scrollToMessage: (messageId: string) => void;
+  onRetryMediaChunks?: (messageId: string) => void;
+  setLightboxImage: React.Dispatch<React.SetStateAction<string | null>>;
+  setLightboxVideo: React.Dispatch<React.SetStateAction<{ src: string; name?: string; poster?: string } | null>>;
+  setQueuedAutoPlay: React.Dispatch<React.SetStateAction<{ msgId: string; nonce: number } | null>>;
+  setPreviewDocument: React.Dispatch<
+    React.SetStateAction<{
+      name: string;
+      mimeType?: string;
+      dataUrl: string;
+      size?: number;
+      previewMode: 'pdf' | 'text' | 'audio';
+    } | null>
+  >;
+  setLightboxGif: React.Dispatch<React.SetStateAction<GifMessageMeta | null>>;
+  onStartDirectChat?: (entry: UserDirectoryEntry) => void | Promise<void>;
+  setEditingMessageId: React.Dispatch<React.SetStateAction<string | null>>;
+  setEditingMessageText: React.Dispatch<React.SetStateAction<string>>;
+  handleSaveEditedMessage: (messageId: string) => void | Promise<void>;
+  setTranslatedMsgs: React.Dispatch<
+    React.SetStateAction<
+      Record<string, { text: string; detectedLang: string; targetLocale: string; showOriginal?: boolean }>
+    >
+  >;
+  onRetryFailedMessage?: (messageId: string) => void | Promise<void>;
+  onDismissFailedMessage?: (messageId: string) => void | Promise<void>;
+  onForwardMessage: (msg: DecryptedMessage) => void;
+}
+
+interface MemoizedMessageListProps {
+  messages: DecryptedMessage[];
+  messageMap: Map<string, DecryptedMessage>;
+  currentUserId: string;
+  currentUserName?: string;
+  chatType: ChatRoom['type'];
+  locale: string;
+  peerDirectories?: Record<string, UserDirectoryEntry>;
+  peerEntry?: UserDirectoryEntry | null;
+  searchQuery: string;
+  activeMatchId: string | null;
+  highlightedMsgId: string | null;
+  editingMessageId: string | null;
+  editingMessageText: string;
+  savingMessageEdit: boolean;
+  swipeReplyState: { msgId: string; offsetX: number } | null;
+  reactionBurst: { msgId: string; emoji: string; seq: number } | null;
+  selectedMessageMenuId: string | null;
+  translatedMsgs: Record<
+    string,
+    { text: string; detectedLang: string; targetLocale: string; showOriginal?: boolean }
+  >;
+  translatingMsgIds: Record<string, boolean>;
+  readingLocale: string;
+  liveNowMs: number;
+  viewerCoords: { lat: number; lng: number } | null;
+  chunkUploadProgress?: Record<string, { completed: number; total: number }>;
+  readReceiptsEnabled: boolean;
+  voicePlaybackSpeed: 1 | 1.5 | 2;
+  voiceAutoPlayNext: boolean;
+  queuedAutoPlay: { msgId: string; nonce: number } | null;
+  animatedReactionsEnabled: boolean;
+  allowStickersAndReactions: boolean;
+  maintenanceBlocked: boolean;
+  bubbleStyle: string;
+  bubbleRadiusClass: string;
+  bubblePaddingClass: string;
+  canRetryMediaChunks: boolean;
+  canOpenUserProfile: boolean;
+  canStartDirectChat: boolean;
+  txLabels: {
+    translating: string;
+    translatedFrom: string;
+    showOriginal: string;
+    translate: string;
+  };
+  chatOpenedAtMsRef: React.MutableRefObject<number>;
+  messageRefs: React.MutableRefObject<Record<string, HTMLDivElement | null>>;
+  touchSwipeRef: React.MutableRefObject<{ msgId: string; startX: number; startY: number } | null>;
+  handlersRef: React.MutableRefObject<MessageListActionHandlers>;
+}
+
+const MemoizedMessageList = React.memo<MemoizedMessageListProps>(({
+  messages,
+  messageMap,
+  currentUserId,
+  currentUserName,
+  chatType,
+  locale,
+  peerDirectories,
+  peerEntry,
+  searchQuery,
+  activeMatchId,
+  highlightedMsgId,
+  editingMessageId,
+  editingMessageText,
+  savingMessageEdit,
+  swipeReplyState,
+  reactionBurst,
+  selectedMessageMenuId,
+  translatedMsgs,
+  translatingMsgIds,
+  readingLocale,
+  liveNowMs,
+  viewerCoords,
+  chunkUploadProgress,
+  readReceiptsEnabled,
+  voicePlaybackSpeed,
+  voiceAutoPlayNext,
+  queuedAutoPlay,
+  animatedReactionsEnabled,
+  allowStickersAndReactions,
+  maintenanceBlocked,
+  bubbleStyle,
+  bubbleRadiusClass,
+  bubblePaddingClass,
+  canRetryMediaChunks,
+  canOpenUserProfile,
+  canStartDirectChat,
+  txLabels,
+  chatOpenedAtMsRef,
+  messageRefs,
+  touchSwipeRef,
+  handlersRef,
+}) => {
+  return (
+    <>
+      {messages.map((msg, index) => {
+        const isMine = msg.senderId === currentUserId;
+        const replied = msg.replyToId ? messageMap.get(msg.replyToId) : undefined;
+        const prevMsg = index > 0 ? messages[index - 1] : null;
+        const showDayDivider =
+          !prevMsg ||
+          new Date(prevMsg.createdAtMs).toDateString() !==
+            new Date(msg.createdAtMs).toDateString();
+        const isGroupedWithPrev = Boolean(
+          prevMsg &&
+            !showDayDivider &&
+            prevMsg.senderId === msg.senderId &&
+            msg.createdAtMs - prevMsg.createdAtMs < 180_000
+        );
+
+        const reactionEntries = msg.reactions
+          ? Object.entries(msg.reactions).filter(([, uids]) => uids && uids.length > 0)
+          : [];
+        const soloEmojis =
+          msg.kind === 'text' &&
+          !msg.sticker &&
+          !msg.decryptionError &&
+          editingMessageId !== msg.id
+            ? parseSoloEmojiMessage(msg.text)
+            : null;
+        const isTranslationShown = Boolean(
+          translatedMsgs[msg.id] && !translatedMsgs[msg.id]?.showOriginal
+        );
+        const isBorderlessExpressive = Boolean(
+          (msg.sticker && !msg.decryptionError && !replied) ||
+            (soloEmojis && !replied && !isTranslationShown)
+        );
+        const isMenuSelected = selectedMessageMenuId === msg.id;
+        const isHighlighted =
+          highlightedMsgId === msg.id || activeMatchId === msg.id || isMenuSelected;
+        const swipeOffset = swipeReplyState?.msgId === msg.id ? swipeReplyState.offsetX : 0;
+        const isFreshMessage = msg.createdAtMs > chatOpenedAtMsRef.current;
+
+        const isStandalonePhoto = Boolean(
+          msg.kind === 'image' &&
+            msg.mediaDataUrl &&
+            !msg.decryptionError &&
+            !replied &&
+            !msg.forwarded &&
+            (!msg.text || msg.text.trim() === (msg.mediaName || '').trim()) &&
+            msg.status !== 'failed'
+        );
+        const hasVideoPlayer = Boolean(
+          msg.kind === 'file' &&
+            msg.mediaDataUrl &&
+            !msg.decryptionError &&
+            (msg.mediaMimeType?.startsWith('video/') ||
+              msg.mediaDataUrl.startsWith('data:video/'))
+        );
+        const isCompactMediaFrame = isStandalonePhoto || (hasVideoPlayer && !replied && !msg.forwarded);
+        const showCornerTail = !isGroupedWithPrev && !isBorderlessExpressive;
+
+        return (
+          <React.Fragment key={msg.id}>
+            {showDayDivider && (
+              <div className="sticky top-2 z-20 flex justify-center py-2 pointer-events-none">
+                <span className="rounded-lg bg-white/95 dark:bg-[#182229]/95 px-3 py-1 text-[11.5px] font-medium text-[#54656F] dark:text-[#8696A0] shadow-[0_1px_1px_rgba(11,20,26,0.13)] backdrop-blur-xs">
+                  {formatDayDivider(msg.createdAtMs, locale)}
+                </span>
+              </div>
+            )}
+
+            <div
+              ref={(el) => {
+                messageRefs.current[msg.id] = el;
+              }}
+              onTouchStart={(e) => {
+                if (e.touches.length !== 1) return;
+                touchSwipeRef.current = {
+                  msgId: msg.id,
+                  startX: e.touches[0].clientX,
+                  startY: e.touches[0].clientY,
+                };
+              }}
+              onTouchMove={(e) => {
+                const active = touchSwipeRef.current;
+                if (!active || active.msgId !== msg.id || e.touches.length !== 1) return;
+                const dx = e.touches[0].clientX - active.startX;
+                const dy = e.touches[0].clientY - active.startY;
+                if (dx > 12 && dx > Math.abs(dy) * 1.4) {
+                  handlersRef.current.setSwipeReplyState({
+                    msgId: msg.id,
+                    offsetX: Math.min(72, Math.round(dx * 0.7)),
+                  });
+                }
+              }}
+              onTouchEnd={() => {
+                if (swipeReplyState?.msgId === msg.id && swipeReplyState.offsetX >= 38) {
+                  handlersRef.current.activateReply(msg);
+                }
+                touchSwipeRef.current = null;
+                handlersRef.current.setSwipeReplyState(null);
+              }}
+              onTouchCancel={() => {
+                touchSwipeRef.current = null;
+                handlersRef.current.setSwipeReplyState(null);
+              }}
+              style={
+                swipeOffset > 0
+                  ? { transform: `translateX(${swipeOffset}px)`, transition: 'none' }
+                  : { transition: 'transform 160ms ease-out' }
+              }
+              className={`group relative flex flex-col px-2 ${
+                isFreshMessage ? 'clearline-msg-enter ' : ''
+              }${
+                isGroupedWithPrev
+                  ? bubbleStyle === 'compact'
+                    ? 'mt-[2px]'
+                    : 'mt-[3px]'
+                  : bubbleStyle === 'compact'
+                  ? 'mt-2'
+                  : 'mt-2.5'
+              } ${isMine ? 'items-end' : 'items-start'}`}
+            >
+              {swipeOffset > 14 && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute left-1 top-1/2 -translate-y-1/2 -translate-x-7 h-8 w-8 rounded-full flex items-center justify-center shadow-sm transition-colors ${
+                    swipeOffset >= 38
+                      ? 'bg-[#008069] dark:bg-[#00A884] text-white scale-105'
+                      : 'bg-black/25 dark:bg-white/20 text-white'
+                  }`}
+                >
+                  <Reply className="h-4 w-4" />
+                </span>
+              )}
+              <div className={`flex items-center gap-2 max-w-full ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
+              <div
+                onClick={(e) => handlersRef.current.handleMessageBubbleClick(e, msg)}
+                onDoubleClick={(e) => {
+                  if (
+                    editingMessageId === msg.id ||
+                    !allowStickersAndReactions ||
+                    maintenanceBlocked
+                  ) {
+                    return;
+                  }
+                  const target = e.target as HTMLElement | null;
+                  if (target?.closest('a, button, input, textarea, video, audio')) return;
+                  e.stopPropagation();
+                  void handlersRef.current.handleReactionSelect(msg.id, '❤️');
+                }}
+                onContextMenu={(e) => handlersRef.current.handleMessageBubbleContextMenu(e, msg)}
+                className={`relative max-w-[86%] sm:max-w-[68%] ${
+                  isBorderlessExpressive
+                    ? 'bg-transparent p-1 shadow-none'
+                    : `${bubbleRadiusClass} ${
+                        isCompactMediaFrame ? 'p-1 text-[14.2px]' : bubblePaddingClass
+                      } shadow-[0_1px_0.5px_rgba(11,20,26,0.14)] ${
+                        isMine
+                          ? `bg-[#D9FDD3] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] ${
+                              isGroupedWithPrev ? '' : 'rounded-tr-none'
+                            }`
+                          : `bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] ${
+                              isGroupedWithPrev ? '' : 'rounded-tl-none'
+                            }`
+                      }`
+                } transition-shadow ${
+                  editingMessageId === msg.id ? '' : 'cursor-pointer'
+                } ${
+                  isMenuSelected
+                    ? 'ring-2 ring-[#00A884] ring-offset-2 dark:ring-offset-[#0B141A]'
+                    : isHighlighted
+                    ? 'ring-2 ring-amber-400 ring-offset-2 dark:ring-offset-[#0B141A]'
+                    : ''
+                }`}
+              >
+                {showCornerTail && (
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 8 13"
+                    width="8"
+                    height="13"
+                    className={`pointer-events-none absolute top-0 ${
+                      isMine
+                        ? '-right-[7px] text-[#D9FDD3] dark:text-[#005C4B]'
+                        : '-left-[7px] text-white dark:text-[#202C33]'
+                    }`}
+                  >
+                    {isMine ? (
+                      <path
+                        fill="currentColor"
+                        d="M5.188 1H0v11.193l6.467-8.625C7.526 2.156 6.958 1 5.188 1z"
+                      />
+                    ) : (
+                      <path
+                        fill="currentColor"
+                        d="M1.533 3.568L8 12.193V1H2.812C1.042 1 .474 2.156 1.533 3.568z"
+                      />
+                    )}
+                  </svg>
+                )}
+                {editingMessageId !== msg.id && (
+                  <div
+                    className={`hidden sm:flex items-center gap-0.5 absolute -top-8 z-20 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-all duration-150 ${
+                      isMine ? 'right-0' : 'left-0'
+                    }`}
+                  >
+                    {allowStickersAndReactions &&
+                      !maintenanceBlocked &&
+                      msg.status === 'sent' && (
+                        <div className="flex items-center gap-0.5 rounded-full border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-[#182229]/95 px-1.5 py-0.5 shadow-lg backdrop-blur-xs">
+                          {['👍', '❤️', '😂', '🔥', '🎉'].map((quickEmoji) => {
+                            const already = msg.reactions?.[quickEmoji]?.includes(currentUserId);
+                            return (
+                              <button
+                                key={quickEmoji}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handlersRef.current.handleReactionSelect(msg.id, quickEmoji);
+                                }}
+                                aria-label={`React with ${quickEmoji}`}
+                                className={`h-6 w-6 flex items-center justify-center rounded-full text-sm transition-transform hover:scale-125 active:scale-90 cursor-pointer ${
+                                  already ? 'bg-[#00A884]/20 ring-1 ring-[#00A884]/50' : ''
+                                }`}
+                              >
+                                {quickEmoji}
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handlersRef.current.openMessageOptionsMenu(
+                                msg,
+                                e.currentTarget.closest('[data-msg-bubble]') ||
+                                  e.currentTarget.parentElement?.parentElement?.parentElement ||
+                                  null
+                              );
+                            }}
+                            aria-label="More reactions"
+                            title="More reactions & actions"
+                            className="h-6 w-6 flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <SmilePlus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlersRef.current.openMessageOptionsMenu(
+                          msg,
+                          e.currentTarget.parentElement?.parentElement || null
+                        );
+                      }}
+                      aria-label="Message options"
+                      title="Message options"
+                      className="h-7 w-7 flex items-center justify-center rounded-full border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-[#182229]/95 text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white cursor-pointer shadow-md"
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+                <MessageReactionBurst
+                  visible={reactionBurst?.msgId === msg.id}
+                  emoji={reactionBurst?.msgId === msg.id ? reactionBurst.emoji : '❤️'}
+                  burstKey={reactionBurst?.msgId === msg.id ? reactionBurst.seq : 'idle'}
+                />
+                {msg.forwarded && (
+                  <p
+                    className={`mb-1 flex items-center gap-1 text-[11px] italic ${
+                      isMine ? 'text-[#54656F] dark:text-[#8696A0]' : 'text-[#54656F] dark:text-[#8696A0]'
+                    }`}
+                  >
+                    <Forward className="h-3 w-3 shrink-0" />
+                    <span>Forwarded</span>
+                  </p>
+                )}
+
+                {!isMine && chatType === 'group' && !isGroupedWithPrev && (
+                  <button
+                    type="button"
+                    onClick={() => handlersRef.current.onOpenUserProfile?.(msg.senderId)}
+                    disabled={!canOpenUserProfile}
+                    className="text-[11px] font-semibold text-[#008069] dark:text-[#00A884] mb-1 hover:underline cursor-pointer disabled:cursor-default inline-flex items-center gap-1 text-left max-w-full"
+                  >
+                    <span className="truncate">
+                      {resolveSenderDisplayName(
+                        msg.senderId,
+                        msg.senderName,
+                        currentUserId,
+                        peerDirectories,
+                        currentUserName
+                      )}
+                    </span>
+                    {peerDirectories?.[msg.senderId]?.verifiedBadge && (
+                      <VerifiedBadge size="xs" />
+                    )}
+                  </button>
+                )}
+
+                {replied && (
+                  <button
+                    type="button"
+                    onClick={() => handlersRef.current.scrollToMessage(replied.id)}
+                    className={`w-full text-left mb-2 rounded-lg border-l-4 px-2.5 py-1.5 text-xs transition-opacity hover:opacity-90 cursor-pointer ${
+                      isMine
+                        ? 'border-[#008069] dark:border-[#00A884] bg-black/[0.06] dark:bg-black/25 text-[#111B21] dark:text-[#E9EDEF]'
+                        : 'border-[#008069] dark:border-[#00A884] bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-[#E9EDEF]'
+                    }`}
+                  >
+                    <p className="font-semibold text-[11px] text-[#008069] dark:text-[#00A884]">
+                      {resolveSenderDisplayName(
+                        replied.senderId,
+                        replied.senderName,
+                        currentUserId,
+                        peerDirectories,
+                        currentUserName
+                      )}
+                    </p>
+                    <p dir="auto" className="truncate opacity-80">
+                      {replied.text}
+                    </p>
+                  </button>
+                )}
+
+                {msg.kind !== 'text' &&
+                  !msg.mediaDataUrl &&
+                  !msg.decryptionError &&
+                  (msg.chunkCount || 0) > 0 && (
+                    <div
+                      className={`mb-1.5 rounded-xl px-3 py-2 text-xs border flex items-center justify-between gap-2 ${
+                        isMine
+                          ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF]'
+                          : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#54656F] dark:text-[#8696A0]'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0 text-[#00A884]" />
+                        <span className="truncate">
+                          Loading {msg.chunkCount} encrypted media chunks...
+                        </span>
+                      </span>
+                      {canRetryMediaChunks && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlersRef.current.onRetryMediaChunks?.(msg.id);
+                          }}
+                          className="min-h-[26px] px-2 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white text-[11px] font-semibold shrink-0 hover:opacity-90 cursor-pointer"
+                        >
+                          Retry
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                {msg.kind === 'image' && msg.mediaDataUrl && (() => {
+                  const safeImgSrc = sanitizeSafeImageSrc(msg.mediaDataUrl);
+                  if (!safeImgSrc) return null;
+                  const hasCaption = Boolean(
+                    msg.text && msg.text.trim() !== (msg.mediaName || '').trim()
+                  );
+                  return (
+                    <div className={isStandalonePhoto ? '' : 'mb-1.5 space-y-1.5'}>
+                      <div className="relative group/img inline-block max-w-full">
+                        <button
+                          type="button"
+                          onClick={() => handlersRef.current.setLightboxImage(safeImgSrc)}
+                          className="block overflow-hidden rounded-[9px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A884]"
+                        >
+                          <img
+                            src={safeImgSrc}
+                            alt={msg.mediaName || 'Encrypted shared photo'}
+                            referrerPolicy="no-referrer"
+                            className="max-h-72 w-auto max-w-full object-cover rounded-[9px]"
+                          />
+                        </button>
+                        {msg.mediaWidth && msg.mediaHeight && (
+                          <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/55 backdrop-blur-xs px-1.5 py-0.5 text-[10px] font-mono text-white opacity-0 group-hover/img:opacity-100 transition-opacity">
+                            {msg.mediaWidth}×{msg.mediaHeight}
+                          </span>
+                        )}
+                      </div>
+                      {hasCaption && (
+                        <p
+                          dir="auto"
+                          className={`whitespace-pre-wrap break-words leading-relaxed ${
+                            isCompactMediaFrame ? 'px-2 pt-1.5' : ''
+                          }`}
+                        >
+                          {renderRichMessageText(msg.text, searchQuery, isMine)}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {msg.kind === 'audio' && msg.mediaDataUrl && (
+                  <VoiceMessagePlayer
+                    src={msg.mediaDataUrl}
+                    isMine={isMine}
+                    messageId={msg.id}
+                    mediaName={msg.mediaName}
+                    waveform={msg.waveform}
+                    durationSec={msg.mediaDurationSec}
+                    languageName={getLocaleOption(readingLocale)?.englishName}
+                    senderName={resolveSenderDisplayName(
+                      msg.senderId,
+                      msg.senderName,
+                      currentUserId,
+                      peerDirectories,
+                      currentUserName
+                    )}
+                    senderPhotoUrl={
+                      !isMine && peerEntry?.uid === msg.senderId
+                        ? peerEntry.avatarDataUrl || peerEntry.photoURL
+                        : undefined
+                    }
+                    defaultPlaybackSpeed={voicePlaybackSpeed}
+                    autoPlayTrigger={
+                      queuedAutoPlay?.msgId === msg.id ? queuedAutoPlay.nonce : 0
+                    }
+                    onPlaybackEnded={() => {
+                      if (!voiceAutoPlayNext) return;
+                      const nextAudio = messages
+                        .slice(index + 1)
+                        .find((cand) => cand.kind === 'audio' && cand.mediaDataUrl);
+                      if (nextAudio) {
+                        handlersRef.current.setQueuedAutoPlay((prev) => ({
+                          msgId: nextAudio.id,
+                          nonce: (prev?.nonce || 0) + 1,
+                        }));
+                      }
+                    }}
+                  />
+                )}
+
+                {msg.kind === 'file' && msg.mediaDataUrl && (() => {
+                  const isVid = Boolean(
+                    msg.mediaMimeType?.startsWith('video/') ||
+                      msg.mediaDataUrl.startsWith('data:video/')
+                  );
+                  const docBadge = getDocumentBadgeMeta(msg.mediaName, msg.mediaMimeType);
+                  const docPreviewMode = isVid
+                    ? null
+                    : isPreviewableDocument(msg.mediaName, msg.mediaMimeType);
+                  const durLabel = formatMediaDuration(msg.mediaDurationSec);
+                  const uploadProg =
+                    msg.status === 'queued' ? chunkUploadProgress?.[msg.id] : undefined;
+                  const uploadPct = uploadProg && uploadProg.total > 0
+                    ? Math.min(100, Math.round((uploadProg.completed / uploadProg.total) * 100))
+                    : null;
+                  return (
+                    <div className="mb-1.5 space-y-1.5">
+                      {isVid ? (
+                        <div className="relative overflow-hidden rounded-xl bg-black border border-black/15 dark:border-white/10">
+                          <video
+                            controls
+                            playsInline
+                            preload="metadata"
+                            poster={msg.videoPosterDataUrl}
+                            src={msg.mediaDataUrl}
+                            className="max-h-72 w-full rounded-xl bg-black object-contain"
+                          />
+                          <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-1.5 rounded-md bg-black/70 backdrop-blur-xs px-2 py-0.5 text-[10px] font-mono text-white">
+                            <Video className="h-3 w-3 text-[#25D366]" />
+                            {durLabel && <span>{durLabel}</span>}
+                            {durLabel && msg.mediaSize ? <span>·</span> : null}
+                            {msg.mediaSize ? <span>{formatBytes(msg.mediaSize)}</span> : null}
+                          </div>
+                          <div className="absolute top-2 right-2 flex items-center gap-1.5">
+                            <a
+                              href={msg.mediaDataUrl}
+                              download={msg.mediaName || 'clearline-video.mp4'}
+                              onClick={(e) => e.stopPropagation()}
+                              aria-label={`Download ${msg.mediaName || 'video'}`}
+                              title="Save video"
+                              className="h-8 w-8 rounded-lg bg-black/70 text-white hover:bg-black/90 flex items-center justify-center"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handlersRef.current.setLightboxVideo({
+                                  src: msg.mediaDataUrl!,
+                                  name: msg.mediaName,
+                                  poster: msg.videoPosterDataUrl,
+                                });
+                              }}
+                              aria-label="Expand video"
+                              title="Full Screen Video"
+                              className="h-8 w-8 rounded-lg bg-black/70 text-white hover:bg-black/90 flex items-center justify-center cursor-pointer"
+                            >
+                              <Maximize2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          {uploadProg && (
+                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/60 to-transparent px-3 pt-5 pb-2.5">
+                              <div className="flex items-center justify-between text-[11px] font-medium text-white mb-1">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#25D366]" />
+                                  Uploading encrypted video ({uploadProg.completed}/{uploadProg.total})
+                                </span>
+                                <span className="font-mono font-semibold">{uploadPct}%</span>
+                              </div>
+                              <div className="h-1.5 w-full rounded-full bg-white/25 overflow-hidden">
+                                <div
+                                  className="h-full bg-[#25D366] transition-all duration-200"
+                                  style={{ width: `${uploadPct ?? 0}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div
+                          className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium border ${
+                            isMine
+                              ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF]'
+                              : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
+                          }`}
+                        >
+                          <span
+                            className={`h-9 min-w-[38px] px-1.5 rounded-lg border flex items-center justify-center text-[10px] font-extrabold tracking-wide shrink-0 ${docBadge.badgeClass}`}
+                          >
+                            {docBadge.extLabel}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-semibold leading-tight">
+                              {renderHighlightedText(msg.mediaName || 'Attachment', searchQuery)}
+                            </p>
+                            <p className="text-[10px] font-mono opacity-75 mt-0.5 tabular-nums">
+                              {formatBytes(msg.mediaSize)}
+                              {durLabel ? ` · ${durLabel}` : ''}
+                              {msg.mediaWidth && msg.mediaHeight
+                                ? ` · ${msg.mediaWidth}×${msg.mediaHeight}`
+                                : ''}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {docPreviewMode && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handlersRef.current.setPreviewDocument({
+                                    name: msg.mediaName || 'Document',
+                                    mimeType: msg.mediaMimeType,
+                                    dataUrl: msg.mediaDataUrl!,
+                                    size: msg.mediaSize,
+                                    previewMode: docPreviewMode,
+                                  });
+                                }}
+                                aria-label={`Preview ${msg.mediaName || 'file'}`}
+                                title="Preview File"
+                                className="min-h-[32px] px-2 rounded-lg bg-white/80 dark:bg-slate-800/80 border border-black/10 dark:border-white/10 text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 cursor-pointer"
+                              >
+                                <Eye className="h-3.5 w-3.5 text-[#00A884]" />
+                                <span className="hidden sm:inline">Preview</span>
+                              </button>
+                            )}
+                            <a
+                              href={msg.mediaDataUrl}
+                              download={msg.mediaName || 'encrypted-attachment'}
+                              onClick={(e) => e.stopPropagation()}
+                              aria-label={`Download ${msg.mediaName || 'file'}`}
+                              title="Download File"
+                              className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white inline-flex items-center justify-center hover:opacity-90"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </a>
+                          </div>
+                        </div>
+                      )}
+                      {msg.text &&
+                        msg.text.trim() !== (msg.mediaName || '').trim() && (
+                          <p
+                            dir="auto"
+                            className={`whitespace-pre-wrap break-words leading-relaxed ${
+                              isCompactMediaFrame ? 'px-2 pt-1.5' : ''
+                            }`}
+                          >
+                            {renderRichMessageText(msg.text, searchQuery, isMine)}
+                          </p>
+                        )}
+                    </div>
+                  );
+                })()}
+
+                {(msg.kind === 'text' || msg.decryptionError) && (() => {
+                  if (msg.gif && !msg.decryptionError) {
+                    return (
+                      <div className="flex flex-col items-start py-0.5">
+                        <AnimatedGifCard
+                          gif={msg.gif}
+                          size="bubble"
+                          animated={animatedReactionsEnabled}
+                          onReplayClick={() => handlersRef.current.setLightboxGif(msg.gif!)}
+                        />
+                      </div>
+                    );
+                  }
+                  if (msg.sticker && !msg.decryptionError) {
+                    return (
+                      <div className="flex flex-col items-center py-0.5">
+                        <StickerGraphic
+                          stickerId={msg.sticker.id}
+                          size="lg"
+                          labelFallback={msg.sticker.label}
+                          animated={animatedReactionsEnabled}
+                          interactive
+                        />
+                      </div>
+                    );
+                  }
+                  const structuredPoll =
+                    msg.kind === 'text' && !msg.decryptionError
+                      ? parsePollPayload(msg.text)
+                      : null;
+                  if (structuredPoll) {
+                    const voteCounts = structuredPoll.options.map((_, idx) => {
+                      const emoji = POLL_OPTION_EMOJIS[idx];
+                      return emoji ? (msg.reactions?.[emoji]?.length || 0) : 0;
+                    });
+                    const maxVotes = Math.max(1, ...voteCounts);
+                    const totalVotes = voteCounts.reduce((acc, n) => acc + n, 0);
+                    return (
+                      <div className="min-w-[230px] max-w-[290px] space-y-2.5 py-0.5">
+                        <p className="text-sm font-bold leading-snug">
+                          {structuredPoll.question}
+                        </p>
+                        <div className="space-y-2">
+                          {structuredPoll.options.map((opt, idx) => {
+                            const emoji = POLL_OPTION_EMOJIS[idx] || '✅';
+                            const voters = msg.reactions?.[emoji] || [];
+                            const count = voters.length;
+                            const votedByMe = voters.includes(currentUserId);
+                            const pct = totalVotes > 0 ? Math.round((count / maxVotes) * 100) : 0;
+                            return (
+                              <button
+                                key={`${structuredPoll.id}_${idx}`}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handlersRef.current.handleReactionSelect(msg.id, emoji);
+                                }}
+                                className="w-full text-left space-y-1 cursor-pointer group/poll"
+                              >
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <span className="inline-flex items-center gap-2 min-w-0 font-medium">
+                                    <span
+                                      className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                        votedByMe
+                                          ? 'bg-[#00A884] border-[#00A884] text-white'
+                                          : 'border-slate-400 dark:border-slate-500'
+                                      }`}
+                                    >
+                                      {votedByMe && <Check className="h-2.5 w-2.5" />}
+                                    </span>
+                                    <span className="truncate">{opt}</span>
+                                  </span>
+                                  <span className="text-[11px] font-semibold opacity-75 tabular-nums shrink-0">
+                                    {count}
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                                  <div
+                                    style={{ width: `${pct}%` }}
+                                    className="h-full rounded-full bg-[#00A884] transition-all duration-300"
+                                  />
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[11px] opacity-70">
+                          {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'} · Tap option to vote
+                        </p>
+                      </div>
+                    );
+                  }
+
+                  const structuredEvent =
+                    msg.kind === 'text' && !msg.decryptionError
+                      ? parseEventPayload(msg.text)
+                      : null;
+                  if (structuredEvent) {
+                    const goingCount = msg.reactions?.[EVENT_RSVP_EMOJIS.going]?.length || 0;
+                    const maybeCount = msg.reactions?.[EVENT_RSVP_EMOJIS.maybe]?.length || 0;
+                    const cantCount = msg.reactions?.[EVENT_RSVP_EMOJIS.cantGo]?.length || 0;
+                    return (
+                      <div className="min-w-[230px] max-w-[290px] rounded-xl border border-black/10 dark:border-white/15 bg-black/[0.04] dark:bg-black/25 p-3 space-y-2.5">
+                        <div className="flex items-start gap-2.5">
+                          <span className="h-10 w-10 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">
+                            <Calendar className="h-5 w-5" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold leading-snug">
+                              {structuredEvent.title}
+                            </p>
+                            <p className="text-xs opacity-80 mt-0.5">
+                              {structuredEvent.dateIso} · {structuredEvent.timeText}
+                            </p>
+                            {structuredEvent.location && (
+                              <p className="text-[11px] opacity-75 flex items-center gap-1 mt-0.5 truncate">
+                                <MapPin className="h-3 w-3 shrink-0" />
+                                <span className="truncate">{structuredEvent.location}</span>
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        {structuredEvent.description && (
+                          <p className="text-xs opacity-85 leading-snug">
+                            {structuredEvent.description}
+                          </p>
+                        )}
+                        <div className="grid grid-cols-3 gap-1.5 pt-1">
+                          {[
+                            { label: 'Going', emoji: EVENT_RSVP_EMOJIS.going, count: goingCount },
+                            { label: 'Maybe', emoji: EVENT_RSVP_EMOJIS.maybe, count: maybeCount },
+                            { label: "Can't go", emoji: EVENT_RSVP_EMOJIS.cantGo, count: cantCount },
+                          ].map((rsvp) => {
+                            const active = msg.reactions?.[rsvp.emoji]?.includes(currentUserId);
+                            return (
+                              <button
+                                key={rsvp.label}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handlersRef.current.handleReactionSelect(msg.id, rsvp.emoji);
+                                }}
+                                className={`min-h-[30px] px-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                                  active
+                                    ? 'bg-[#00A884] border-[#00A884] text-white'
+                                    : 'border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10'
+                                }`}
+                              >
+                                {rsvp.label} {rsvp.count > 0 ? `(${rsvp.count})` : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const structuredContact =
+                    msg.kind === 'text' && !msg.decryptionError
+                      ? parseContactCardPayload(msg.text)
+                      : null;
+                  if (structuredContact) {
+                    const initial = structuredContact.displayName.slice(0, 1).toUpperCase() || 'C';
+                    return (
+                      <div className="min-w-[215px] max-w-[270px] rounded-xl border border-black/10 dark:border-white/15 bg-black/[0.04] dark:bg-black/25 p-3 space-y-2.5">
+                        <div className="flex items-center gap-2.5">
+                          <span className="h-10 w-10 rounded-full bg-sky-500/20 text-sky-600 dark:text-sky-300 font-bold text-sm flex items-center justify-center shrink-0">
+                            {initial}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold truncate">
+                              {structuredContact.displayName}
+                            </p>
+                            <p className="text-[11px] opacity-75 truncate">
+                              {structuredContact.phoneNumber ||
+                                (structuredContact.username ? `@${structuredContact.username}` : 'ClearLine Contact')}
+                            </p>
+                          </div>
+                        </div>
+                        {structuredContact.uid && (canStartDirectChat || canOpenUserProfile) && (
+                          <div className="flex items-center gap-1.5 pt-1 border-t border-black/10 dark:border-white/10">
+                            {canOpenUserProfile && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handlersRef.current.onOpenUserProfile?.(structuredContact.uid!);
+                                }}
+                                className="flex-1 min-h-[32px] rounded-lg border border-black/15 dark:border-white/15 text-[11px] font-semibold cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                              >
+                                View Info
+                              </button>
+                            )}
+                            {canStartDirectChat && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const matched = peerDirectories?.[structuredContact.uid!];
+                                  if (matched) {
+                                    void handlersRef.current.onStartDirectChat?.(matched);
+                                  } else {
+                                    handlersRef.current.onOpenUserProfile?.(structuredContact.uid!);
+                                  }
+                                }}
+                                className="flex-1 min-h-[32px] rounded-lg bg-[#00A884] text-white text-[11px] font-semibold cursor-pointer hover:opacity-95"
+                              >
+                                Message
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  const sharedLoc =
+                    msg.kind === 'text' && !msg.decryptionError
+                      ? parseSharedLocationText(msg.text)
+                      : null;
+                  if (sharedLoc) {
+                    const mapUrl =
+                      sanitizeSafeExternalUrl(buildOsmMapUrl(sharedLoc.lat, sharedLoc.lng)) ||
+                      '#';
+                    const directionsUrl =
+                      sanitizeSafeExternalUrl(
+                        buildOsmDirectionsUrl(sharedLoc.lat, sharedLoc.lng)
+                      ) || mapUrl;
+                    const embedUrl = sanitizeSafeExternalUrl(
+                      buildOsmEmbedUrl(
+                        sharedLoc.lat,
+                        sharedLoc.lng,
+                        sharedLoc.accuracyMeters ? 0.009 : 0.028
+                      )
+                    );
+                    const distanceKm = viewerCoords
+                      ? computeHaversineKm(
+                          viewerCoords.lat,
+                          viewerCoords.lng,
+                          sharedLoc.lat,
+                          sharedLoc.lng
+                        )
+                      : null;
+                    return (
+                      <div
+                        className={`rounded-xl border overflow-hidden w-full min-w-[230px] sm:min-w-[270px] max-w-[320px] ${
+                          isMine
+                            ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF]'
+                            : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
+                        }`}
+                      >
+                        {embedUrl && (
+                          <div className="relative h-36 sm:h-40 w-full bg-slate-200 dark:bg-[#0B141A] border-b border-black/10 dark:border-white/10">
+                            <iframe
+                              title={`Map for ${sharedLoc.label}`}
+                              src={embedUrl}
+                              loading="lazy"
+                              className="h-full w-full border-0"
+                            />
+                            <div className="pointer-events-none absolute top-2 right-2 flex items-center gap-1">
+                              {distanceKm !== null && (
+                                <span className="rounded-full bg-[#008069]/90 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
+                                  {formatDistanceKm(distanceKm)} away
+                                </span>
+                              )}
+                              {sharedLoc.accuracyMeters && (
+                                <span className="rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-mono text-white backdrop-blur-xs">
+                                  ±{sharedLoc.accuracyMeters}m
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        <div className="p-2.5 space-y-2">
+                          <div className="flex items-start gap-2">
+                            <MapPin className="h-4 w-4 shrink-0 mt-0.5 text-[#008069] dark:text-[#00A884]" />
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold leading-snug">
+                                {renderHighlightedText(sharedLoc.label, searchQuery)}
+                              </p>
+                              <p className="font-mono text-[11px] tabular-nums mt-0.5 text-[#54656F] dark:text-[#8696A0]">
+                                {sharedLoc.lat.toFixed(4)}, {sharedLoc.lng.toFixed(4)}
+                                {sharedLoc.accuracyMeters
+                                  ? ` · ±${sharedLoc.accuracyMeters}m`
+                                  : ' · Approximate area'}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <a
+                              href={mapUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[32px] px-2.5 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              <span>Open Map</span>
+                            </a>
+                            <a
+                              href={directionsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[32px] px-2.5 rounded-lg border border-black/15 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF] hover:bg-black/5 dark:hover:bg-white/10 text-[11px] font-medium inline-flex items-center gap-1"
+                            >
+                              <Navigation className="h-3 w-3 text-[#008069] dark:text-[#00A884]" />
+                              <span>Directions</span>
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void navigator.clipboard.writeText(
+                                  `${sharedLoc.lat.toFixed(5)}, ${sharedLoc.lng.toFixed(5)}`
+                                )
+                              }
+                              className="min-h-[32px] px-2.5 rounded-lg border border-black/15 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF] hover:bg-black/5 dark:hover:bg-white/10 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Copy className="h-3 w-3" />
+                              <span>Copy</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+                  const tx = translatedMsgs[msg.id];
+                  const showingTx = Boolean(tx && !tx.showOriginal);
+                  if (editingMessageId === msg.id) {
+                    return (
+                      <div className="space-y-2 min-w-[210px]">
+                        <textarea
+                          rows={2}
+                          dir="auto"
+                          value={editingMessageText}
+                          onChange={(e) => handlersRef.current.setEditingMessageText(e.target.value)}
+                          className={`w-full rounded-xl border p-2 text-xs sm:text-sm focus:outline-none ${
+                            isMine
+                              ? 'border-black/15 dark:border-white/20 bg-white/80 dark:bg-black/25 text-[#111B21] dark:text-white'
+                              : 'border-[#E9EDEF] dark:border-[#2A3942] bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-white'
+                          }`}
+                        />
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handlersRef.current.setEditingMessageId(null);
+                              handlersRef.current.setEditingMessageText('');
+                            }}
+                            className="min-h-[28px] px-2.5 rounded-lg border border-black/15 dark:border-white/20 text-[#54656F] dark:text-[#E9EDEF] text-[11px] font-semibold cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingMessageEdit || !editingMessageText.trim()}
+                            onClick={() => void handlersRef.current.handleSaveEditedMessage(msg.id)}
+                            className="min-h-[28px] px-3 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                          >
+                            {savingMessageEdit ? 'Saving...' : 'Save'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (soloEmojis && !showingTx) {
+                    return (
+                      <AnimatedSoloEmojis
+                        emojis={soloEmojis}
+                        animated={animatedReactionsEnabled}
+                        align={isMine ? 'end' : 'start'}
+                      />
+                    );
+                  }
+                  const linkPreviews = !msg.decryptionError ? extractPreviewUrls(msg.text) : [];
+                  return (
+                    <div className="space-y-1.5">
+                      <div dir="auto" className="whitespace-pre-wrap break-words leading-relaxed">
+                        {showingTx
+                          ? renderRichMessageText(tx!.text, searchQuery, isMine)
+                          : renderRichMessageText(msg.text, searchQuery, isMine)}
+                      </div>
+                      {linkPreviews.length > 0 && (
+                        <div className="space-y-1.5 pt-1">
+                          {linkPreviews.map((link) => (
+                            <a
+                              key={link.href}
+                              href={link.href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs transition-colors ${
+                                isMine
+                                  ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF] hover:bg-black/10'
+                                  : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] hover:border-[#008069]/50'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <p className="font-semibold truncate flex items-center gap-1">
+                                  <Globe className="h-3 w-3 shrink-0 opacity-80" />
+                                  <span className="truncate">{link.host}</span>
+                                </p>
+                                {link.path && (
+                                  <p className="text-[11px] opacity-75 truncate font-mono">
+                                    {link.path}
+                                  </p>
+                                )}
+                              </div>
+                              <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                      {(tx || translatingMsgIds[msg.id]) && (
+                        <div
+                          className={`flex flex-wrap items-center justify-between gap-2 pt-1 border-t text-[11px] ${
+                            isMine
+                              ? 'border-black/10 dark:border-white/15 text-[#54656F] dark:text-[#80E5D0]'
+                              : 'border-[#E9EDEF] dark:border-[#2A3942] text-[#54656F] dark:text-[#8696A0]'
+                          }`}
+                        >
+                          {translatingMsgIds[msg.id] ? (
+                            <span className="inline-flex items-center gap-1">
+                              <Languages className="h-3 w-3 animate-pulse" />
+                              <span>{txLabels.translating}</span>
+                            </span>
+                          ) : tx ? (
+                            <>
+                              <span className="inline-flex items-center gap-1">
+                                <Languages className="h-3 w-3 shrink-0" />
+                                <span>
+                                  {showingTx
+                                    ? `${txLabels.translatedFrom} ${tx.detectedLang}`
+                                    : tx.detectedLang}
+                                </span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handlersRef.current.setTranslatedMsgs((prev) => ({
+                                    ...prev,
+                                    [msg.id]: {
+                                      ...prev[msg.id],
+                                      showOriginal: !prev[msg.id].showOriginal,
+                                    },
+                                  }))
+                                }
+                                className="font-semibold underline cursor-pointer"
+                              >
+                                {showingTx ? txLabels.showOriginal : txLabels.translate}
+                              </button>
+                            </>
+                          ) : null}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                <div
+                  className={
+                    isStandalonePhoto
+                      ? 'pointer-events-none absolute bottom-2.5 right-2.5 z-10 flex items-center gap-1 rounded-full bg-black/55 backdrop-blur-xs px-2 py-0.5 text-[10.5px] font-mono tabular-nums text-white shadow-xs'
+                      : `mt-1 flex items-center justify-end gap-1 text-[11px] font-mono tabular-nums ${
+                          isCompactMediaFrame ? 'px-2 pb-1' : ''
+                        } ${
+                          isBorderlessExpressive
+                            ? 'px-2 py-0.5 rounded-full bg-white/85 dark:bg-[#182229]/90 text-[#54656F] dark:text-[#AEBAC1] shadow-xs w-fit ml-auto'
+                            : isMine
+                            ? 'text-[#667781] dark:text-white/65'
+                            : 'text-[#667781] dark:text-[#8696A0]'
+                        }`
+                  }
+                >
+                  {(msg.editCount || 0) > 0 && (
+                    <span
+                      title={
+                        msg.lastEditedAtMs
+                          ? `Edited ${msg.editCount}× · ${new Date(msg.lastEditedAtMs).toLocaleString(locale)}`
+                          : `Edited ${msg.editCount}×`
+                      }
+                      className="font-sans text-[10px] opacity-85"
+                    >
+                      Edited {msg.editCount}× ·
+                    </span>
+                  )}
+                  {msg.expiresAtMs && msg.expiresAtMs > liveNowMs && (
+                    <span
+                      title={`Disappears ${new Date(msg.expiresAtMs).toLocaleString(locale)}`}
+                      className="inline-flex items-center gap-0.5 text-[10px] font-sans opacity-85"
+                    >
+                      <Clock className="h-2.5 w-2.5 shrink-0" />
+                      <span>{formatMessageExpiresIn(msg.expiresAtMs, liveNowMs)} ·</span>
+                    </span>
+                  )}
+                  <span>{formatMessageTime(msg.createdAtMs, locale)}</span>
+                  {isMine &&
+                    (() => {
+                      if (msg.status === 'failed') {
+                        return (
+                          <AlertCircle
+                            className="h-3.5 w-3.5 text-rose-500 shrink-0"
+                            aria-label="Failed to send"
+                          />
+                        );
+                      }
+                      if (msg.status === 'queued') {
+                        return (
+                          <Clock
+                            className="h-3 w-3 shrink-0 opacity-85"
+                            aria-label="Sending"
+                          />
+                        );
+                      }
+                      const deliveredList = msg.deliveredTo || [];
+                      const readList = msg.readBy || [];
+                      const isRead =
+                        readReceiptsEnabled &&
+                        (chatType === 'self' ||
+                          readList.some((uid) => uid !== currentUserId));
+                      const isDelivered =
+                        chatType === 'self' ||
+                        isRead ||
+                        deliveredList.some((uid) => uid !== currentUserId);
+                      if (isRead) {
+                        return (
+                          <CheckCheck
+                            className="h-4 w-4 text-[#53BDEB] shrink-0"
+                            aria-label="Read"
+                          />
+                        );
+                      }
+                      if (isDelivered) {
+                        return (
+                          <CheckCheck
+                            className="h-4 w-4 shrink-0 opacity-85"
+                            aria-label="Delivered"
+                          />
+                        );
+                      }
+                      return (
+                        <Check
+                          className="h-3.5 w-3.5 shrink-0 opacity-85"
+                          aria-label="Sent"
+                        />
+                      );
+                    })()}
+                </div>
+                {isMine && msg.status === 'failed' && (
+                  <div className="mt-1.5 pt-1.5 border-t border-rose-500/25 flex flex-wrap items-center justify-between gap-2 text-[11px] font-sans">
+                    <span className="text-rose-700 dark:text-rose-300 truncate max-w-[200px]">
+                      {msg.errorMessage || 'Failed to send'}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {handlersRef.current.onRetryFailedMessage && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handlersRef.current.onRetryFailedMessage?.(msg.id);
+                          }}
+                          className="font-semibold text-[#008069] dark:text-[#00A884] hover:underline cursor-pointer"
+                        >
+                          Retry
+                        </button>
+                      )}
+                      {handlersRef.current.onDismissFailedMessage && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handlersRef.current.onDismissFailedMessage?.(msg.id);
+                          }}
+                          className="font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+              {(msg.kind === 'image' ||
+                msg.gif ||
+                (msg.kind === 'file' &&
+                  Boolean(msg.mediaMimeType?.startsWith('video/')))) &&
+                msg.status === 'sent' &&
+                !msg.decryptionError && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handlersRef.current.onForwardMessage(msg);
+                    }}
+                    aria-label="Forward media"
+                    title="Forward"
+                    className="h-8 w-8 rounded-full bg-black/15 dark:bg-white/15 hover:bg-black/25 dark:hover:bg-white/25 text-[#54656F] dark:text-[#E9EDEF] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                  >
+                    <Forward className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              {/* Animated Emoji Reactions Row tucked smoothly beneath bubble */}
+              {reactionEntries.length > 0 && allowStickersAndReactions && (
+                <div className="-mt-1.5 pt-1 relative z-10 max-w-[85%] sm:max-w-[70%]">
+                  <AnimatedEmojiReactionsBar
+                    reactions={msg.reactions}
+                    currentUserId={currentUserId}
+                    align={isMine ? 'end' : 'start'}
+                    compact
+                    animationsEnabled={animatedReactionsEnabled}
+                    onToggleReaction={(emoji) => handlersRef.current.handleReactionSelect(msg.id, emoji)}
+                  />
+                </div>
+              )}
+            </div>
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+});
+
 export const ChatViewport: React.FC<ChatViewportProps> = ({
   chat,
   messages,
@@ -951,9 +2299,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
 
   const [pinnedMsgId, setPinnedMsgId] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [keepEmojiTrayOpen, setKeepEmojiTrayOpen] = useState(true);
   const [formatBarOpen, setFormatBarOpen] = useState(false);
   const [dictating, setDictating] = useState(false);
   const [recordingPaused, setRecordingPaused] = useState(false);
+  const [recordingLocked, setRecordingLocked] = useState(true);
+  const [micDragOffset, setMicDragOffset] = useState<{ dx: number; dy: number } | null>(null);
   const [recordingLevels, setRecordingLevels] = useState<number[]>(DEFAULT_LIVE_LEVELS);
   const [pendingVoiceNote, setPendingVoiceNote] = useState<{
     dataUrl: string;
@@ -1011,6 +2362,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     msgId: string;
     offsetX: number;
   } | null>(null);
+  const [headerPresenceRevealed, setHeaderPresenceRevealed] = useState(false);
   const touchSwipeRef = useRef<{
     msgId: string;
     startX: number;
@@ -1042,7 +2394,21 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const highlightTimerRef = useRef<number | null>(null);
   const burstTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const draftSaveTimerRef = useRef<number | null>(null);
+  const chatOpenedAtMsRef = useRef<number>(Date.now());
+  const micHoldRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startedAt: number;
+    locked: boolean;
+    cancelled: boolean;
+    active: boolean;
+    pendingAction?: 'send' | 'cancel' | null;
+  } | null>(null);
+  const micHoldCleanupRef = useRef<(() => void) | null>(null);
   const dictationRecRef = useRef<{ stop: () => void } | null>(null);
+  const msgActionHandlersRef = useRef<MessageListActionHandlers>({} as MessageListActionHandlers);
 
   const typingActiveRef = useRef(false);
   const lastTypingEmitRef = useRef(0);
@@ -1091,13 +2457,19 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
 
     if (searchOpen) return;
     if (chatChanged) {
+      chatOpenedAtMsRef.current = Date.now();
       pendingScrollToBottomChatRef.current = currentChatId;
       setIsNearBottom(true);
       setUnreadWhileScrolled(0);
       if (messages.length > 0) {
         pendingScrollToBottomChatRef.current = null;
         requestAnimationFrame(() => {
-          bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+          const el = scrollContainerRef.current;
+          if (el) {
+            el.scrollTop = el.scrollHeight;
+          } else {
+            bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+          }
         });
       }
       return;
@@ -1111,7 +2483,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       setIsNearBottom(true);
       setUnreadWhileScrolled(0);
       requestAnimationFrame(() => {
-        bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+        const el = scrollContainerRef.current;
+        if (el) {
+          el.scrollTop = el.scrollHeight;
+        } else {
+          bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+        }
       });
       return;
     }
@@ -1119,7 +2496,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       const latest = messages[messages.length - 1];
       if (isNearBottom || latest?.senderId === currentUserId) {
         setUnreadWhileScrolled(0);
-        bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+        requestAnimationFrame(() => {
+          bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        });
       } else {
         setUnreadWhileScrolled((prev) => prev + addedCount);
       }
@@ -1129,11 +2508,33 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   useEffect(() => {
     const el = composerInputRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 38), 128)}px`;
+    const raf = window.requestAnimationFrame(() => {
+      if (!text) {
+        if (el.style.height !== '38px') {
+          el.style.height = '38px';
+        }
+        return;
+      }
+      el.style.height = 'auto';
+      const targetHeight = `${Math.min(Math.max(el.scrollHeight, 38), 128)}px`;
+      if (el.style.height !== targetHeight) {
+        el.style.height = targetHeight;
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [text, chat?.id]);
 
   useEffect(() => {
+    chatOpenedAtMsRef.current = Date.now();
+    if (draftSaveTimerRef.current !== null) {
+      window.clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = null;
+    }
+    micHoldCleanupRef.current?.();
+    micHoldCleanupRef.current = null;
+    micHoldRef.current = null;
+    setMicDragOffset(null);
+    setRecordingLocked(true);
     setReplyTo(null);
     setComposerError(null);
     setScheduleOpen(false);
@@ -1438,6 +2839,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
       if (burstTimerRef.current !== null) window.clearTimeout(burstTimerRef.current);
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (draftSaveTimerRef.current !== null) window.clearTimeout(draftSaveTimerRef.current);
       if (recordTimerRef.current !== null) window.clearInterval(recordTimerRef.current);
       cleanupAudioAnalyser();
       cancelRecordingRef.current = true;
@@ -1916,17 +3318,32 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const bubblePaddingClass =
     bubbleStyle === 'compact' ? 'px-2.5 py-1.5 text-[13.5px]' : 'px-3 py-2 text-[14.2px]';
 
-  const persistDraftForChat = (draftVal: string) => {
+  const persistDraftForChat = (draftVal: string, immediate = false) => {
     if (!chat?.id || typeof localStorage === 'undefined') return;
-    try {
-      if (draftVal.trim().length > 0) {
-        localStorage.setItem(`clearline_draft_v1_${chat.id}`, draftVal);
-      } else {
-        localStorage.removeItem(`clearline_draft_v1_${chat.id}`);
+    const chatIdSnap = chat.id;
+    const writeNow = () => {
+      try {
+        if (draftVal.trim().length > 0) {
+          localStorage.setItem(`clearline_draft_v1_${chatIdSnap}`, draftVal);
+        } else {
+          localStorage.removeItem(`clearline_draft_v1_${chatIdSnap}`);
+        }
+      } catch {
+        // Ignore storage quota errors
       }
-    } catch {
-      // Ignore storage quota errors
+    };
+    if (draftSaveTimerRef.current !== null) {
+      window.clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = null;
     }
+    if (immediate || draftVal.trim().length === 0) {
+      writeNow();
+      return;
+    }
+    draftSaveTimerRef.current = window.setTimeout(() => {
+      draftSaveTimerRef.current = null;
+      writeNow();
+    }, 240);
   };
 
   const showFeedbackToast = (label: string) => {
@@ -2093,7 +3510,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = text.trim();
-    if ((!trimmed && pendingAttachments.length === 0) || !roomKeyReady || sending || maintenanceBlocked)
+    if ((!trimmed && pendingAttachments.length === 0) || !roomKeyReady || maintenanceBlocked)
       return;
     clearTypingSignal();
     setComposerError(null);
@@ -2102,11 +3519,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       const prevText = text;
       const replyId = replyTo?.id;
       setText('');
-      persistDraftForChat('');
-      setEmojiOpen(false);
+      persistDraftForChat('', true);
       setReplyTo(null);
       setScheduleOpen(false);
-      setSending(true);
       try {
         await onSendMessage({
           kind: 'text',
@@ -2115,17 +3530,23 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         });
       } catch (err) {
         setText(prevText);
-        persistDraftForChat(prevText);
+        persistDraftForChat(prevText, true);
         setComposerError(err instanceof Error ? err.message : 'Unable to encrypt and send message.');
-      } finally {
-        setSending(false);
       }
       return;
     }
 
+    if (sending) return;
     setSending(true);
     try {
       const snapshot = [...pendingAttachments];
+      setPendingAttachments([]);
+      setText('');
+      persistDraftForChat('', true);
+      setEmojiOpen(false);
+      const replyId = replyTo?.id;
+      setReplyTo(null);
+      setScheduleOpen(false);
       for (let i = 0; i < snapshot.length; i += 1) {
         const item = snapshot[i];
         setSendingProgress({ current: i + 1, total: snapshot.length });
@@ -2140,15 +3561,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           mediaWidth: item.mediaWidth,
           mediaHeight: item.mediaHeight,
           videoPosterDataUrl: item.videoPosterDataUrl,
-          replyToId: i === 0 ? replyTo?.id : undefined,
+          replyToId: i === 0 ? replyId : undefined,
         });
       }
-      setPendingAttachments([]);
-      setText('');
-      persistDraftForChat('');
-      setEmojiOpen(false);
-      setReplyTo(null);
-      setScheduleOpen(false);
     } catch (err) {
       setComposerError(err instanceof Error ? err.message : 'Unable to encrypt and send message.');
     } finally {
@@ -2158,10 +3573,13 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   };
 
   const handleSendSticker = async (sticker: StickerDefinition) => {
-    if (!roomKeyReady || sending || maintenanceBlocked || !stickersReactionsAllowed) return;
+    if (!roomKeyReady || maintenanceBlocked || !stickersReactionsAllowed) return;
     clearTypingSignal();
     setComposerError(null);
-    setSending(true);
+    const replyId = replyTo?.id;
+    setReplyTo(null);
+    setScheduleOpen(false);
+    if (!keepEmojiTrayOpen) setEmojiOpen(false);
     try {
       await onSendMessage({
         kind: 'text',
@@ -2171,23 +3589,21 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           packId: sticker.packId,
           label: sticker.label,
         },
-        replyToId: replyTo?.id,
+        replyToId: replyId,
       });
-      setEmojiOpen(false);
-      setReplyTo(null);
-      setScheduleOpen(false);
     } catch (err) {
       setComposerError(err instanceof Error ? err.message : 'Unable to send encrypted sticker.');
-    } finally {
-      setSending(false);
     }
   };
 
   const handleSendGif = async (gif: GifDefinition) => {
-    if (!roomKeyReady || sending || maintenanceBlocked || !stickersReactionsAllowed) return;
+    if (!roomKeyReady || maintenanceBlocked || !stickersReactionsAllowed) return;
     clearTypingSignal();
     setComposerError(null);
-    setSending(true);
+    const replyId = replyTo?.id;
+    setReplyTo(null);
+    setScheduleOpen(false);
+    if (!keepEmojiTrayOpen) setEmojiOpen(false);
     try {
       await onSendMessage({
         kind: 'text',
@@ -2197,36 +3613,29 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           title: gif.title,
           category: gif.category,
         },
-        replyToId: replyTo?.id,
+        replyToId: replyId,
       });
-      setEmojiOpen(false);
-      setReplyTo(null);
-      setScheduleOpen(false);
     } catch (err) {
       setComposerError(err instanceof Error ? err.message : 'Unable to send animated GIF.');
-    } finally {
-      setSending(false);
     }
   };
 
   const handleSendAnimatedEmoji = async (emojiText: string) => {
-    if (!roomKeyReady || sending || maintenanceBlocked || !emojiText.trim()) return;
+    if (!roomKeyReady || maintenanceBlocked || !emojiText.trim()) return;
     clearTypingSignal();
     setComposerError(null);
-    setSending(true);
+    const replyId = replyTo?.id;
+    setReplyTo(null);
+    setScheduleOpen(false);
+    if (!keepEmojiTrayOpen) setEmojiOpen(false);
     try {
       await onSendMessage({
         kind: 'text',
         text: emojiText.trim(),
-        replyToId: replyTo?.id,
+        replyToId: replyId,
       });
-      setEmojiOpen(false);
-      setReplyTo(null);
-      setScheduleOpen(false);
     } catch (err) {
       setComposerError(err instanceof Error ? err.message : 'Unable to send animated emoji.');
-    } finally {
-      setSending(false);
     }
   };
 
@@ -2281,21 +3690,18 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   };
 
   const handleSmartReplySend = async (suggestion: string) => {
-    if (!roomKeyReady || sending || maintenanceBlocked || !smartReplyTarget) return;
+    if (!roomKeyReady || maintenanceBlocked || !smartReplyTarget) return;
     clearTypingSignal();
     setComposerError(null);
-    setSending(true);
+    setReplyTo(null);
     try {
       await onSendMessage({
         kind: 'text',
         text: suggestion,
         replyToId: smartReplyTarget.id,
       });
-      setReplyTo(null);
     } catch (err) {
       setComposerError(err instanceof Error ? err.message : 'Unable to send smart reply.');
-    } finally {
-      setSending(false);
     }
   };
 
@@ -2368,6 +3774,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const handleReactionSelect = async (messageId: string, emoji: string) => {
     const targetMsg = messageMap.get(messageId);
     const alreadyReacted = Boolean(targetMsg?.reactions?.[emoji]?.includes(currentUserId));
+    if (!alreadyReacted) {
+      playReactionPop();
+    }
     if (!alreadyReacted && animatedReactionsEnabled) {
       setReactionBurst({ msgId: messageId, emoji, seq: Date.now() });
       if (burstTimerRef.current !== null) {
@@ -2788,10 +4197,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     }
   };
 
-  const startVoiceRecording = async () => {
+  const startVoiceRecording = async (opts?: { locked?: boolean }) => {
     if (!voiceNotesAllowed || recording) return;
+    const startLocked = opts?.locked ?? true;
     setComposerError(null);
     setPendingVoiceNote(null);
+    setRecordingLocked(startLocked);
     cancelRecordingRef.current = false;
     previewOnStopRef.current = false;
     recordingPausedRef.current = false;
@@ -2811,6 +4222,16 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           channelCount: { ideal: 1 },
         },
       });
+      if (cancelRecordingRef.current || micHoldRef.current?.cancelled || micHoldRef.current?.pendingAction === 'cancel') {
+        stream.getTracks().forEach((t) => t.stop());
+        micHoldCleanupRef.current?.();
+        micHoldCleanupRef.current = null;
+        micHoldRef.current = null;
+        setMicDragOffset(null);
+        setRecording(false);
+        setRecordingLocked(true);
+        return;
+      }
       recordingStreamRef.current = stream;
 
       // Live audio frequency visualizer while recording + waveform capture
@@ -2897,6 +4318,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         }
         const capturedWaveform = normalizeWaveformBars(recordedWaveformSamplesRef.current, 22);
         const durationSec = Math.max(1, recordingSecondsRef.current);
+        const replyId = replyTo?.id;
         try {
           const dataUrl = await readBlobAsDataUrl(blob);
           if (dataUrl.length > 4_750_000) {
@@ -2912,7 +4334,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             });
             return;
           }
-          setSending(true);
+          setReplyTo(null);
           const ext = resolvedMime.includes('mp4') ? 'm4a' : resolvedMime.includes('ogg') ? 'ogg' : 'webm';
           await onSendMessage({
             kind: 'audio',
@@ -2923,20 +4345,18 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             mediaSize: blob.size,
             mediaDurationSec: durationSec,
             waveform: capturedWaveform,
-            replyToId: replyTo?.id,
+            replyToId: replyId,
           });
-          setReplyTo(null);
         } catch (err) {
           setComposerError(err instanceof Error ? err.message : 'Failed to process voice note.');
-        } finally {
-          setSending(false);
         }
       };
 
       recordingSecondsRef.current = 0;
       setRecordingSeconds(0);
-      recorder.start(250);
+      recorder.start(160);
       setRecording(true);
+      playVoiceRecordTone('start');
       if (canSendTyping && !maintenanceBlocked && roomKeyReady && chat.type !== 'self') {
         onTypingActivity(true, 'recording');
         recordingPingTimerRef.current = window.setInterval(() => {
@@ -2951,8 +4371,19 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           setRecordingSeconds(recordingSecondsRef.current);
         }
       }, 1000);
+      if (micHoldRef.current?.pendingAction === 'send') {
+        window.setTimeout(() => {
+          if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+            stopVoiceRecording('send');
+          }
+        }, 180);
+      }
     } catch {
       cleanupAudioAnalyser();
+      micHoldCleanupRef.current?.();
+      micHoldCleanupRef.current = null;
+      micHoldRef.current = null;
+      setMicDragOffset(null);
       setComposerError('Microphone access is required to record encrypted voice notes.');
     }
   };
@@ -2980,6 +4411,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const stopVoiceRecording = (mode: 'cancel' | 'send' | 'preview') => {
     cancelRecordingRef.current = mode === 'cancel';
     previewOnStopRef.current = mode === 'preview';
+    if (mode === 'cancel') {
+      playVoiceRecordTone('cancel');
+    }
     if (recordTimerRef.current !== null) {
       window.clearInterval(recordTimerRef.current);
       recordTimerRef.current = null;
@@ -2988,40 +4422,135 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     if (canSendTyping && chat.type !== 'self') {
       onTypingActivity(false, 'typing');
     }
+    micHoldCleanupRef.current?.();
+    micHoldCleanupRef.current = null;
+    micHoldRef.current = null;
+    setMicDragOffset(null);
     setRecording(false);
     setRecordingPaused(false);
+    setRecordingLocked(true);
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
     }
   };
 
+  const startMicHoldGesture = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!roomKeyReady || !voiceNotesAllowed || e.button > 0) return;
+    micHoldCleanupRef.current?.();
+    const pointerId = e.pointerId;
+    micHoldRef.current = {
+      pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startedAt: Date.now(),
+      locked: false,
+      cancelled: false,
+      active: true,
+      pendingAction: null,
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onWindowPointerMove);
+      window.removeEventListener('pointerup', onWindowPointerUp);
+      window.removeEventListener('pointercancel', onWindowPointerCancel);
+      if (micHoldCleanupRef.current === cleanup) {
+        micHoldCleanupRef.current = null;
+      }
+    };
+
+    const onWindowPointerMove = (ev: PointerEvent) => {
+      const hold = micHoldRef.current;
+      if (!hold || !hold.active || hold.pointerId !== ev.pointerId || hold.locked || hold.cancelled) {
+        return;
+      }
+      const dx = ev.clientX - hold.startX;
+      const dy = ev.clientY - hold.startY;
+      setMicDragOffset({
+        dx: Math.max(-110, Math.min(0, dx)),
+        dy: Math.max(-85, Math.min(0, dy)),
+      });
+      if (dx <= -78) {
+        hold.cancelled = true;
+        hold.active = false;
+        hold.pendingAction = 'cancel';
+        cleanup();
+        stopVoiceRecording('cancel');
+        showFeedbackToast('Voice note cancelled');
+      } else if (dy <= -52) {
+        hold.locked = true;
+        setRecordingLocked(true);
+        setMicDragOffset(null);
+        playVoiceRecordTone('lock');
+      }
+    };
+
+    const onWindowPointerUp = (ev: PointerEvent) => {
+      const hold = micHoldRef.current;
+      if (!hold || hold.pointerId !== ev.pointerId) return;
+      cleanup();
+      setMicDragOffset(null);
+      if (!hold.active) return;
+      const heldMs = Date.now() - hold.startedAt;
+      hold.active = false;
+      if (hold.cancelled || hold.locked) return;
+      if (heldMs < 320) {
+        hold.locked = true;
+        setRecordingLocked(true);
+        playVoiceRecordTone('lock');
+      } else if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        stopVoiceRecording('send');
+      } else {
+        hold.pendingAction = 'send';
+      }
+    };
+
+    const onWindowPointerCancel = (ev: PointerEvent) => {
+      const hold = micHoldRef.current;
+      if (!hold || hold.pointerId !== ev.pointerId) return;
+      cleanup();
+      setMicDragOffset(null);
+      if (hold.active && !hold.locked) {
+        hold.cancelled = true;
+        hold.active = false;
+        hold.pendingAction = 'cancel';
+        stopVoiceRecording('cancel');
+      }
+    };
+
+    micHoldCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onWindowPointerMove, { passive: true });
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerCancel);
+    void startVoiceRecording({ locked: false });
+  };
+
   const sendPendingVoiceNote = async () => {
-    if (!pendingVoiceNote || !roomKeyReady || sending) return;
-    setSending(true);
+    if (!pendingVoiceNote || !roomKeyReady) return;
+    const note = pendingVoiceNote;
+    const replyId = replyTo?.id;
     setComposerError(null);
+    setPendingVoiceNote(null);
+    setReplyTo(null);
     try {
-      const ext = pendingVoiceNote.mimeType.includes('mp4')
+      const ext = note.mimeType.includes('mp4')
         ? 'm4a'
-        : pendingVoiceNote.mimeType.includes('ogg')
+        : note.mimeType.includes('ogg')
         ? 'ogg'
         : 'webm';
       await onSendMessage({
         kind: 'audio',
-        text: `Voice note (${pendingVoiceNote.durationSec}s)`,
-        mediaDataUrl: pendingVoiceNote.dataUrl,
-        mediaMimeType: pendingVoiceNote.mimeType,
+        text: `Voice note (${note.durationSec}s)`,
+        mediaDataUrl: note.dataUrl,
+        mediaMimeType: note.mimeType,
         mediaName: `voice-note-${Date.now()}.${ext}`,
-        mediaSize: pendingVoiceNote.size,
-        mediaDurationSec: pendingVoiceNote.durationSec,
-        waveform: pendingVoiceNote.waveform,
-        replyToId: replyTo?.id,
+        mediaSize: note.size,
+        mediaDurationSec: note.durationSec,
+        waveform: note.waveform,
+        replyToId: replyId,
       });
-      setPendingVoiceNote(null);
-      setReplyTo(null);
     } catch (err) {
+      setPendingVoiceNote(note);
       setComposerError(err instanceof Error ? err.message : 'Failed to send voice note.');
-    } finally {
-      setSending(false);
     }
   };
 
@@ -3036,6 +4565,39 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   );
 
   const messageMap = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
+  const txLabels = useMemo(
+    () => ({
+      translating: t('translating'),
+      translatedFrom: t('translatedFrom'),
+      showOriginal: t('showOriginal'),
+      translate: t('translate'),
+    }),
+    [t]
+  );
+  msgActionHandlersRef.current = {
+    setSwipeReplyState,
+    activateReply,
+    handleReactionSelect,
+    handleMessageBubbleClick,
+    handleMessageBubbleContextMenu,
+    openMessageOptionsMenu,
+    onOpenUserProfile,
+    scrollToMessage,
+    onRetryMediaChunks,
+    setLightboxImage,
+    setLightboxVideo,
+    setQueuedAutoPlay,
+    setPreviewDocument,
+    setLightboxGif,
+    onStartDirectChat,
+    setEditingMessageId,
+    setEditingMessageText,
+    handleSaveEditedMessage,
+    setTranslatedMsgs,
+    onRetryFailedMessage,
+    onDismissFailedMessage,
+    onForwardMessage,
+  };
   const chatDisplayTitle = useMemo(
     () =>
       resolveChatDisplayTitle(chat, currentUserId, {
@@ -3071,11 +4633,33 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     return km < 1 ? `${Math.max(1, Math.round(km * 1000))} m` : `${km.toFixed(km < 10 ? 2 : 1)} km`;
   })();
 
+  const activeChatIdValue = chat?.id;
+  const activeChatType = chat?.type;
+
+  useEffect(() => {
+    if (!activeChatIdValue || activeChatType !== 'direct') {
+      setHeaderPresenceRevealed(true);
+      return;
+    }
+    setHeaderPresenceRevealed(false);
+    const timer = window.setTimeout(() => {
+      setHeaderPresenceRevealed(true);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [activeChatIdValue, activeChatType]);
+
   const headerTargetUid =
     chat.type === 'direct'
       ? peerEntry?.uid || chat.memberUids.find((u) => u !== currentUserId)
       : chat.type === 'self'
       ? currentUserId
+      : undefined;
+
+  const headerAvatarEntry =
+    chat.type === 'direct'
+      ? peerEntry
+      : chat.type === 'self'
+      ? peerDirectories?.[currentUserId]
       : undefined;
 
   const headerPresence: 'online' | 'away' | 'offline' | undefined = !peerOnlineStatusLabel
@@ -3085,6 +4669,15 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     : peerOnlineStatusLabel.toLowerCase().startsWith('away')
     ? 'away'
     : 'offline';
+
+  const effectiveHeaderStatusLabel =
+    chat.type === 'direct' &&
+    peerOnlineStatusLabel &&
+    !headerPresenceRevealed &&
+    !typingLabel &&
+    !recordingLabel
+      ? undefined
+      : peerOnlineStatusLabel || undefined;
 
   return (
     <section
@@ -3162,8 +4755,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           >
             <div className="relative h-10 w-10 shrink-0">
               <ProfileAvatar
-                avatarDataUrl={peerEntry?.avatarDataUrl}
-                photoURL={peerEntry?.photoURL}
+                avatarDataUrl={headerAvatarEntry?.avatarDataUrl}
+                photoURL={headerAvatarEntry?.photoURL}
                 displayName={chatDisplayTitle}
                 className="h-10 w-10 rounded-full border border-[#D1D7DB] dark:border-[#2A3942]"
                 textClassName="text-xs font-semibold"
@@ -3193,10 +4786,10 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   />
                 )}
               </div>
-              <div className="min-w-0 truncate leading-tight">
+              <div className="min-w-0 truncate leading-tight min-h-[16px] flex items-center">
                 <AnimatedPresenceStatus
-                  presence={headerPresence}
-                  statusLabel={peerOnlineStatusLabel || undefined}
+                  presence={effectiveHeaderStatusLabel ? headerPresence : undefined}
+                  statusLabel={effectiveHeaderStatusLabel}
                   isRecording={Boolean(recordingLabel)}
                   recordingText={recordingLabel || undefined}
                   isTyping={Boolean(typingLabel)}
@@ -3207,7 +4800,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                       ? 'Message yourself · Private notes'
                       : chat.type === 'group'
                       ? `${chat.memberUids.length} participant${chat.memberUids.length === 1 ? '' : 's'}`
-                      : 'Tap here for contact & safety info'
+                      : 'tap here for contact info'
                   }
                 />
               </div>
@@ -4010,1212 +5603,49 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             </div>
           )}
 
-          {messages.map((msg, index) => {
-            const isMine = msg.senderId === currentUserId;
-            const replied = msg.replyToId ? messageMap.get(msg.replyToId) : undefined;
-            const prevMsg = index > 0 ? messages[index - 1] : null;
-            const showDayDivider =
-              !prevMsg ||
-              new Date(prevMsg.createdAtMs).toDateString() !==
-                new Date(msg.createdAtMs).toDateString();
-            const isGroupedWithPrev = Boolean(
-              prevMsg &&
-                !showDayDivider &&
-                prevMsg.senderId === msg.senderId &&
-                msg.createdAtMs - prevMsg.createdAtMs < 180_000
-            );
-
-            const reactionEntries = msg.reactions
-              ? Object.entries(msg.reactions).filter(([, uids]) => uids && uids.length > 0)
-              : [];
-            const soloEmojis =
-              msg.kind === 'text' &&
-              !msg.sticker &&
-              !msg.decryptionError &&
-              editingMessageId !== msg.id
-                ? parseSoloEmojiMessage(msg.text)
-                : null;
-            const isTranslationShown = Boolean(
-              translatedMsgs[msg.id] && !translatedMsgs[msg.id]?.showOriginal
-            );
-            const isBorderlessExpressive = Boolean(
-              (msg.sticker && !msg.decryptionError && !replied) ||
-                (soloEmojis && !replied && !isTranslationShown)
-            );
-            const isMenuSelected = selectedMessageMenu?.msg.id === msg.id;
-            const isHighlighted =
-              highlightedMsgId === msg.id || activeMatchId === msg.id || isMenuSelected;
-            const swipeOffset = swipeReplyState?.msgId === msg.id ? swipeReplyState.offsetX : 0;
-
-            const isStandalonePhoto = Boolean(
-              msg.kind === 'image' &&
-                msg.mediaDataUrl &&
-                !msg.decryptionError &&
-                !replied &&
-                !msg.forwarded &&
-                (!msg.text || msg.text.trim() === (msg.mediaName || '').trim()) &&
-                msg.status !== 'failed'
-            );
-            const hasVideoPlayer = Boolean(
-              msg.kind === 'file' &&
-                msg.mediaDataUrl &&
-                !msg.decryptionError &&
-                (msg.mediaMimeType?.startsWith('video/') ||
-                  msg.mediaDataUrl.startsWith('data:video/'))
-            );
-            const isCompactMediaFrame = isStandalonePhoto || (hasVideoPlayer && !replied && !msg.forwarded);
-            const showCornerTail = !isGroupedWithPrev && !isBorderlessExpressive;
-
-            return (
-              <React.Fragment key={msg.id}>
-                {showDayDivider && (
-                  <div className="sticky top-2 z-20 flex justify-center py-2 pointer-events-none">
-                    <span className="rounded-lg bg-white/95 dark:bg-[#182229]/95 px-3 py-1 text-[11.5px] font-medium text-[#54656F] dark:text-[#8696A0] shadow-[0_1px_1px_rgba(11,20,26,0.13)] backdrop-blur-xs">
-                      {formatDayDivider(msg.createdAtMs, locale)}
-                    </span>
-                  </div>
-                )}
-
-                <div
-                  ref={(el) => {
-                    messageRefs.current[msg.id] = el;
-                  }}
-                  onTouchStart={(e) => {
-                    if (e.touches.length !== 1) return;
-                    touchSwipeRef.current = {
-                      msgId: msg.id,
-                      startX: e.touches[0].clientX,
-                      startY: e.touches[0].clientY,
-                    };
-                  }}
-                  onTouchMove={(e) => {
-                    const active = touchSwipeRef.current;
-                    if (!active || active.msgId !== msg.id || e.touches.length !== 1) return;
-                    const dx = e.touches[0].clientX - active.startX;
-                    const dy = e.touches[0].clientY - active.startY;
-                    if (dx > 12 && dx > Math.abs(dy) * 1.4) {
-                      setSwipeReplyState({
-                        msgId: msg.id,
-                        offsetX: Math.min(72, Math.round(dx * 0.7)),
-                      });
-                    }
-                  }}
-                  onTouchEnd={() => {
-                    if (swipeReplyState?.msgId === msg.id && swipeReplyState.offsetX >= 38) {
-                      activateReply(msg);
-                    }
-                    touchSwipeRef.current = null;
-                    setSwipeReplyState(null);
-                  }}
-                  onTouchCancel={() => {
-                    touchSwipeRef.current = null;
-                    setSwipeReplyState(null);
-                  }}
-                  style={
-                    swipeOffset > 0
-                      ? { transform: `translateX(${swipeOffset}px)`, transition: 'none' }
-                      : { transition: 'transform 160ms ease-out' }
-                  }
-                  className={`group relative flex flex-col px-2 ${
-                    isGroupedWithPrev
-                      ? bubbleStyle === 'compact'
-                        ? 'mt-[2px]'
-                        : 'mt-[3px]'
-                      : bubbleStyle === 'compact'
-                      ? 'mt-2'
-                      : 'mt-2.5'
-                  } ${isMine ? 'items-end' : 'items-start'}`}
-                >
-                  {swipeOffset > 14 && (
-                    <span
-                      aria-hidden="true"
-                      className={`absolute left-1 top-1/2 -translate-y-1/2 -translate-x-7 h-8 w-8 rounded-full flex items-center justify-center shadow-sm transition-colors ${
-                        swipeOffset >= 38
-                          ? 'bg-[#008069] dark:bg-[#00A884] text-white scale-105'
-                          : 'bg-black/25 dark:bg-white/20 text-white'
-                      }`}
-                    >
-                      <Reply className="h-4 w-4" />
-                    </span>
-                  )}
-                  <div className={`flex items-center gap-2 max-w-full ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
-                  <div
-                    onClick={(e) => handleMessageBubbleClick(e, msg)}
-                    onDoubleClick={(e) => {
-                      if (
-                        editingMessageId === msg.id ||
-                        workspaceSettings.allowStickersAndReactions === false ||
-                        maintenanceBlocked
-                      ) {
-                        return;
-                      }
-                      const target = e.target as HTMLElement | null;
-                      if (target?.closest('a, button, input, textarea, video, audio')) return;
-                      e.stopPropagation();
-                      void handleReactionSelect(msg.id, '❤️');
-                    }}
-                    onContextMenu={(e) => handleMessageBubbleContextMenu(e, msg)}
-                    className={`relative max-w-[86%] sm:max-w-[68%] ${
-                      isBorderlessExpressive
-                        ? 'bg-transparent p-1 shadow-none'
-                        : `${bubbleRadiusClass} ${
-                            isCompactMediaFrame ? 'p-1 text-[14.2px]' : bubblePaddingClass
-                          } shadow-[0_1px_0.5px_rgba(11,20,26,0.14)] ${
-                            isMine
-                              ? `bg-[#D9FDD3] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] ${
-                                  isGroupedWithPrev ? '' : 'rounded-tr-none'
-                                }`
-                              : `bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] ${
-                                  isGroupedWithPrev ? '' : 'rounded-tl-none'
-                                }`
-                          }`
-                    } transition-shadow ${
-                      editingMessageId === msg.id ? '' : 'cursor-pointer'
-                    } ${
-                      isMenuSelected
-                        ? 'ring-2 ring-[#00A884] ring-offset-2 dark:ring-offset-[#0B141A]'
-                        : isHighlighted
-                        ? 'ring-2 ring-amber-400 ring-offset-2 dark:ring-offset-[#0B141A]'
-                        : ''
-                    }`}
-                  >
-                    {showCornerTail && (
-                      <svg
-                        aria-hidden="true"
-                        viewBox="0 0 8 13"
-                        width="8"
-                        height="13"
-                        className={`pointer-events-none absolute top-0 ${
-                          isMine
-                            ? '-right-[7px] text-[#D9FDD3] dark:text-[#005C4B]'
-                            : '-left-[7px] text-white dark:text-[#202C33]'
-                        }`}
-                      >
-                        {isMine ? (
-                          <path
-                            fill="currentColor"
-                            d="M5.188 1H0v11.193l6.467-8.625C7.526 2.156 6.958 1 5.188 1z"
-                          />
-                        ) : (
-                          <path
-                            fill="currentColor"
-                            d="M1.533 3.568L8 12.193V1H2.812C1.042 1 .474 2.156 1.533 3.568z"
-                          />
-                        )}
-                      </svg>
-                    )}
-                    {editingMessageId !== msg.id && (
-                      <div
-                        className={`hidden sm:flex items-center gap-0.5 absolute -top-8 z-20 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-all duration-150 ${
-                          isMine ? 'right-0' : 'left-0'
-                        }`}
-                      >
-                        {workspaceSettings.allowStickersAndReactions !== false &&
-                          !maintenanceBlocked &&
-                          msg.status === 'sent' && (
-                            <div className="flex items-center gap-0.5 rounded-full border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-[#182229]/95 px-1.5 py-0.5 shadow-lg backdrop-blur-xs">
-                              {['👍', '❤️', '😂', '🔥', '🎉'].map((quickEmoji) => {
-                                const already = msg.reactions?.[quickEmoji]?.includes(currentUserId);
-                                return (
-                                  <button
-                                    key={quickEmoji}
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void handleReactionSelect(msg.id, quickEmoji);
-                                    }}
-                                    aria-label={`React with ${quickEmoji}`}
-                                    className={`h-6 w-6 flex items-center justify-center rounded-full text-sm transition-transform hover:scale-125 active:scale-90 cursor-pointer ${
-                                      already ? 'bg-[#00A884]/20 ring-1 ring-[#00A884]/50' : ''
-                                    }`}
-                                  >
-                                    {quickEmoji}
-                                  </button>
-                                );
-                              })}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openMessageOptionsMenu(
-                                    msg,
-                                    e.currentTarget.closest('[data-msg-bubble]') ||
-                                      e.currentTarget.parentElement?.parentElement?.parentElement ||
-                                      null
-                                  );
-                                }}
-                                aria-label="More reactions"
-                                title="More reactions & actions"
-                                className="h-6 w-6 flex items-center justify-center rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                              >
-                                <SmilePlus className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openMessageOptionsMenu(
-                              msg,
-                              e.currentTarget.parentElement?.parentElement || null
-                            );
-                          }}
-                          aria-label="Message options"
-                          title="Message options"
-                          className="h-7 w-7 flex items-center justify-center rounded-full border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-[#182229]/95 text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white cursor-pointer shadow-md"
-                        >
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    )}
-                    <MessageReactionBurst
-                      visible={reactionBurst?.msgId === msg.id}
-                      emoji={reactionBurst?.msgId === msg.id ? reactionBurst.emoji : '❤️'}
-                      burstKey={reactionBurst?.msgId === msg.id ? reactionBurst.seq : 'idle'}
-                    />
-                    {msg.forwarded && (
-                      <p
-                        className={`mb-1 flex items-center gap-1 text-[11px] italic ${
-                          isMine ? 'text-[#54656F] dark:text-[#8696A0]' : 'text-[#54656F] dark:text-[#8696A0]'
-                        }`}
-                      >
-                        <Forward className="h-3 w-3 shrink-0" />
-                        <span>Forwarded</span>
-                      </p>
-                    )}
-
-                    {!isMine && chat.type === 'group' && !isGroupedWithPrev && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenUserProfile?.(msg.senderId)}
-                        disabled={!onOpenUserProfile}
-                        className="text-[11px] font-semibold text-[#008069] dark:text-[#00A884] mb-1 hover:underline cursor-pointer disabled:cursor-default inline-flex items-center gap-1 text-left max-w-full"
-                      >
-                        <span className="truncate">
-                          {resolveSenderDisplayName(
-                            msg.senderId,
-                            msg.senderName,
-                            currentUserId,
-                            peerDirectories,
-                            currentUserName
-                          )}
-                        </span>
-                        {peerDirectories?.[msg.senderId]?.verifiedBadge && (
-                          <VerifiedBadge size="xs" />
-                        )}
-                      </button>
-                    )}
-
-                    {replied && (
-                      <button
-                        type="button"
-                        onClick={() => scrollToMessage(replied.id)}
-                        className={`w-full text-left mb-2 rounded-lg border-l-4 px-2.5 py-1.5 text-xs transition-opacity hover:opacity-90 cursor-pointer ${
-                          isMine
-                            ? 'border-[#008069] dark:border-[#00A884] bg-black/[0.06] dark:bg-black/25 text-[#111B21] dark:text-[#E9EDEF]'
-                            : 'border-[#008069] dark:border-[#00A884] bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-[#E9EDEF]'
-                        }`}
-                      >
-                        <p className="font-semibold text-[11px] text-[#008069] dark:text-[#00A884]">
-                          {resolveSenderDisplayName(
-                            replied.senderId,
-                            replied.senderName,
-                            currentUserId,
-                            peerDirectories,
-                            currentUserName
-                          )}
-                        </p>
-                        <p dir="auto" className="truncate opacity-80">
-                          {replied.text}
-                        </p>
-                      </button>
-                    )}
-
-                    {msg.kind !== 'text' &&
-                      !msg.mediaDataUrl &&
-                      !msg.decryptionError &&
-                      (msg.chunkCount || 0) > 0 && (
-                        <div
-                          className={`mb-1.5 rounded-xl px-3 py-2 text-xs border flex items-center justify-between gap-2 ${
-                            isMine
-                              ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF]'
-                              : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#54656F] dark:text-[#8696A0]'
-                          }`}
-                        >
-                          <span className="inline-flex items-center gap-1.5 min-w-0">
-                            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0 text-[#00A884]" />
-                            <span className="truncate">
-                              Loading {msg.chunkCount} encrypted media chunks...
-                            </span>
-                          </span>
-                          {onRetryMediaChunks && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onRetryMediaChunks(msg.id);
-                              }}
-                              className="min-h-[26px] px-2 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white text-[11px] font-semibold shrink-0 hover:opacity-90 cursor-pointer"
-                            >
-                              Retry
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                    {msg.kind === 'image' && msg.mediaDataUrl && (() => {
-                      const safeImgSrc = sanitizeSafeImageSrc(msg.mediaDataUrl);
-                      if (!safeImgSrc) return null;
-                      const hasCaption = Boolean(
-                        msg.text && msg.text.trim() !== (msg.mediaName || '').trim()
-                      );
-                      return (
-                        <div className={isStandalonePhoto ? '' : 'mb-1.5 space-y-1.5'}>
-                          <div className="relative group/img inline-block max-w-full">
-                            <button
-                              type="button"
-                              onClick={() => setLightboxImage(safeImgSrc)}
-                              className="block overflow-hidden rounded-[9px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A884]"
-                            >
-                              <img
-                                src={safeImgSrc}
-                                alt={msg.mediaName || 'Encrypted shared photo'}
-                                referrerPolicy="no-referrer"
-                                className="max-h-72 w-auto max-w-full object-cover rounded-[9px]"
-                              />
-                            </button>
-                            {msg.mediaWidth && msg.mediaHeight && (
-                              <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/55 backdrop-blur-xs px-1.5 py-0.5 text-[10px] font-mono text-white opacity-0 group-hover/img:opacity-100 transition-opacity">
-                                {msg.mediaWidth}×{msg.mediaHeight}
-                              </span>
-                            )}
-                          </div>
-                          {hasCaption && (
-                            <p
-                              dir="auto"
-                              className={`whitespace-pre-wrap break-words leading-relaxed ${
-                                isCompactMediaFrame ? 'px-2 pt-1.5' : ''
-                              }`}
-                            >
-                              {renderRichMessageText(msg.text, searchQuery, isMine)}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {msg.kind === 'audio' && msg.mediaDataUrl && (
-                      <VoiceMessagePlayer
-                        src={msg.mediaDataUrl}
-                        isMine={isMine}
-                        messageId={msg.id}
-                        mediaName={msg.mediaName}
-                        waveform={msg.waveform}
-                        durationSec={msg.mediaDurationSec}
-                        languageName={getLocaleOption(readingLocale)?.englishName}
-                        senderName={resolveSenderDisplayName(
-                          msg.senderId,
-                          msg.senderName,
-                          currentUserId,
-                          peerDirectories,
-                          currentUserName
-                        )}
-                        senderPhotoUrl={
-                          !isMine && peerEntry?.uid === msg.senderId
-                            ? peerEntry.avatarDataUrl || peerEntry.photoURL
-                            : undefined
-                        }
-                        defaultPlaybackSpeed={voicePlaybackSpeed}
-                        autoPlayTrigger={
-                          queuedAutoPlay?.msgId === msg.id ? queuedAutoPlay.nonce : 0
-                        }
-                        onPlaybackEnded={() => {
-                          if (!voiceAutoPlayNext) return;
-                          const nextAudio = messages
-                            .slice(index + 1)
-                            .find((cand) => cand.kind === 'audio' && cand.mediaDataUrl);
-                          if (nextAudio) {
-                            setQueuedAutoPlay((prev) => ({
-                              msgId: nextAudio.id,
-                              nonce: (prev?.nonce || 0) + 1,
-                            }));
-                          }
-                        }}
-                      />
-                    )}
-
-                    {msg.kind === 'file' && msg.mediaDataUrl && (() => {
-                      const isVid = Boolean(
-                        msg.mediaMimeType?.startsWith('video/') ||
-                          msg.mediaDataUrl.startsWith('data:video/')
-                      );
-                      const docBadge = getDocumentBadgeMeta(msg.mediaName, msg.mediaMimeType);
-                      const docPreviewMode = isVid
-                        ? null
-                        : isPreviewableDocument(msg.mediaName, msg.mediaMimeType);
-                      const durLabel = formatMediaDuration(msg.mediaDurationSec);
-                      const uploadProg =
-                        msg.status === 'queued' ? chunkUploadProgress?.[msg.id] : undefined;
-                      const uploadPct = uploadProg && uploadProg.total > 0
-                        ? Math.min(100, Math.round((uploadProg.completed / uploadProg.total) * 100))
-                        : null;
-                      return (
-                        <div className="mb-1.5 space-y-1.5">
-                          {isVid ? (
-                            <div className="relative overflow-hidden rounded-xl bg-black border border-black/15 dark:border-white/10">
-                              <video
-                                controls
-                                playsInline
-                                preload="metadata"
-                                poster={msg.videoPosterDataUrl}
-                                src={msg.mediaDataUrl}
-                                className="max-h-72 w-full rounded-xl bg-black object-contain"
-                              />
-                              <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-1.5 rounded-md bg-black/70 backdrop-blur-xs px-2 py-0.5 text-[10px] font-mono text-white">
-                                <Video className="h-3 w-3 text-[#25D366]" />
-                                {durLabel && <span>{durLabel}</span>}
-                                {durLabel && msg.mediaSize ? <span>·</span> : null}
-                                {msg.mediaSize ? <span>{formatBytes(msg.mediaSize)}</span> : null}
-                              </div>
-                              <div className="absolute top-2 right-2 flex items-center gap-1.5">
-                                <a
-                                  href={msg.mediaDataUrl}
-                                  download={msg.mediaName || 'clearline-video.mp4'}
-                                  onClick={(e) => e.stopPropagation()}
-                                  aria-label={`Download ${msg.mediaName || 'video'}`}
-                                  title="Save video"
-                                  className="h-8 w-8 rounded-lg bg-black/70 text-white hover:bg-black/90 flex items-center justify-center"
-                                >
-                                  <Download className="h-3.5 w-3.5" />
-                                </a>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setLightboxVideo({
-                                      src: msg.mediaDataUrl!,
-                                      name: msg.mediaName,
-                                      poster: msg.videoPosterDataUrl,
-                                    });
-                                  }}
-                                  aria-label="Expand video"
-                                  title="Full Screen Video"
-                                  className="h-8 w-8 rounded-lg bg-black/70 text-white hover:bg-black/90 flex items-center justify-center cursor-pointer"
-                                >
-                                  <Maximize2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                              {uploadProg && (
-                                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/60 to-transparent px-3 pt-5 pb-2.5">
-                                  <div className="flex items-center justify-between text-[11px] font-medium text-white mb-1">
-                                    <span className="inline-flex items-center gap-1.5">
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#25D366]" />
-                                      Uploading encrypted video ({uploadProg.completed}/{uploadProg.total})
-                                    </span>
-                                    <span className="font-mono font-semibold">{uploadPct}%</span>
-                                  </div>
-                                  <div className="h-1.5 w-full rounded-full bg-white/25 overflow-hidden">
-                                    <div
-                                      className="h-full bg-[#25D366] transition-all duration-200"
-                                      style={{ width: `${uploadPct ?? 0}%` }}
-                                    />
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            <div
-                              className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium border ${
-                                isMine
-                                  ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF]'
-                                  : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
-                              }`}
-                            >
-                              <span
-                                className={`h-9 min-w-[38px] px-1.5 rounded-lg border flex items-center justify-center text-[10px] font-extrabold tracking-wide shrink-0 ${docBadge.badgeClass}`}
-                              >
-                                {docBadge.extLabel}
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate font-semibold leading-tight">
-                                  {renderHighlightedText(msg.mediaName || 'Attachment', searchQuery)}
-                                </p>
-                                <p className="text-[10px] font-mono opacity-75 mt-0.5 tabular-nums">
-                                  {formatBytes(msg.mediaSize)}
-                                  {durLabel ? ` · ${durLabel}` : ''}
-                                  {msg.mediaWidth && msg.mediaHeight
-                                    ? ` · ${msg.mediaWidth}×${msg.mediaHeight}`
-                                    : ''}
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-1 shrink-0">
-                                {docPreviewMode && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setPreviewDocument({
-                                        name: msg.mediaName || 'Document',
-                                        mimeType: msg.mediaMimeType,
-                                        dataUrl: msg.mediaDataUrl!,
-                                        size: msg.mediaSize,
-                                        previewMode: docPreviewMode,
-                                      });
-                                    }}
-                                    aria-label={`Preview ${msg.mediaName || 'file'}`}
-                                    title="Preview File"
-                                    className="min-h-[32px] px-2 rounded-lg bg-white/80 dark:bg-slate-800/80 border border-black/10 dark:border-white/10 text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 cursor-pointer"
-                                  >
-                                    <Eye className="h-3.5 w-3.5 text-[#00A884]" />
-                                    <span className="hidden sm:inline">Preview</span>
-                                  </button>
-                                )}
-                                <a
-                                  href={msg.mediaDataUrl}
-                                  download={msg.mediaName || 'encrypted-attachment'}
-                                  onClick={(e) => e.stopPropagation()}
-                                  aria-label={`Download ${msg.mediaName || 'file'}`}
-                                  title="Download File"
-                                  className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white inline-flex items-center justify-center hover:opacity-90"
-                                >
-                                  <Download className="h-3.5 w-3.5" />
-                                </a>
-                              </div>
-                            </div>
-                          )}
-                          {msg.text &&
-                            msg.text.trim() !== (msg.mediaName || '').trim() && (
-                              <p
-                                dir="auto"
-                                className={`whitespace-pre-wrap break-words leading-relaxed ${
-                                  isCompactMediaFrame ? 'px-2 pt-1.5' : ''
-                                }`}
-                              >
-                                {renderRichMessageText(msg.text, searchQuery, isMine)}
-                              </p>
-                            )}
-                        </div>
-                      );
-                    })()}
-
-                    {(msg.kind === 'text' || msg.decryptionError) && (() => {
-                      if (msg.gif && !msg.decryptionError) {
-                        return (
-                          <div className="flex flex-col items-start py-0.5">
-                            <AnimatedGifCard
-                              gif={msg.gif}
-                              size="bubble"
-                              animated={animatedReactionsEnabled}
-                              onReplayClick={() => setLightboxGif(msg.gif!)}
-                            />
-                          </div>
-                        );
-                      }
-                      if (msg.sticker && !msg.decryptionError) {
-                        return (
-                          <div className="flex flex-col items-center py-0.5">
-                            <StickerGraphic
-                              stickerId={msg.sticker.id}
-                              size="lg"
-                              labelFallback={msg.sticker.label}
-                              animated={animatedReactionsEnabled}
-                              interactive
-                            />
-                          </div>
-                        );
-                      }
-                      const structuredPoll =
-                        msg.kind === 'text' && !msg.decryptionError
-                          ? parsePollPayload(msg.text)
-                          : null;
-                      if (structuredPoll) {
-                        const voteCounts = structuredPoll.options.map((_, idx) => {
-                          const emoji = POLL_OPTION_EMOJIS[idx];
-                          return emoji ? (msg.reactions?.[emoji]?.length || 0) : 0;
-                        });
-                        const maxVotes = Math.max(1, ...voteCounts);
-                        const totalVotes = voteCounts.reduce((acc, n) => acc + n, 0);
-                        return (
-                          <div className="min-w-[230px] max-w-[290px] space-y-2.5 py-0.5">
-                            <p className="text-sm font-bold leading-snug">
-                              {structuredPoll.question}
-                            </p>
-                            <div className="space-y-2">
-                              {structuredPoll.options.map((opt, idx) => {
-                                const emoji = POLL_OPTION_EMOJIS[idx] || '✅';
-                                const voters = msg.reactions?.[emoji] || [];
-                                const count = voters.length;
-                                const votedByMe = voters.includes(currentUserId);
-                                const pct = totalVotes > 0 ? Math.round((count / maxVotes) * 100) : 0;
-                                return (
-                                  <button
-                                    key={`${structuredPoll.id}_${idx}`}
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void handleReactionSelect(msg.id, emoji);
-                                    }}
-                                    className="w-full text-left space-y-1 cursor-pointer group/poll"
-                                  >
-                                    <div className="flex items-center justify-between gap-2 text-xs">
-                                      <span className="inline-flex items-center gap-2 min-w-0 font-medium">
-                                        <span
-                                          className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                            votedByMe
-                                              ? 'bg-[#00A884] border-[#00A884] text-white'
-                                              : 'border-slate-400 dark:border-slate-500'
-                                          }`}
-                                        >
-                                          {votedByMe && <Check className="h-2.5 w-2.5" />}
-                                        </span>
-                                        <span className="truncate">{opt}</span>
-                                      </span>
-                                      <span className="text-[11px] font-semibold opacity-75 tabular-nums shrink-0">
-                                        {count}
-                                      </span>
-                                    </div>
-                                    <div className="h-1.5 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-                                      <div
-                                        style={{ width: `${pct}%` }}
-                                        className="h-full rounded-full bg-[#00A884] transition-all duration-300"
-                                      />
-                                    </div>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            <p className="text-[11px] opacity-70">
-                              {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'} · Tap option to vote
-                            </p>
-                          </div>
-                        );
-                      }
-
-                      const structuredEvent =
-                        msg.kind === 'text' && !msg.decryptionError
-                          ? parseEventPayload(msg.text)
-                          : null;
-                      if (structuredEvent) {
-                        const goingCount = msg.reactions?.[EVENT_RSVP_EMOJIS.going]?.length || 0;
-                        const maybeCount = msg.reactions?.[EVENT_RSVP_EMOJIS.maybe]?.length || 0;
-                        const cantCount = msg.reactions?.[EVENT_RSVP_EMOJIS.cantGo]?.length || 0;
-                        return (
-                          <div className="min-w-[230px] max-w-[290px] rounded-xl border border-black/10 dark:border-white/15 bg-black/[0.04] dark:bg-black/25 p-3 space-y-2.5">
-                            <div className="flex items-start gap-2.5">
-                              <span className="h-10 w-10 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">
-                                <Calendar className="h-5 w-5" />
-                              </span>
-                              <div className="min-w-0">
-                                <p className="text-sm font-bold leading-snug">
-                                  {structuredEvent.title}
-                                </p>
-                                <p className="text-xs opacity-80 mt-0.5">
-                                  {structuredEvent.dateIso} · {structuredEvent.timeText}
-                                </p>
-                                {structuredEvent.location && (
-                                  <p className="text-[11px] opacity-75 flex items-center gap-1 mt-0.5 truncate">
-                                    <MapPin className="h-3 w-3 shrink-0" />
-                                    <span className="truncate">{structuredEvent.location}</span>
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                            {structuredEvent.description && (
-                              <p className="text-xs opacity-85 leading-snug">
-                                {structuredEvent.description}
-                              </p>
-                            )}
-                            <div className="grid grid-cols-3 gap-1.5 pt-1">
-                              {[
-                                { label: 'Going', emoji: EVENT_RSVP_EMOJIS.going, count: goingCount },
-                                { label: 'Maybe', emoji: EVENT_RSVP_EMOJIS.maybe, count: maybeCount },
-                                { label: "Can't go", emoji: EVENT_RSVP_EMOJIS.cantGo, count: cantCount },
-                              ].map((rsvp) => {
-                                const active = msg.reactions?.[rsvp.emoji]?.includes(currentUserId);
-                                return (
-                                  <button
-                                    key={rsvp.label}
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void handleReactionSelect(msg.id, rsvp.emoji);
-                                    }}
-                                    className={`min-h-[30px] px-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
-                                      active
-                                        ? 'bg-[#00A884] border-[#00A884] text-white'
-                                        : 'border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10'
-                                    }`}
-                                  >
-                                    {rsvp.label} {rsvp.count > 0 ? `(${rsvp.count})` : ''}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      }
-
-                      const structuredContact =
-                        msg.kind === 'text' && !msg.decryptionError
-                          ? parseContactCardPayload(msg.text)
-                          : null;
-                      if (structuredContact) {
-                        const initial = structuredContact.displayName.slice(0, 1).toUpperCase() || 'C';
-                        return (
-                          <div className="min-w-[215px] max-w-[270px] rounded-xl border border-black/10 dark:border-white/15 bg-black/[0.04] dark:bg-black/25 p-3 space-y-2.5">
-                            <div className="flex items-center gap-2.5">
-                              <span className="h-10 w-10 rounded-full bg-sky-500/20 text-sky-600 dark:text-sky-300 font-bold text-sm flex items-center justify-center shrink-0">
-                                {initial}
-                              </span>
-                              <div className="min-w-0">
-                                <p className="text-sm font-bold truncate">
-                                  {structuredContact.displayName}
-                                </p>
-                                <p className="text-[11px] opacity-75 truncate">
-                                  {structuredContact.phoneNumber ||
-                                    (structuredContact.username ? `@${structuredContact.username}` : 'ClearLine Contact')}
-                                </p>
-                              </div>
-                            </div>
-                            {structuredContact.uid && (onStartDirectChat || onOpenUserProfile) && (
-                              <div className="flex items-center gap-1.5 pt-1 border-t border-black/10 dark:border-white/10">
-                                {onOpenUserProfile && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onOpenUserProfile(structuredContact.uid!);
-                                    }}
-                                    className="flex-1 min-h-[32px] rounded-lg border border-black/15 dark:border-white/15 text-[11px] font-semibold cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
-                                  >
-                                    View Info
-                                  </button>
-                                )}
-                                {onStartDirectChat && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      const matched = peerDirectories?.[structuredContact.uid!];
-                                      if (matched) {
-                                        void onStartDirectChat(matched);
-                                      } else {
-                                        onOpenUserProfile?.(structuredContact.uid!);
-                                      }
-                                    }}
-                                    className="flex-1 min-h-[32px] rounded-lg bg-[#00A884] text-white text-[11px] font-semibold cursor-pointer hover:opacity-95"
-                                  >
-                                    Message
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      }
-
-                      const sharedLoc =
-                        msg.kind === 'text' && !msg.decryptionError
-                          ? parseSharedLocationText(msg.text)
-                          : null;
-                      if (sharedLoc) {
-                        const mapUrl =
-                          sanitizeSafeExternalUrl(buildOsmMapUrl(sharedLoc.lat, sharedLoc.lng)) ||
-                          '#';
-                        const directionsUrl =
-                          sanitizeSafeExternalUrl(
-                            buildOsmDirectionsUrl(sharedLoc.lat, sharedLoc.lng)
-                          ) || mapUrl;
-                        const embedUrl = sanitizeSafeExternalUrl(
-                          buildOsmEmbedUrl(
-                            sharedLoc.lat,
-                            sharedLoc.lng,
-                            sharedLoc.accuracyMeters ? 0.009 : 0.028
-                          )
-                        );
-                        const distanceKm = viewerCoords
-                          ? computeHaversineKm(
-                              viewerCoords.lat,
-                              viewerCoords.lng,
-                              sharedLoc.lat,
-                              sharedLoc.lng
-                            )
-                          : null;
-                        return (
-                          <div
-                            className={`rounded-xl border overflow-hidden w-full min-w-[230px] sm:min-w-[270px] max-w-[320px] ${
-                              isMine
-                                ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF]'
-                                : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
-                            }`}
-                          >
-                            {embedUrl && (
-                              <div className="relative h-36 sm:h-40 w-full bg-slate-200 dark:bg-[#0B141A] border-b border-black/10 dark:border-white/10">
-                                <iframe
-                                  title={`Map for ${sharedLoc.label}`}
-                                  src={embedUrl}
-                                  loading="lazy"
-                                  className="h-full w-full border-0"
-                                />
-                                <div className="pointer-events-none absolute top-2 right-2 flex items-center gap-1">
-                                  {distanceKm !== null && (
-                                    <span className="rounded-full bg-[#008069]/90 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
-                                      {formatDistanceKm(distanceKm)} away
-                                    </span>
-                                  )}
-                                  {sharedLoc.accuracyMeters && (
-                                    <span className="rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-mono text-white backdrop-blur-xs">
-                                      ±{sharedLoc.accuracyMeters}m
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            )}
-                            <div className="p-2.5 space-y-2">
-                              <div className="flex items-start gap-2">
-                                <MapPin className="h-4 w-4 shrink-0 mt-0.5 text-[#008069] dark:text-[#00A884]" />
-                                <div className="min-w-0">
-                                  <p className="text-xs font-bold leading-snug">
-                                    {renderHighlightedText(sharedLoc.label, searchQuery)}
-                                  </p>
-                                  <p className="font-mono text-[11px] tabular-nums mt-0.5 text-[#54656F] dark:text-[#8696A0]">
-                                    {sharedLoc.lat.toFixed(4)}, {sharedLoc.lng.toFixed(4)}
-                                    {sharedLoc.accuracyMeters
-                                      ? ` · ±${sharedLoc.accuracyMeters}m`
-                                      : ' · Approximate area'}
-                                  </p>
-                                </div>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <a
-                                  href={mapUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="min-h-[32px] px-2.5 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90"
-                                >
-                                  <ExternalLink className="h-3 w-3" />
-                                  <span>Open Map</span>
-                                </a>
-                                <a
-                                  href={directionsUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="min-h-[32px] px-2.5 rounded-lg border border-black/15 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF] hover:bg-black/5 dark:hover:bg-white/10 text-[11px] font-medium inline-flex items-center gap-1"
-                                >
-                                  <Navigation className="h-3 w-3 text-[#008069] dark:text-[#00A884]" />
-                                  <span>Directions</span>
-                                </a>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void navigator.clipboard.writeText(
-                                      `${sharedLoc.lat.toFixed(5)}, ${sharedLoc.lng.toFixed(5)}`
-                                    )
-                                  }
-                                  className="min-h-[32px] px-2.5 rounded-lg border border-black/15 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF] hover:bg-black/5 dark:hover:bg-white/10 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Copy className="h-3 w-3" />
-                                  <span>Copy</span>
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      }
-                      const tx = translatedMsgs[msg.id];
-                      const showingTx = Boolean(tx && !tx.showOriginal);
-                      if (editingMessageId === msg.id) {
-                        return (
-                          <div className="space-y-2 min-w-[210px]">
-                            <textarea
-                              rows={2}
-                              dir="auto"
-                              value={editingMessageText}
-                              onChange={(e) => setEditingMessageText(e.target.value)}
-                              className={`w-full rounded-xl border p-2 text-xs sm:text-sm focus:outline-none ${
-                                isMine
-                                  ? 'border-black/15 dark:border-white/20 bg-white/80 dark:bg-black/25 text-[#111B21] dark:text-white'
-                                  : 'border-[#E9EDEF] dark:border-[#2A3942] bg-[#F0F2F5] dark:bg-[#111B21] text-[#111B21] dark:text-white'
-                              }`}
-                            />
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingMessageId(null);
-                                  setEditingMessageText('');
-                                }}
-                                className="min-h-[28px] px-2.5 rounded-lg border border-black/15 dark:border-white/20 text-[#54656F] dark:text-[#E9EDEF] text-[11px] font-semibold cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                disabled={savingMessageEdit || !editingMessageText.trim()}
-                                onClick={() => void handleSaveEditedMessage(msg.id)}
-                                className="min-h-[28px] px-3 rounded-lg bg-[#008069] dark:bg-[#00A884] text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
-                              >
-                                {savingMessageEdit ? 'Saving...' : 'Save'}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      }
-                      if (soloEmojis && !showingTx) {
-                        return (
-                          <AnimatedSoloEmojis
-                            emojis={soloEmojis}
-                            animated={animatedReactionsEnabled}
-                            align={isMine ? 'end' : 'start'}
-                          />
-                        );
-                      }
-                      const linkPreviews = !msg.decryptionError ? extractPreviewUrls(msg.text) : [];
-                      return (
-                        <div className="space-y-1.5">
-                          <div dir="auto" className="whitespace-pre-wrap break-words leading-relaxed">
-                            {showingTx
-                              ? renderRichMessageText(tx!.text, searchQuery, isMine)
-                              : renderRichMessageText(msg.text, searchQuery, isMine)}
-                          </div>
-                          {linkPreviews.length > 0 && (
-                            <div className="space-y-1.5 pt-1">
-                              {linkPreviews.map((link) => (
-                                <a
-                                  key={link.href}
-                                  href={link.href}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs transition-colors ${
-                                    isMine
-                                      ? 'bg-black/[0.06] dark:bg-black/25 border-black/10 dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF] hover:bg-black/10'
-                                      : 'bg-[#F0F2F5] dark:bg-[#111B21] border-[#E9EDEF] dark:border-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] hover:border-[#008069]/50'
-                                  }`}
-                                >
-                                  <div className="min-w-0">
-                                    <p className="font-semibold truncate flex items-center gap-1">
-                                      <Globe className="h-3 w-3 shrink-0 opacity-80" />
-                                      <span className="truncate">{link.host}</span>
-                                    </p>
-                                    {link.path && (
-                                      <p className="text-[11px] opacity-75 truncate font-mono">
-                                        {link.path}
-                                      </p>
-                                    )}
-                                  </div>
-                                  <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-80" />
-                                </a>
-                              ))}
-                            </div>
-                          )}
-                          {(tx || translatingMsgIds[msg.id]) && (
-                            <div
-                              className={`flex flex-wrap items-center justify-between gap-2 pt-1 border-t text-[11px] ${
-                                isMine
-                                  ? 'border-black/10 dark:border-white/15 text-[#54656F] dark:text-[#80E5D0]'
-                                  : 'border-[#E9EDEF] dark:border-[#2A3942] text-[#54656F] dark:text-[#8696A0]'
-                              }`}
-                            >
-                              {translatingMsgIds[msg.id] ? (
-                                <span className="inline-flex items-center gap-1">
-                                  <Languages className="h-3 w-3 animate-pulse" />
-                                  <span>{t('translating')}</span>
-                                </span>
-                              ) : tx ? (
-                                <>
-                                  <span className="inline-flex items-center gap-1">
-                                    <Languages className="h-3 w-3 shrink-0" />
-                                    <span>
-                                      {showingTx
-                                        ? `${t('translatedFrom')} ${tx.detectedLang}`
-                                        : tx.detectedLang}
-                                    </span>
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setTranslatedMsgs((prev) => ({
-                                        ...prev,
-                                        [msg.id]: {
-                                          ...prev[msg.id],
-                                          showOriginal: !prev[msg.id].showOriginal,
-                                        },
-                                      }))
-                                    }
-                                    className="font-semibold underline cursor-pointer"
-                                  >
-                                    {showingTx ? t('showOriginal') : t('translate')}
-                                  </button>
-                                </>
-                              ) : null}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    <div
-                      className={
-                        isStandalonePhoto
-                          ? 'pointer-events-none absolute bottom-2.5 right-2.5 z-10 flex items-center gap-1 rounded-full bg-black/55 backdrop-blur-xs px-2 py-0.5 text-[10.5px] font-mono tabular-nums text-white shadow-xs'
-                          : `mt-1 flex items-center justify-end gap-1 text-[11px] font-mono tabular-nums ${
-                              isCompactMediaFrame ? 'px-2 pb-1' : ''
-                            } ${
-                              isBorderlessExpressive
-                                ? 'px-2 py-0.5 rounded-full bg-white/85 dark:bg-[#182229]/90 text-[#54656F] dark:text-[#AEBAC1] shadow-xs w-fit ml-auto'
-                                : isMine
-                                ? 'text-[#667781] dark:text-white/65'
-                                : 'text-[#667781] dark:text-[#8696A0]'
-                            }`
-                      }
-                    >
-                      {(msg.editCount || 0) > 0 && (
-                        <span
-                          title={
-                            msg.lastEditedAtMs
-                              ? `Edited ${msg.editCount}× · ${new Date(msg.lastEditedAtMs).toLocaleString(locale)}`
-                              : `Edited ${msg.editCount}×`
-                          }
-                          className="font-sans text-[10px] opacity-85"
-                        >
-                          Edited {msg.editCount}× ·
-                        </span>
-                      )}
-                      {msg.expiresAtMs && msg.expiresAtMs > liveNowMs && (
-                        <span
-                          title={`Disappears ${new Date(msg.expiresAtMs).toLocaleString(locale)}`}
-                          className="inline-flex items-center gap-0.5 text-[10px] font-sans opacity-85"
-                        >
-                          <Clock className="h-2.5 w-2.5 shrink-0" />
-                          <span>{formatMessageExpiresIn(msg.expiresAtMs, liveNowMs)} ·</span>
-                        </span>
-                      )}
-                      <span>{formatMessageTime(msg.createdAtMs, locale)}</span>
-                      {isMine &&
-                        (() => {
-                          if (msg.status === 'failed') {
-                            return (
-                              <AlertCircle
-                                className="h-3.5 w-3.5 text-rose-500 shrink-0"
-                                aria-label="Failed to send"
-                              />
-                            );
-                          }
-                          if (msg.status === 'queued') {
-                            return (
-                              <Clock
-                                className="h-3 w-3 shrink-0 opacity-85"
-                                aria-label="Sending"
-                              />
-                            );
-                          }
-                          const deliveredList = msg.deliveredTo || [];
-                          const readList = msg.readBy || [];
-                          const isRead =
-                            readReceiptsEnabled &&
-                            (chat.type === 'self' ||
-                              readList.some((uid) => uid !== currentUserId));
-                          const isDelivered =
-                            chat.type === 'self' ||
-                            isRead ||
-                            deliveredList.some((uid) => uid !== currentUserId);
-                          if (isRead) {
-                            return (
-                              <CheckCheck
-                                className="h-4 w-4 text-[#53BDEB] shrink-0"
-                                aria-label="Read"
-                              />
-                            );
-                          }
-                          if (isDelivered) {
-                            return (
-                              <CheckCheck
-                                className="h-4 w-4 shrink-0 opacity-85"
-                                aria-label="Delivered"
-                              />
-                            );
-                          }
-                          return (
-                            <Check
-                              className="h-3.5 w-3.5 shrink-0 opacity-85"
-                              aria-label="Sent"
-                            />
-                          );
-                        })()}
-                    </div>
-                    {isMine && msg.status === 'failed' && (
-                      <div className="mt-1.5 pt-1.5 border-t border-rose-500/25 flex flex-wrap items-center justify-between gap-2 text-[11px] font-sans">
-                        <span className="text-rose-700 dark:text-rose-300 truncate max-w-[200px]">
-                          {msg.errorMessage || 'Failed to send'}
-                        </span>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {onRetryFailedMessage && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void onRetryFailedMessage(msg.id);
-                              }}
-                              className="font-semibold text-[#008069] dark:text-[#00A884] hover:underline cursor-pointer"
-                            >
-                              Retry
-                            </button>
-                          )}
-                          {onDismissFailedMessage && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void onDismissFailedMessage(msg.id);
-                              }}
-                              className="font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                            >
-                              Remove
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                  {(msg.kind === 'image' ||
-                    msg.gif ||
-                    (msg.kind === 'file' &&
-                      Boolean(msg.mediaMimeType?.startsWith('video/')))) &&
-                    msg.status === 'sent' &&
-                    !msg.decryptionError && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onForwardMessage(msg);
-                        }}
-                        aria-label="Forward media"
-                        title="Forward"
-                        className="h-8 w-8 rounded-full bg-black/15 dark:bg-white/15 hover:bg-black/25 dark:hover:bg-white/25 text-[#54656F] dark:text-[#E9EDEF] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                      >
-                        <Forward className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Animated Emoji Reactions Row tucked smoothly beneath bubble */}
-                  {reactionEntries.length > 0 && workspaceSettings.allowStickersAndReactions !== false && (
-                    <div className="-mt-1.5 pt-1 relative z-10 max-w-[85%] sm:max-w-[70%]">
-                      <AnimatedEmojiReactionsBar
-                        reactions={msg.reactions}
-                        currentUserId={currentUserId}
-                        align={isMine ? 'end' : 'start'}
-                        compact
-                        animationsEnabled={animatedReactionsEnabled}
-                        onToggleReaction={(emoji) => handleReactionSelect(msg.id, emoji)}
-                      />
-                    </div>
-                  )}
-                </div>
-              </React.Fragment>
-            );
-          })}
+          <MemoizedMessageList
+            messages={messages}
+            messageMap={messageMap}
+            currentUserId={currentUserId}
+            currentUserName={currentUserName}
+            chatType={chat.type}
+            locale={locale}
+            peerDirectories={peerDirectories}
+            peerEntry={peerEntry}
+            searchQuery={searchQuery}
+            activeMatchId={activeMatchId}
+            highlightedMsgId={highlightedMsgId}
+            editingMessageId={editingMessageId}
+            editingMessageText={editingMessageText}
+            savingMessageEdit={savingMessageEdit}
+            swipeReplyState={swipeReplyState}
+            reactionBurst={reactionBurst}
+            selectedMessageMenuId={selectedMessageMenu?.msg.id || null}
+            translatedMsgs={translatedMsgs}
+            translatingMsgIds={translatingMsgIds}
+            readingLocale={readingLocale}
+            liveNowMs={liveNowMs}
+            viewerCoords={viewerCoords}
+            chunkUploadProgress={chunkUploadProgress}
+            readReceiptsEnabled={readReceiptsEnabled}
+            voicePlaybackSpeed={voicePlaybackSpeed}
+            voiceAutoPlayNext={voiceAutoPlayNext}
+            queuedAutoPlay={queuedAutoPlay}
+            animatedReactionsEnabled={animatedReactionsEnabled}
+            allowStickersAndReactions={workspaceSettings.allowStickersAndReactions !== false}
+            maintenanceBlocked={maintenanceBlocked}
+            bubbleStyle={bubbleStyle}
+            bubbleRadiusClass={bubbleRadiusClass}
+            bubblePaddingClass={bubblePaddingClass}
+            canRetryMediaChunks={Boolean(onRetryMediaChunks)}
+            canOpenUserProfile={Boolean(onOpenUserProfile)}
+            canStartDirectChat={Boolean(onStartDirectChat)}
+            txLabels={txLabels}
+            chatOpenedAtMsRef={chatOpenedAtMsRef}
+            messageRefs={messageRefs}
+            touchSwipeRef={touchSwipeRef}
+            handlersRef={msgActionHandlersRef}
+          />
           {deletedPlaceholders.map((del) => (
             <div key={del.id} className="flex justify-end my-1 px-2">
               <div className="inline-flex items-center gap-1.5 rounded-[12px] rounded-tr-none bg-[#D9FDD3]/80 dark:bg-[#005C4B]/70 px-3 py-1.5 text-xs italic text-[#54656F] dark:text-[#AEBAC1] shadow-xs">
@@ -5799,9 +6229,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             <audio controls src={pendingVoiceNote.dataUrl} className="w-full h-9" />
             <button
               type="button"
-              disabled={sending}
               onClick={() => void sendPendingVoiceNote()}
-              className="w-full min-h-[38px] rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full min-h-[38px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Send className="h-3.5 w-3.5" />
               <span>Send Encrypted Voice Note</span>
@@ -5813,6 +6242,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           <EmojiAndStickerPicker
             allowStickers={stickersReactionsAllowed}
             animationsEnabled={animatedReactionsEnabled}
+            keepOpen={keepEmojiTrayOpen}
+            onToggleKeepOpen={setKeepEmojiTrayOpen}
             onSelectEmoji={(em) => handleTextChange(`${text}${em}`)}
             onBackspace={
               text.length > 0
@@ -5895,7 +6326,17 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         )}
 
         {recording ? (
-          <div className="flex items-center gap-2">
+          <div className="relative flex items-center gap-2">
+            {!recordingLocked && micDragOffset && (
+              <div className="pointer-events-none absolute -top-11 right-0 flex items-center gap-2 rounded-full border border-[#E9EDEF] dark:border-[#2A3942] bg-white/95 dark:bg-[#182229]/95 px-3 py-1.5 text-[11px] font-semibold text-[#54656F] dark:text-[#E9EDEF] shadow-lg backdrop-blur-xs">
+                <Lock
+                  className={`h-3.5 w-3.5 transition-transform ${
+                    micDragOffset.dy < -25 ? 'text-[#00A884] scale-125' : 'text-[#54656F] dark:text-[#AEBAC1]'
+                  }`}
+                />
+                <span>↑ Slide up to lock</span>
+              </div>
+            )}
             <div className="flex-1 min-w-0 min-h-[46px] flex items-center justify-between gap-2 rounded-[24px] bg-white dark:bg-[#2A3942] px-2.5 py-1 text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] shadow-xs">
               <button
                 type="button"
@@ -5916,7 +6357,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 <span className="font-mono text-[13px] font-semibold tabular-nums shrink-0">
                   {formatRecordingTimer(recordingSeconds)}
                 </span>
-                {/* Live Microphone Waveform Bars */}
+                {/* Live GPU-Scaled Microphone Waveform Bars */}
                 <div
                   aria-hidden="true"
                   className="hidden xs:flex sm:flex items-center gap-[3px] h-5 flex-1 max-w-[160px] overflow-hidden"
@@ -5924,45 +6365,74 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   {recordingLevels.map((lvl, idx) => (
                     <span
                       key={idx}
-                      style={{ height: `${lvl}%` }}
-                      className="flex-1 min-w-[3px] rounded-full bg-[#008069]/75 dark:bg-[#00A884] transition-[height] duration-75"
+                      style={{ transform: `scaleY(${Math.max(0.18, lvl / 100)})` }}
+                      className="flex-1 h-full min-w-[3px] origin-center rounded-full bg-[#008069]/80 dark:bg-[#00A884] transition-transform duration-75 will-change-transform"
                     />
                   ))}
                 </div>
-                <span className="hidden md:inline truncate text-[#667781] dark:text-[#8696A0]">
-                  {recordingPaused ? 'Paused' : 'Recording audio'}
-                </span>
+                {!recordingLocked ? (
+                  <span
+                    className={`truncate font-medium ${
+                      micDragOffset && micDragOffset.dx < -38
+                        ? 'text-rose-500 font-semibold'
+                        : 'text-[#667781] dark:text-[#8696A0]'
+                    }`}
+                  >
+                    ‹ Slide left to cancel
+                  </span>
+                ) : (
+                  <span className="hidden md:inline truncate text-[#667781] dark:text-[#8696A0]">
+                    {recordingPaused ? 'Paused' : 'Recording audio'}
+                  </span>
+                )}
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={togglePauseVoiceRecording}
-                  aria-label={recordingPaused ? 'Resume voice recording' : 'Pause voice recording'}
-                  className="min-h-[34px] px-2.5 inline-flex items-center gap-1 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:opacity-85 cursor-pointer"
-                >
-                  {recordingPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-                  <span className="hidden sm:inline">{recordingPaused ? 'Resume' : 'Pause'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stopVoiceRecording('preview')}
-                  className="min-h-[34px] px-2.5 inline-flex items-center justify-center rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[11px] font-semibold text-[#54656F] dark:text-[#E9EDEF] hover:opacity-85 cursor-pointer"
-                >
-                  Review
-                </button>
-              </div>
+              {recordingLocked && (
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={togglePauseVoiceRecording}
+                    aria-label={recordingPaused ? 'Resume voice recording' : 'Pause voice recording'}
+                    className="min-h-[34px] px-2.5 inline-flex items-center gap-1 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:opacity-85 cursor-pointer"
+                  >
+                    {recordingPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                    <span className="hidden sm:inline">{recordingPaused ? 'Resume' : 'Pause'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stopVoiceRecording('preview')}
+                    className="min-h-[34px] px-2.5 inline-flex items-center justify-center rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[11px] font-semibold text-[#54656F] dark:text-[#E9EDEF] hover:opacity-85 cursor-pointer"
+                  >
+                    Review
+                  </button>
+                </div>
+              )}
             </div>
 
-            <motion.button
-              whileTap={{ scale: 0.92 }}
-              type="button"
-              onClick={() => stopVoiceRecording('send')}
-              aria-label="Send encrypted voice note"
-              className="h-[46px] w-[46px] flex items-center justify-center rounded-full bg-[#008069] dark:bg-[#00A884] text-white hover:bg-[#017561] dark:hover:bg-[#06CF9C] transition-colors shrink-0 cursor-pointer shadow-sm"
-            >
-              <Send className="h-[18px] w-[18px] ml-0.5" />
-            </motion.button>
+            {recordingLocked ? (
+              <motion.button
+                whileTap={{ scale: 0.92 }}
+                type="button"
+                onClick={() => stopVoiceRecording('send')}
+                aria-label="Send encrypted voice note"
+                className="h-[46px] w-[46px] flex items-center justify-center rounded-full bg-[#008069] dark:bg-[#00A884] text-white hover:bg-[#017561] dark:hover:bg-[#06CF9C] transition-colors shrink-0 cursor-pointer shadow-sm"
+              >
+                <Send className="h-[18px] w-[18px] ml-0.5" />
+              </motion.button>
+            ) : (
+              <button
+                type="button"
+                aria-label="Recording voice note — release to send"
+                style={{
+                  transform: micDragOffset
+                    ? `translate(${micDragOffset.dx * 0.45}px, ${micDragOffset.dy * 0.45}px) scale(1.14)`
+                    : 'scale(1.12)',
+                }}
+                className="h-[46px] w-[46px] flex items-center justify-center rounded-full bg-rose-500 text-white shrink-0 shadow-lg touch-none select-none cursor-grabbing"
+              >
+                <Mic className="h-5 w-5 animate-pulse" />
+              </button>
+            )}
           </div>
         ) : (
           <form onSubmit={(e) => void handleSubmit(e)} className="flex items-end gap-2">
@@ -6046,7 +6516,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 <button
                   type="button"
                   onClick={() => setFormatBarOpen((prev) => !prev)}
-                  disabled={!roomKeyReady || sending || maintenanceBlocked}
+                  disabled={!roomKeyReady || maintenanceBlocked}
                   aria-label={formatBarOpen ? 'Hide formatting toolbar' : 'Show text formatting toolbar'}
                   title="Text formatting (*bold*, _italic_, ~strike~)"
                   className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full transition-colors shrink-0 cursor-pointer disabled:opacity-40 ${
@@ -6091,7 +6561,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 animate={{ scale: 1 }}
                 whileTap={{ scale: 0.9 }}
                 type="submit"
-                disabled={!roomKeyReady || sending || maintenanceBlocked}
+                disabled={!roomKeyReady || maintenanceBlocked || (pendingAttachments.length > 0 && sending)}
                 aria-label="Send encrypted message"
                 className="h-[46px] w-[46px] flex items-center justify-center rounded-full bg-[#008069] dark:bg-[#00A884] text-white hover:bg-[#017561] dark:hover:bg-[#06CF9C] disabled:opacity-40 transition-colors shrink-0 cursor-pointer shadow-sm"
               >
@@ -6102,17 +6572,23 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 key="composer-mic-btn"
                 initial={{ scale: 0.88 }}
                 animate={{ scale: 1 }}
-                whileTap={{ scale: 0.9 }}
+                whileTap={{ scale: 0.92 }}
                 type="button"
-                onClick={() => void startVoiceRecording()}
-                disabled={!roomKeyReady || sending || !voiceNotesAllowed}
-                aria-label="Record encrypted voice note"
+                onPointerDown={startMicHoldGesture}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    void startVoiceRecording({ locked: true });
+                  }
+                }}
+                disabled={!roomKeyReady || !voiceNotesAllowed}
+                aria-label="Hold or tap to record encrypted voice note"
                 title={
                   workspaceSettings.allowVoiceNotes === false
                     ? 'Voice notes disabled by workspace policy'
-                    : 'Tap to record voice message'
+                    : 'Hold to record & release to send, slide left to cancel, or tap to lock'
                 }
-                className="h-[46px] w-[46px] flex items-center justify-center rounded-full bg-[#008069] dark:bg-[#00A884] text-white hover:bg-[#017561] dark:hover:bg-[#06CF9C] disabled:opacity-40 transition-colors shrink-0 cursor-pointer shadow-sm"
+                className="h-[46px] w-[46px] flex items-center justify-center rounded-full bg-[#008069] dark:bg-[#00A884] text-white hover:bg-[#017561] dark:hover:bg-[#06CF9C] disabled:opacity-40 transition-colors shrink-0 cursor-pointer shadow-sm touch-none select-none"
               >
                 <Mic className="h-5 w-5" />
               </motion.button>

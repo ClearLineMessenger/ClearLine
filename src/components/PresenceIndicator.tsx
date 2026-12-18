@@ -1,6 +1,6 @@
 import React from 'react';
-import { motion, useReducedMotion } from 'motion/react';
-import { Eye, Mic } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { Clock, Eye, Mic } from 'lucide-react';
 import type { UserPresence } from '../types/chat';
 
 export type IndicatorPresence = UserPresence | 'hidden';
@@ -134,12 +134,21 @@ export const AnimatedPresenceStatus: React.FC<AnimatedPresenceStatusProps> = ({
   className = '',
 }) => {
   const reducedMotion = useReducedMotion();
+  const normalizedLabel = (statusLabel || '').trim();
+  const effectiveOnline =
+    presence === 'online' || normalizedLabel.toLowerCase() === 'online';
+  const effectiveAway =
+    presence === 'away' || normalizedLabel.toLowerCase().startsWith('away');
+
+  let stateKey = '';
+  let content: React.ReactNode = null;
 
   if (isRecording && recordingText) {
-    return (
+    stateKey = `rec:${recordingText}`;
+    content = (
       <span
         aria-live="polite"
-        className={`inline-flex items-center gap-1.5 text-xs font-medium text-[#008069] dark:text-[#00A884] min-w-0 ${className}`}
+        className={`inline-flex items-center gap-1.5 text-xs font-medium text-[#008069] dark:text-[#00A884] min-w-0 max-w-full ${className}`}
       >
         <Mic className="h-3.5 w-3.5 shrink-0 animate-pulse" />
         <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
@@ -155,13 +164,12 @@ export const AnimatedPresenceStatus: React.FC<AnimatedPresenceStatusProps> = ({
         <span className="truncate">{recordingText}</span>
       </span>
     );
-  }
-
-  if (isTyping && typingText) {
-    return (
+  } else if (isTyping && typingText) {
+    stateKey = `typ:${typingText}`;
+    content = (
       <span
         aria-live="polite"
-        className={`inline-flex items-center gap-1.5 text-xs font-medium text-[#008069] dark:text-[#00A884] min-w-0 ${className}`}
+        className={`inline-flex items-center gap-1.5 text-xs font-medium text-[#008069] dark:text-[#00A884] min-w-0 max-w-full ${className}`}
       >
         <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
           {[0, 0.14, 0.28].map((delay, i) => (
@@ -176,13 +184,12 @@ export const AnimatedPresenceStatus: React.FC<AnimatedPresenceStatusProps> = ({
         <span className="truncate">{typingText}</span>
       </span>
     );
-  }
-
-  if (watchingText) {
-    return (
+  } else if (watchingText) {
+    stateKey = `watch:${watchingText}`;
+    content = (
       <span
         aria-live="polite"
-        className={`inline-flex items-center gap-1.5 text-xs font-medium text-sky-600 dark:text-sky-400 min-w-0 ${className}`}
+        className={`inline-flex items-center gap-1.5 text-xs font-medium text-sky-600 dark:text-sky-400 min-w-0 max-w-full ${className}`}
       >
         <motion.span
           aria-hidden="true"
@@ -195,24 +202,17 @@ export const AnimatedPresenceStatus: React.FC<AnimatedPresenceStatusProps> = ({
         <span className="truncate">{watchingText}</span>
       </span>
     );
-  }
-
-  const normalizedLabel = (statusLabel || '').trim();
-  const effectiveOnline =
-    presence === 'online' || normalizedLabel.toLowerCase() === 'online';
-  const effectiveAway =
-    presence === 'away' || normalizedLabel.toLowerCase().startsWith('away');
-
-  if (effectiveOnline) {
-    return (
+  } else if (effectiveOnline) {
+    stateKey = `online:${normalizedLabel || 'online'}`;
+    content = (
       <span
-        className={`inline-flex items-center gap-1.5 text-xs font-medium text-[#008069] dark:text-[#00A884] min-w-0 ${className}`}
+        className={`inline-flex items-center gap-1.5 text-xs font-medium text-[#008069] dark:text-[#00A884] min-w-0 max-w-full ${className}`}
       >
         <span className="relative inline-flex h-2 w-2 shrink-0" aria-hidden="true">
           {!reducedMotion && (
             <motion.span
-              animate={{ scale: [1, 2], opacity: [0.65, 0] }}
-              transition={{ duration: 1.7, repeat: Infinity, ease: 'easeOut' }}
+              animate={{ scale: [1, 2.1], opacity: [0.7, 0] }}
+              transition={{ duration: 1.65, repeat: Infinity, ease: 'easeOut' }}
               className="absolute inset-0 rounded-full bg-[#25D366]"
             />
           )}
@@ -221,12 +221,11 @@ export const AnimatedPresenceStatus: React.FC<AnimatedPresenceStatusProps> = ({
         <span className="truncate">{normalizedLabel || 'online'}</span>
       </span>
     );
-  }
-
-  if (effectiveAway) {
-    return (
+  } else if (effectiveAway) {
+    stateKey = `away:${normalizedLabel || 'away'}`;
+    content = (
       <span
-        className={`inline-flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400 min-w-0 ${className}`}
+        className={`inline-flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400 min-w-0 max-w-full ${className}`}
       >
         <motion.span
           aria-hidden="true"
@@ -237,28 +236,55 @@ export const AnimatedPresenceStatus: React.FC<AnimatedPresenceStatusProps> = ({
         <span className="truncate">{normalizedLabel || 'away'}</span>
       </span>
     );
-  }
-
-  if (normalizedLabel) {
-    return (
+  } else if (normalizedLabel) {
+    const isLastSeen = normalizedLabel.toLowerCase().startsWith('last seen');
+    stateKey = `seen:${normalizedLabel}`;
+    content = (
       <span
-        className={`inline-flex items-center gap-1.5 text-xs text-[#667781] dark:text-[#8696A0] min-w-0 ${className}`}
+        className={`inline-flex items-center gap-1.5 text-xs text-[#667781] dark:text-[#8696A0] min-w-0 max-w-full ${className}`}
       >
-        <span
-          aria-hidden="true"
-          className="h-2 w-2 rounded-full bg-slate-400/75 dark:bg-slate-500/80 shrink-0"
-        />
+        {isLastSeen ? (
+          <motion.span
+            aria-hidden="true"
+            animate={reducedMotion ? undefined : { opacity: [0.65, 1, 0.65] }}
+            transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
+            className="inline-flex shrink-0 text-[#667781] dark:text-[#8696A0]"
+          >
+            <Clock className="h-3 w-3" />
+          </motion.span>
+        ) : (
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 rounded-full bg-slate-400/75 dark:bg-slate-500/80 shrink-0"
+          />
+        )}
         <span className="truncate">{normalizedLabel}</span>
+      </span>
+    );
+  } else if (fallbackText) {
+    stateKey = `fallback:${fallbackText}`;
+    content = (
+      <span className={`inline-block text-xs text-[#667781] dark:text-[#8696A0] truncate max-w-full ${className}`}>
+        {fallbackText}
       </span>
     );
   }
 
-  if (!fallbackText) return null;
+  if (!content) return null;
 
   return (
-    <span className={`text-xs text-[#667781] dark:text-[#8696A0] truncate ${className}`}>
-      {fallbackText}
-    </span>
+    <AnimatePresence mode="wait" initial>
+      <motion.span
+        key={stateKey}
+        initial={reducedMotion ? undefined : { opacity: 0, y: 5 }}
+        animate={reducedMotion ? undefined : { opacity: 1, y: 0 }}
+        exit={reducedMotion ? undefined : { opacity: 0, y: -5 }}
+        transition={{ duration: 0.2, ease: 'easeOut' }}
+        className="inline-flex items-center min-w-0 max-w-full"
+      >
+        {content}
+      </motion.span>
+    </AnimatePresence>
   );
 };
 

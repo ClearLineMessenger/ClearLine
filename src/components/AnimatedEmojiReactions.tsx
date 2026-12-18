@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Delete,
   Film,
+  Pin,
   Search,
   Smile,
   Sparkles,
@@ -63,39 +64,55 @@ export const REACTION_CATEGORIES: { label: string; emojis: string[] }[] = [
   },
 ];
 
+export type AnimatedComboCategory = 'love' | 'moods' | 'work' | 'party';
+
 export const ANIMATED_QUICK_COMBOS: Array<{
   value: string;
   label: string;
   keywords: string;
+  cat: AnimatedComboCategory;
 }> = [
-  { value: '❤️', label: 'Beating Heart', keywords: 'heart love couple' },
-  { value: '😘', label: 'Sweet Kiss', keywords: 'kiss lover couple romance' },
-  { value: '😂', label: 'Laughing', keywords: 'lol haha funny' },
-  { value: '🔥', label: 'Fire', keywords: 'hot lit flame youth' },
-  { value: '🥳', label: 'Party Face', keywords: 'celebrate birthday' },
-  { value: '🦄', label: 'Magic Unicorn', keywords: 'kids child unicorn rainbow' },
-  { value: '🦖', label: 'Happy Dino', keywords: 'kids child dinosaur play' },
-  { value: '🐶', label: 'Cute Puppy', keywords: 'kids puppy dog pet' },
-  { value: '🎧', label: 'Vibing', keywords: 'music headphones youth chill' },
-  { value: '👑', label: 'Iconic', keywords: 'crown queen king youth' },
-  { value: '👍', label: 'Thumbs Up', keywords: 'ok yes good' },
-  { value: '😍', label: 'Heart Eyes', keywords: 'love adore couple' },
-  { value: '☕', label: 'Coffee Time', keywords: 'adult work morning coffee' },
-  { value: '🤝', label: 'Agreed', keywords: 'adult work deal handshake' },
-  { value: '😭', label: 'Big Cry', keywords: 'sad tears' },
-  { value: '🤯', label: 'Mind Blown', keywords: 'whoa shock' },
-  { value: '🙏', label: 'Thank You', keywords: 'please pray thanks' },
-  { value: '💯', label: '100 Percent', keywords: 'win perfect' },
-  { value: '🚀', label: 'Rocket Launch', keywords: 'go ship fast kids' },
-  { value: '👏', label: 'Applause', keywords: 'clap bravo' },
-  { value: '❤️🥰', label: 'Big Love', keywords: 'love sweet care couple' },
-  { value: '💞💋', label: 'Forever Kiss', keywords: 'couple lover kiss romance' },
-  { value: '😂🤣', label: 'Crack Up', keywords: 'laugh funny lol' },
-  { value: '🔥💯', label: 'On Fire', keywords: 'lit epic win youth' },
-  { value: '🎉🥳', label: 'Celebrate!', keywords: 'party congrats yay' },
-  { value: '🌈🦄', label: 'Kids Magic', keywords: 'kids rainbow unicorn fun' },
-  { value: '✨🌟', label: 'Sparkle', keywords: 'shine magic star' },
-  { value: '😴💤', label: 'Sleepy', keywords: 'goodnight tired' },
+  { value: '❤️', label: 'Beating Heart', keywords: 'heart love couple', cat: 'love' },
+  { value: '🫶', label: 'Heart Hands', keywords: 'love care thanks couple', cat: 'love' },
+  { value: '😘', label: 'Sweet Kiss', keywords: 'kiss lover couple romance', cat: 'love' },
+  { value: '😍', label: 'Heart Eyes', keywords: 'love adore couple', cat: 'love' },
+  { value: '😂', label: 'Laughing', keywords: 'lol haha funny', cat: 'moods' },
+  { value: '🤣', label: 'Crack Up', keywords: 'laugh rofl funny', cat: 'moods' },
+  { value: '🔥', label: 'Fire', keywords: 'hot lit flame youth', cat: 'party' },
+  { value: '🥳', label: 'Party Face', keywords: 'celebrate birthday', cat: 'party' },
+  { value: '🎉', label: 'Confetti', keywords: 'party congrats yay', cat: 'party' },
+  { value: '💯', label: '100 Percent', keywords: 'win perfect agree', cat: 'party' },
+  { value: '👍', label: 'Thumbs Up', keywords: 'ok yes good', cat: 'work' },
+  { value: '🙏', label: 'Thank You', keywords: 'please pray thanks', cat: 'work' },
+  { value: '🤝', label: 'Agreed', keywords: 'adult work deal handshake', cat: 'work' },
+  { value: '✅', label: 'Done!', keywords: 'check approved yes ok work', cat: 'work' },
+  { value: '☕', label: 'Coffee Break', keywords: 'adult work morning coffee', cat: 'work' },
+  { value: '💻', label: 'Working', keywords: 'laptop busy work tech', cat: 'work' },
+  { value: '🚗', label: 'On My Way', keywords: 'omw car driving coming', cat: 'work' },
+  { value: '📞', label: 'Call Me', keywords: 'phone ring call talk', cat: 'work' },
+  { value: '🎧', label: 'Vibing', keywords: 'music headphones youth chill', cat: 'moods' },
+  { value: '👑', label: 'Iconic', keywords: 'crown queen king youth', cat: 'party' },
+  { value: '🤩', label: 'Starstruck', keywords: 'wow amazed hype', cat: 'moods' },
+  { value: '🤯', label: 'Mind Blown', keywords: 'whoa shock', cat: 'moods' },
+  { value: '🥺', label: 'Please!', keywords: 'puppy eyes cute please', cat: 'moods' },
+  { value: '😭', label: 'Big Cry', keywords: 'sad tears', cat: 'moods' },
+  { value: '😴', label: 'Goodnight', keywords: 'sleepy tired night', cat: 'moods' },
+  { value: '🚀', label: 'Rocket Launch', keywords: 'go ship fast kids', cat: 'party' },
+  { value: '👏', label: 'Applause', keywords: 'clap bravo', cat: 'party' },
+  { value: '💪', label: 'Strong', keywords: 'gym power motivate', cat: 'work' },
+  { value: '🦄', label: 'Magic Unicorn', keywords: 'kids child unicorn rainbow', cat: 'party' },
+  { value: '🦖', label: 'Happy Dino', keywords: 'kids child dinosaur play', cat: 'party' },
+  { value: '🐶', label: 'Cute Puppy', keywords: 'kids puppy dog pet', cat: 'love' },
+  { value: '💚', label: 'Green Heart', keywords: 'clearline love', cat: 'love' },
+  { value: '❤️🥰', label: 'Big Love', keywords: 'love sweet care couple', cat: 'love' },
+  { value: '💞💋', label: 'Forever Kiss', keywords: 'couple lover kiss romance', cat: 'love' },
+  { value: '😂🤣', label: 'Too Funny', keywords: 'laugh funny lol', cat: 'moods' },
+  { value: '🔥💯', label: 'On Fire', keywords: 'lit epic win youth', cat: 'party' },
+  { value: '🎉🥳', label: 'Celebrate!', keywords: 'party congrats yay', cat: 'party' },
+  { value: '🥂✨', label: 'Cheers!', keywords: 'toast celebrate night', cat: 'party' },
+  { value: '🌈🦄', label: 'Kids Magic', keywords: 'kids rainbow unicorn fun', cat: 'party' },
+  { value: '✨🌟', label: 'Sparkle', keywords: 'shine magic star', cat: 'moods' },
+  { value: '😴💤', label: 'Sleepy', keywords: 'goodnight tired', cat: 'moods' },
 ];
 
 export interface EmojiCatalogItem {
@@ -755,6 +772,8 @@ interface EmojiAndStickerPickerProps {
   initialTab?: 'emoji' | 'animated' | 'stickers' | 'gifs';
   allowStickers?: boolean;
   animationsEnabled?: boolean;
+  keepOpen?: boolean;
+  onToggleKeepOpen?: (next: boolean) => void;
   onSelectEmoji: (emoji: string) => void;
   onBackspace?: () => void;
   onSendAnimatedEmoji?: (emoji: string) => void | Promise<void>;
@@ -767,6 +786,8 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
   initialTab = 'emoji',
   allowStickers = true,
   animationsEnabled = true,
+  keepOpen = true,
+  onToggleKeepOpen,
   onSelectEmoji,
   onBackspace,
   onSendAnimatedEmoji,
@@ -779,8 +800,11 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
   const [activeTab, setActiveTab] = useState<'emoji' | 'animated' | 'stickers' | 'gifs'>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [activeAnimatedCat, setActiveAnimatedCat] = useState<'all' | AnimatedComboCategory>('all');
   const [activePack, setActivePack] = useState<'all' | 'favorites' | StickerPack['id']>('all');
   const [activeGifCat, setActiveGifCat] = useState<'all' | GifCategoryId>('all');
+  const [justSentKey, setJustSentKey] = useState<string | null>(null);
+  const justSentTimerRef = useRef<number | null>(null);
   const [recentEmojis, setRecentEmojis] = useState<string[]>(() => getRecentEmojis());
   const [recentStickerIds, setRecentStickerIds] = useState<string[]>(() => getRecentStickerIds());
   const [recentGifIds, setRecentGifIds] = useState<string[]>(() => getRecentGifIds());
@@ -791,6 +815,24 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    return () => {
+      if (justSentTimerRef.current !== null) {
+        window.clearTimeout(justSentTimerRef.current);
+      }
+    };
+  }, []);
+
+  const flashSentBadge = (key: string) => {
+    setJustSentKey(key);
+    if (justSentTimerRef.current !== null) {
+      window.clearTimeout(justSentTimerRef.current);
+    }
+    justSentTimerRef.current = window.setTimeout(() => {
+      setJustSentKey((curr) => (curr === key ? null : curr));
+    }, 520);
+  };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -812,14 +854,18 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
   }, [activeCategory, normalizedQuery]);
 
   const filteredAnimatedCombos = useMemo(() => {
-    if (!normalizedQuery) return ANIMATED_QUICK_COMBOS;
-    return ANIMATED_QUICK_COMBOS.filter(
+    const base =
+      activeAnimatedCat === 'all'
+        ? ANIMATED_QUICK_COMBOS
+        : ANIMATED_QUICK_COMBOS.filter((item) => item.cat === activeAnimatedCat);
+    if (!normalizedQuery) return base;
+    return base.filter(
       (item) =>
         item.label.toLowerCase().includes(normalizedQuery) ||
         item.keywords.toLowerCase().includes(normalizedQuery) ||
         item.value.includes(normalizedQuery)
     );
-  }, [normalizedQuery]);
+  }, [activeAnimatedCat, normalizedQuery]);
 
   const filteredStickers = useMemo(() => {
     const base =
@@ -908,9 +954,24 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
             onClick={onBackspace}
             aria-label="Delete last character"
             title="Backspace"
-            className="min-h-[38px] min-w-[38px] rounded-full bg-white dark:bg-[#202C33] border border-[#E9EDEF] dark:border-[#2A3942] flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white cursor-pointer shrink-0"
+            className="min-h-[38px] min-w-[38px] rounded-full bg-white dark:bg-[#202C33] border border-[#E9EDEF] dark:border-[#2A3942] flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white cursor-pointer shrink-0 active:scale-90 transition-transform"
           >
             <Delete className="h-4 w-4" />
+          </button>
+        )}
+        {onToggleKeepOpen && (
+          <button
+            type="button"
+            onClick={() => onToggleKeepOpen(!keepOpen)}
+            aria-label={keepOpen ? 'Keep tray open while sending is ON' : 'Keep tray open while sending is OFF'}
+            title={keepOpen ? 'Rapid send: stays open' : 'Auto-close after send'}
+            className={`min-h-[38px] min-w-[38px] rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+              keepOpen
+                ? 'bg-[#D8FDD2] dark:bg-[#0A332C] border-[#00A884]/50 text-[#008069] dark:text-[#00A884]'
+                : 'bg-white dark:bg-[#202C33] border-[#E9EDEF] dark:border-[#2A3942] text-[#54656F] dark:text-[#AEBAC1]'
+            }`}
+          >
+            <Pin className={`h-3.5 w-3.5 ${keepOpen ? 'fill-current' : ''}`} />
           </button>
         )}
         {onClose && (
@@ -965,19 +1026,17 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
                 <p className="text-[11px] font-semibold text-slate-400 mb-1">Recent</p>
                 <div className="flex flex-wrap gap-1">
                   {recentEmojis.map((emoji) => (
-                    <motion.button
+                    <button
                       key={`rec-${emoji}`}
                       type="button"
-                      whileHover={animateRich ? { scale: 1.24, y: -2 } : undefined}
-                      whileTap={animateRich ? { scale: 0.88 } : undefined}
                       onClick={() => {
                         setRecentEmojis(recordRecentEmoji(emoji));
                         onSelectEmoji(emoji);
                       }}
-                      className="h-9 w-9 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-lg cursor-pointer"
+                      className="h-9 w-9 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-lg cursor-pointer transition-transform duration-100 hover:scale-120 active:scale-90"
                     >
                       {emoji}
-                    </motion.button>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -993,20 +1052,18 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
                   <p className="text-[11px] font-semibold text-slate-400 mb-1">{cat.label}</p>
                   <div className="flex flex-wrap gap-1">
                     {cat.items.map((item) => (
-                      <motion.button
+                      <button
                         key={`${cat.id}-${item.char}`}
                         type="button"
                         title={item.name}
-                        whileHover={animateRich ? { scale: 1.24, y: -2 } : undefined}
-                        whileTap={animateRich ? { scale: 0.88 } : undefined}
                         onClick={() => {
                           setRecentEmojis(recordRecentEmoji(item.char));
                           onSelectEmoji(item.char);
                         }}
-                        className="h-9 w-9 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-lg cursor-pointer"
+                        className="h-9 w-9 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-lg cursor-pointer transition-transform duration-100 hover:scale-120 active:scale-90"
                       >
                         {item.char}
-                      </motion.button>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -1016,8 +1073,29 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
         </div>
       ) : effectiveTab === 'animated' ? (
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-0.5">
-            <span>Tap any animated emoji or combo to send immediately</span>
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'love', label: '❤️ Love' },
+                { id: 'moods', label: '😂 Moods' },
+                { id: 'work', label: '☕ Status' },
+                { id: 'party', label: '🥳 Party' },
+              ] as const
+            ).map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setActiveAnimatedCat(chip.id)}
+                className={`h-8 px-2.5 rounded-lg text-xs font-medium shrink-0 cursor-pointer transition-colors ${
+                  activeAnimatedCat === chip.id
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40'
+                    : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
           </div>
           <div className="max-h-56 overflow-y-auto pr-1">
             {filteredAnimatedCombos.length === 0 ? (
@@ -1028,6 +1106,7 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                 {filteredAnimatedCombos.map((item) => {
                   const firstChar = Array.from(item.value)[0] || item.value;
+                  const sentFlash = justSentKey === `anim:${item.value}`;
                   return (
                     <motion.button
                       key={item.value}
@@ -1036,10 +1115,15 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
                       whileTap={animateRich ? { scale: 0.9 } : undefined}
                       onClick={() => {
                         setRecentEmojis(recordRecentEmoji(firstChar));
+                        flashSentBadge(`anim:${item.value}`);
                         void onSendAnimatedEmoji?.(item.value);
                       }}
-                      title={`Send ${item.label}`}
-                      className="min-h-[68px] p-2 rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/70 dark:bg-[#101621]/70 hover:border-emerald-500/50 hover:bg-emerald-500/5 flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
+                      title={`Tap to send ${item.label} instantly`}
+                      className={`min-h-[68px] p-2 rounded-xl border flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
+                        sentFlash
+                          ? 'border-[#00A884] bg-[#D8FDD2]/70 dark:bg-[#0A332C]'
+                          : 'border-slate-200/80 dark:border-slate-700/70 bg-slate-50/70 dark:bg-[#101621]/70 hover:border-emerald-500/50 hover:bg-emerald-500/5'
+                      }`}
                     >
                       <span
                         className={`text-2xl leading-none select-none ${
@@ -1049,7 +1133,7 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
                         {item.value}
                       </span>
                       <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-full">
-                        {item.label}
+                        {sentFlash ? 'Sent ✓' : item.label}
                       </span>
                     </motion.button>
                   );
@@ -1103,10 +1187,13 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
                       whileTap={animateRich ? { scale: 0.96 } : undefined}
                       onClick={() => {
                         setRecentGifIds(recordRecentGifId(gif.id));
+                        flashSentBadge(`gif:${gif.id}`);
                         onSelectGif?.(gif);
                       }}
                       title={`Send GIF: ${gif.title}`}
-                      className="cursor-pointer rounded-xl overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                      className={`cursor-pointer rounded-xl overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                        justSentKey === `gif:${gif.id}` ? 'ring-2 ring-[#00A884]' : ''
+                      }`}
                     >
                       <AnimatedGifCard gif={gif} size="picker" animated={animateRich} />
                     </motion.button>
@@ -1129,10 +1216,13 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
                     whileTap={animateRich ? { scale: 0.96 } : undefined}
                     onClick={() => {
                       setRecentGifIds(recordRecentGifId(gif.id));
+                      flashSentBadge(`gif:${gif.id}`);
                       onSelectGif?.(gif);
                     }}
                     title={`Send GIF: ${gif.title}`}
-                    className="cursor-pointer rounded-xl overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                    className={`cursor-pointer rounded-xl overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                      justSentKey === `gif:${gif.id}` ? 'ring-2 ring-[#00A884]' : ''
+                    }`}
                   >
                     <AnimatedGifCard gif={gif} size="picker" animated={animateRich} />
                   </motion.button>
@@ -1198,10 +1288,15 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
                       whileTap={animateRich ? { scale: 0.92 } : undefined}
                       onClick={() => {
                         setRecentStickerIds(recordRecentStickerId(st.id));
+                        flashSentBadge(`stk:${st.id}`);
                         onSelectSticker?.(st);
                       }}
                       title={st.label}
-                      className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex flex-col items-center justify-center cursor-pointer"
+                      className={`p-1.5 rounded-xl flex flex-col items-center justify-center cursor-pointer transition-colors ${
+                        justSentKey === `stk:${st.id}`
+                          ? 'bg-[#D8FDD2]/70 dark:bg-[#0A332C] ring-1 ring-[#00A884]'
+                          : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
                     >
                       <StickerGraphic
                         stickerId={st.id}
@@ -1225,6 +1320,7 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
               <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
                 {filteredStickers.map((st) => {
                   const isFav = favoriteStickerIds.includes(st.id);
+                  const sentFlash = justSentKey === `stk:${st.id}`;
                   return (
                     <div key={st.id} className="group/stk relative">
                       <motion.button
@@ -1233,10 +1329,15 @@ export const EmojiAndStickerPicker: React.FC<EmojiAndStickerPickerProps> = ({
                         whileTap={animateRich ? { scale: 0.92 } : undefined}
                         onClick={() => {
                           setRecentStickerIds(recordRecentStickerId(st.id));
+                          flashSentBadge(`stk:${st.id}`);
                           onSelectSticker?.(st);
                         }}
                         title={`${st.label} (Tap to send)`}
-                        className="w-full p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex flex-col items-center justify-center gap-1 cursor-pointer"
+                        className={`w-full p-1.5 rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
+                          sentFlash
+                            ? 'bg-[#D8FDD2]/70 dark:bg-[#0A332C] ring-1 ring-[#00A884]'
+                            : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
                       >
                         <StickerGraphic
                           stickerId={st.id}

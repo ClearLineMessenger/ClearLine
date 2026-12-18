@@ -1017,44 +1017,46 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
 
                 {/* Centered Avatar */}
                 <div className="px-4 flex flex-col items-center text-center -mt-14 relative z-10">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (canViewFull && userStatuses.length > 0) {
-                        onClose();
-                        onOpenStatusViewer(entry.uid);
-                      } else if (entry.avatarDataUrl || entry.photoURL) {
-                        const raw = entry.avatarDataUrl || entry.photoURL;
-                        if (raw && (raw.startsWith('data:image/') || raw.startsWith('http'))) {
-                          setLightboxImage(raw);
+                  <div className="relative h-28 w-28 sm:h-32 sm:w-32 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (canViewFull && userStatuses.length > 0) {
+                          onClose();
+                          onOpenStatusViewer(entry.uid);
+                        } else if (entry.avatarDataUrl || entry.photoURL) {
+                          const raw = entry.avatarDataUrl || entry.photoURL;
+                          if (raw && (raw.startsWith('data:image/') || raw.startsWith('http'))) {
+                            setLightboxImage(raw);
+                          }
                         }
-                      }
-                    }}
-                    className={`relative rounded-full p-1 bg-white dark:bg-[#111B21] shadow-md ${
-                      canViewFull && userStatuses.length > 0
-                        ? 'ring-[3px] ring-[#00A884] cursor-pointer'
-                        : 'cursor-pointer'
-                    }`}
-                  >
-                    <ProfileAvatar
-                      avatarDataUrl={entry.avatarDataUrl}
-                      photoURL={entry.photoURL}
-                      displayName={entry.displayName}
-                      className="h-28 w-28 sm:h-32 sm:w-32 rounded-full"
-                      textClassName="text-3xl font-bold"
-                      iconClassName="h-12 w-12"
-                      emojiClassName="text-5xl leading-none"
-                    />
+                      }}
+                      className={`h-full w-full rounded-full overflow-hidden p-1 bg-white dark:bg-[#111B21] shadow-md block cursor-pointer ${
+                        canViewFull && userStatuses.length > 0
+                          ? 'ring-[3px] ring-[#00A884]'
+                          : ''
+                      }`}
+                    >
+                      <ProfileAvatar
+                        avatarDataUrl={entry.avatarDataUrl}
+                        photoURL={entry.photoURL}
+                        displayName={entry.displayName}
+                        className="h-full w-full rounded-full"
+                        textClassName="text-3xl font-bold"
+                        iconClassName="h-12 w-12"
+                        emojiClassName="text-5xl leading-none"
+                      />
+                    </button>
                     {showPresence && effectivePresence && (
                       <AnimatedPresenceBadge
                         presence={effectivePresence}
                         size="lg"
                         showOffline
                         ringClassName="ring-white dark:ring-[#111B21]"
-                        className="absolute bottom-2 right-2"
+                        className="absolute bottom-1.5 right-1.5 pointer-events-none"
                       />
                     )}
-                  </button>
+                  </div>
 
                   {/* Name & @handle */}
                   <div className="mt-3 space-y-1 max-w-md">
@@ -2530,26 +2532,46 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
         </div>
       )}
 
-      {/* Photo Lightbox */}
+      {/* WhatsApp-Style Profile Photo Lightbox */}
       {lightboxImage && (
         <div
           onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-[60] bg-black/92 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-[#0B141A]/96 flex flex-col"
         >
-          <button
-            type="button"
-            onClick={() => setLightboxImage(null)}
-            aria-label="Close photo preview"
-            className="absolute top-4 right-4 min-h-[44px] min-w-[44px] rounded-full bg-white/15 text-white flex items-center justify-center hover:bg-white/25 cursor-pointer"
-          >
-            <X className="h-5 w-5" />
-          </button>
-          <img
-            src={lightboxImage}
-            alt="Media preview"
+          <header
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[90dvh] max-w-[94vw] rounded-2xl object-contain shadow-2xl"
-          />
+            className="px-3 sm:px-6 min-h-[58px] py-2 flex items-center justify-between gap-3 bg-black/40 border-b border-white/10 shrink-0"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                aria-label="Close photo preview"
+                className="min-h-[44px] min-w-[44px] rounded-full text-[#E9EDEF] flex items-center justify-center hover:bg-white/10 cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+              <span className="text-base font-semibold text-[#E9EDEF] truncate">
+                {entry?.displayName || 'Profile photo'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              aria-label="Dismiss photo viewer"
+              className="min-h-[42px] min-w-[42px] rounded-full text-[#AEBAC1] hover:text-white flex items-center justify-center hover:bg-white/10 cursor-pointer shrink-0"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </header>
+          <div className="flex-1 flex items-center justify-center p-4 overflow-hidden">
+            <img
+              src={lightboxImage}
+              alt={entry ? `${entry.displayName} profile photo` : 'Media preview'}
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[82dvh] max-w-[92vw] aspect-square object-cover object-center rounded-2xl shadow-2xl ring-1 ring-white/10"
+            />
+          </div>
         </div>
       )}
 

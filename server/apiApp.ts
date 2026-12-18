@@ -486,16 +486,123 @@ export function createApiApp(options?: { mountApiNotFound?: boolean }): Express 
   const transcribeRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30, keyPrefix: 'ts' });
   const demoCallRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30, keyPrefix: 'dc' });
 
+  interface IceServerEntry {
+    urls: string | string[];
+    username?: string;
+    credential?: string;
+  }
+
+  const FREE_PUBLIC_STUN_SERVERS: IceServerEntry[] = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
+    { urls: 'stun:stun4.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ];
+
+  function resolveMeteredApiHost(): string | null {
+    const raw = (
+      process.env.METERED_DOMAIN?.trim() ||
+      process.env.METERED_APP_NAME?.trim() ||
+      ''
+    ).toLowerCase();
+    if (!raw) return null;
+    const cleaned = raw.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    if (/^[a-z0-9-]+$/.test(cleaned)) {
+      return `${cleaned}.metered.live`;
+    }
+    if (/^[a-z0-9-]+\.metered\.live$/.test(cleaned)) {
+      return cleaned;
+    }
+    return null;
+  }
+
+  let meteredCache: {
+    cacheKey: string;
+    expiresAtMs: number;
+    servers: IceServerEntry[];
+  } | null = null;
+
+  async function fetchMeteredTurnServers(
+    host: string,
+    apiKey: string
+  ): Promise<IceServerEntry[]> {
+    const cacheKey = `${host}:${apiKey.slice(0, 8)}`;
+    const now = Date.now();
+    if (meteredCache && meteredCache.cacheKey === cacheKey && meteredCache.expiresAtMs > now) {
+      return meteredCache.servers;
+    }
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
+    try {
+      const endpoint = `https://${host}/api/v1/turn/credentials?apiKey=${encodeURIComponent(apiKey)}`;
+      const upstream = await fetch(endpoint, { signal: controller.signal });
+      if (!upstream.ok) return [];
+      const payload = (await upstream.json()) as unknown;
+      if (!Array.isArray(payload)) return [];
+      const relayServers: IceServerEntry[] = [];
+      for (const item of payload) {
+        if (!item || typeof item !== 'object') continue;
+        const candidate = item as { urls?: unknown; username?: unknown; credential?: unknown };
+        const urlsList = Array.isArray(candidate.urls)
+          ? candidate.urls.filter((u): u is string => typeof u === 'string')
+          : typeof candidate.urls === 'string'
+            ? [candidate.urls]
+            : [];
+        const validRelayUrls = urlsList.filter(
+          (u) => u.startsWith('turn:') || u.startsWith('turns:')
+        );
+        if (
+          validRelayUrls.length > 0 &&
+          typeof candidate.username === 'string' &&
+          candidate.username.trim() &&
+          typeof candidate.credential === 'string' &&
+          candidate.credential.trim()
+        ) {
+          relayServers.push({
+            urls: validRelayUrls.length === 1 ? validRelayUrls[0] : validRelayUrls,
+            username: candidate.username.trim(),
+            credential: candidate.credential.trim(),
+          });
+        }
+      }
+      if (relayServers.length > 0) {
+        meteredCache = {
+          cacheKey,
+          expiresAtMs: now + 10 * 60_000,
+          servers: relayServers,
+        };
+      }
+      return relayServers;
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  function hasStaticTurnEnv(): boolean {
+    const turnUrlsRaw = process.env.TURN_URLS?.trim() || '';
+    const turnUsername = process.env.TURN_USERNAME?.trim() || '';
+    const turnCredential = process.env.TURN_CREDENTIAL?.trim() || '';
+    const turnUrls = turnUrlsRaw
+      .split(',')
+      .map((u) => u.trim())
+      .filter((u) => u.startsWith('turn:') || u.startsWith('turns:'));
+    return Boolean(turnUrls.length > 0 && turnUsername && turnCredential);
+  }
+
+  function hasMeteredTurnEnv(): boolean {
+    return Boolean(resolveMeteredApiHost() && process.env.METERED_API_KEY?.trim());
+  }
+
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       ok: true,
       translationConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
       aiCallConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      turnConfigured: Boolean(
-        process.env.TURN_URLS?.trim() &&
-          process.env.TURN_USERNAME?.trim() &&
-          process.env.TURN_CREDENTIAL?.trim()
-      ),
+      turnConfigured: hasStaticTurnEnv() || hasMeteredTurnEnv(),
       pushVapidConfigured: Boolean(process.env.VAPID_PUBLIC_KEY?.trim()),
       model: TRANSLATION_MODEL,
       fallbackModel: FALLBACK_TEXT_MODEL,
@@ -504,18 +611,8 @@ export function createApiApp(options?: { mountApiNotFound?: boolean }): Express 
     });
   });
 
-  app.get('/api/rtc-config', requireFirebaseAuth, rtcRateLimiter, (_req: Request, res: Response) => {
-    const iceServers: Array<{
-      urls: string | string[];
-      username?: string;
-      credential?: string;
-    }> = [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun2.l.google.com:19302' },
-      { urls: 'stun:stun3.l.google.com:19302' },
-      { urls: 'stun:stun4.l.google.com:19302' },
-    ];
+  app.get('/api/rtc-config', requireFirebaseAuth, rtcRateLimiter, async (_req: Request, res: Response) => {
+    const iceServers: IceServerEntry[] = [...FREE_PUBLIC_STUN_SERVERS];
 
     const turnUrlsRaw = process.env.TURN_URLS?.trim() || '';
     const turnUsername = process.env.TURN_USERNAME?.trim() || '';
@@ -525,13 +622,24 @@ export function createApiApp(options?: { mountApiNotFound?: boolean }): Express 
       .map((u) => u.trim())
       .filter((u) => u.startsWith('turn:') || u.startsWith('turns:'));
 
-    const turnConfigured = Boolean(turnUrls.length > 0 && turnUsername && turnCredential);
-    if (turnConfigured) {
+    let turnConfigured = false;
+    if (turnUrls.length > 0 && turnUsername && turnCredential) {
       iceServers.push({
         urls: turnUrls,
         username: turnUsername,
         credential: turnCredential,
       });
+      turnConfigured = true;
+    }
+
+    const meteredHost = resolveMeteredApiHost();
+    const meteredApiKey = process.env.METERED_API_KEY?.trim() || '';
+    if (meteredHost && meteredApiKey) {
+      const meteredServers = await fetchMeteredTurnServers(meteredHost, meteredApiKey);
+      if (meteredServers.length > 0) {
+        iceServers.push(...meteredServers);
+        turnConfigured = true;
+      }
     }
 
     res.setHeader('Cache-Control', 'no-store');

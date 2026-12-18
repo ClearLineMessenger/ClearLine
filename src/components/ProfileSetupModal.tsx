@@ -3,6 +3,7 @@ import {
   AtSign,
   Camera,
   Check,
+  Crop,
   Eye,
   Image as ImageIcon,
   Lock,
@@ -10,6 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { AvatarCropModal } from './AvatarCropModal';
 import {
   AvatarPresetSelector,
   CoverPresetSelector,
@@ -116,11 +118,25 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cropSource, setCropSource] = useState<{ src: string; revokeOnClose: boolean } | null>(null);
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
   const socialDraftRef = useRef<(() => SocialProfileLink[] | null) | null>(null);
   const initializedUidRef = useRef<string | null>(null);
+
+  const closeCropper = () => {
+    setCropSource((prev) => {
+      if (prev?.revokeOnClose) {
+        try {
+          URL.revokeObjectURL(prev.src);
+        } catch {
+          // Ignore revoke errors
+        }
+      }
+      return null;
+    });
+  };
 
   useEffect(() => {
     if (!isOpen) {
@@ -193,6 +209,25 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
     e.target.value = '';
     if (!file) return;
     setError(null);
+    const mime = (file.type || '').toLowerCase().split(';')[0].trim();
+    if (mime === 'image/svg+xml') {
+      setError('SVG files are not permitted for security reasons. Please upload JPG, PNG, WebP, GIF, or MP4/WebM.');
+      return;
+    }
+    if (mime !== 'image/gif' && !mime.startsWith('video/')) {
+      const objUrl = URL.createObjectURL(file);
+      setCropSource((prev) => {
+        if (prev?.revokeOnClose) {
+          try {
+            URL.revokeObjectURL(prev.src);
+          } catch {
+            // Ignore
+          }
+        }
+        return { src: objUrl, revokeOnClose: true };
+      });
+      return;
+    }
     try {
       const processed = await processProfileMediaFile(file, 'avatar');
       setAvatarDataUrl(processed);
@@ -393,17 +428,19 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
             <div className="px-4 sm:px-5 pb-4">
               <div className="-mt-10 flex flex-wrap items-end justify-between gap-3 relative z-10">
                 <div className="flex items-end gap-3 min-w-0">
-                  <div className="relative shrink-0">
-                    <ProfileAvatar
-                      avatarDataUrl={avatarDataUrl}
-                      photoURL={profile.photoURL}
-                      displayName={displayName || profile.displayName || 'CL'}
-                      className="h-20 w-20 rounded-full border-4 border-white dark:border-[#0B0F14]"
-                      iconClassName="h-8 w-8"
-                      emojiClassName="text-3xl leading-none"
-                      textClassName="text-2xl font-bold"
-                      fallbackBgClassName="bg-emerald-600 text-white"
-                    />
+                  <div className="relative h-20 w-20 shrink-0">
+                    <div className="h-full w-full rounded-full overflow-hidden border-4 border-white dark:border-[#0B0F14]">
+                      <ProfileAvatar
+                        avatarDataUrl={avatarDataUrl}
+                        photoURL={profile.photoURL}
+                        displayName={displayName || profile.displayName || 'CL'}
+                        className="h-full w-full rounded-full"
+                        iconClassName="h-8 w-8"
+                        emojiClassName="text-3xl leading-none"
+                        textClassName="text-2xl font-bold"
+                        fallbackBgClassName="bg-emerald-600 text-white"
+                      />
+                    </div>
                     <button
                       type="button"
                       onClick={() => avatarInputRef.current?.click()}
@@ -424,7 +461,7 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => avatarInputRef.current?.click()}
@@ -432,6 +469,18 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
                   >
                     Upload Photo / GIF / Video
                   </button>
+                  {avatarDataUrl &&
+                    avatarDataUrl.startsWith('data:image/') &&
+                    !avatarDataUrl.startsWith('data:image/gif') && (
+                      <button
+                        type="button"
+                        onClick={() => setCropSource({ src: avatarDataUrl, revokeOnClose: false })}
+                        className="min-h-[40px] px-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 cursor-pointer inline-flex items-center gap-1.5"
+                      >
+                        <Crop className="h-3.5 w-3.5" />
+                        <span>Adjust</span>
+                      </button>
+                    )}
                   {avatarDataUrl && (
                     <button
                       type="button"
@@ -667,6 +716,15 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
           </button>
         </footer>
       </form>
+
+      <AvatarCropModal
+        sourceSrc={cropSource?.src || null}
+        onCancel={closeCropper}
+        onConfirm={(croppedDataUrl) => {
+          setAvatarDataUrl(croppedDataUrl);
+          closeCropper();
+        }}
+      />
     </div>
   );
 };

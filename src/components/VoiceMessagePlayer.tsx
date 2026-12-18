@@ -64,7 +64,7 @@ const DEFAULT_WAVEFORM_BARS = [
   32, 62, 88, 48, 76, 100, 58, 86, 44, 72, 94, 54, 82, 42, 68, 52, 74, 46, 80, 56, 70, 48,
 ];
 
-export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
+export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = React.memo(({
   src,
   isMine,
   messageId,
@@ -81,6 +81,7 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const waveformRef = useRef<HTMLDivElement | null>(null);
   const scrubbingRef = useRef(false);
+  const rafLoopRef = useRef<number | null>(null);
   const playerIdRef = useRef(`vmp_${Math.random().toString(36).slice(2, 10)}`);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -103,6 +104,31 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
     Array.isArray(waveform) && waveform.length >= 6
       ? waveform.slice(0, 32).map((n) => Math.max(15, Math.min(100, Math.round(n))))
       : DEFAULT_WAVEFORM_BARS;
+
+  // 60fps smooth progress interpolation while playing
+  useEffect(() => {
+    if (!isPlaying) {
+      if (rafLoopRef.current !== null) {
+        window.cancelAnimationFrame(rafLoopRef.current);
+        rafLoopRef.current = null;
+      }
+      return;
+    }
+    const tick = () => {
+      const audio = audioRef.current;
+      if (audio && !audio.paused && !scrubbingRef.current) {
+        setCurrentTime(audio.currentTime || 0);
+      }
+      rafLoopRef.current = window.requestAnimationFrame(tick);
+    };
+    rafLoopRef.current = window.requestAnimationFrame(tick);
+    return () => {
+      if (rafLoopRef.current !== null) {
+        window.cancelAnimationFrame(rafLoopRef.current);
+        rafLoopRef.current = null;
+      }
+    };
+  }, [isPlaying]);
 
   useEffect(() => {
     if (defaultPlaybackSpeed && (defaultPlaybackSpeed === 1 || defaultPlaybackSpeed === 1.5 || defaultPlaybackSpeed === 2)) {
@@ -409,12 +435,15 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
             />
             {activeWaveform.map((pct, idx) => {
               const barRatio = (idx + 1) / activeWaveform.length;
+              const prevBarRatio = idx / activeWaveform.length;
               const active = barRatio <= progressRatio;
+              const isHeadBar =
+                isPlaying && progressRatio >= prevBarRatio && progressRatio <= barRatio;
               return (
                 <span
                   key={idx}
-                  style={{ height: `${pct}%` }}
-                  className={`flex-1 rounded-full transition-colors ${
+                  style={{ height: `${isHeadBar ? Math.min(100, pct + 14) : pct}%` }}
+                  className={`flex-1 rounded-full transition-[background-color,height] duration-100 ${
                     active
                       ? isMine
                         ? 'bg-[#027EB5] dark:bg-[#53BDEB]'
@@ -539,4 +568,4 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
       )}
     </div>
   );
-};
+});

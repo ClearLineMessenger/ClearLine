@@ -223,7 +223,7 @@ export const FAMOUS_THIRD_PARTY_PROVIDERS: ProviderCatalogEntry[] = [
     docsUrl: 'https://www.metered.ca/docs/',
     summary: 'WebRTC video SDK plus global TURN/STUN relay servers for strict NAT traversal.',
     highlights: ['Global TURN Relay', 'Port 443 Fallback', 'Drop-in WebRTC'],
-    recommendedEnvVars: ['TURN_URLS', 'TURN_USERNAME', 'TURN_CREDENTIAL', 'METERED_API_KEY'],
+    recommendedEnvVars: ['TURN_URLS', 'TURN_USERNAME', 'TURN_CREDENTIAL', 'METERED_APP_NAME', 'METERED_API_KEY'],
   },
 
   // 2. Voice Call Providers

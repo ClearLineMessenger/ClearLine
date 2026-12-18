@@ -225,6 +225,7 @@ import { applyDocumentLocale, detectBrowserLocale } from './lib/locales';
 import { useTranslation } from './lib/i18n';
 import {
   playMessageChime,
+  playMessageSentPop,
   playPresenceChime,
   registerPushSubscription,
   requestPushPermission,
@@ -619,6 +620,9 @@ function ClearLineApp() {
   const [typingDocs, setTypingDocs] = useState<TypingIndicatorDoc[]>([]);
   const [typingNowMs, setTypingNowMs] = useState(() => Date.now());
   const [outboxItems, setOutboxItems] = useState<OfflineOutboxItem[]>([]);
+  const inFlightOptimisticRef = useRef<Map<string, OfflineOutboxItem>>(new Map());
+  const sendQueueByChatRef = useRef<Map<string, Promise<void>>>(new Map());
+  const lastSentMsRef = useRef(0);
   const [chunkUploadProgress, setChunkUploadProgress] = useState<
     Record<string, { completed: number; total: number }>
   >({});
@@ -1545,10 +1549,16 @@ function ClearLineApp() {
     [scheduledMessages]
   );
 
-  // Refresh offline outbox state
+  // Refresh offline outbox state while preserving sub-frame optimistic in-flight items
   const refreshOutbox = useCallback(async () => {
     const items = await listOfflineMessages();
-    setOutboxItems(items);
+    const merged = [...items];
+    inFlightOptimisticRef.current.forEach((optItem, id) => {
+      if (!merged.some((x) => x.id === id)) {
+        merged.push(optItem);
+      }
+    });
+    setOutboxItems(merged);
   }, []);
 
   const handleFlushOutbox = useCallback(async () => {
@@ -3554,27 +3564,18 @@ function ClearLineApp() {
           : 'Your account is currently suspended. Contact Support for assistance.'
       );
     }
-    const roomKey = roomKeys[activeChat.id];
+    const targetChat = activeChat;
+    const roomKey = roomKeys[targetChat.id] || roomKeysRef.current[targetChat.id];
     if (!roomKey) throw new Error('Encryption key not ready yet. Tap Sync Encryption Key if unlocked.');
 
-    const clientCreatedAtMs = Date.now();
+    const nowMs = Date.now();
+    const clientCreatedAtMs =
+      nowMs > lastSentMsRef.current ? nowMs : lastSentMsRef.current + 1;
+    lastSentMsRef.current = clientCreatedAtMs;
     const clientMessageId = createClientMessageId('m', clientCreatedAtMs);
-    const packed = await buildEncryptedOutboxPayload(roomKey, {
-      text: input.text,
-      mediaDataUrl: input.mediaDataUrl,
-      sticker: input.sticker,
-      gif: input.gif,
-      forwarded: input.forwarded,
-      clientCreatedAtMs,
-      mediaDurationSec: input.mediaDurationSec,
-      mediaWidth: input.mediaWidth,
-      mediaHeight: input.mediaHeight,
-      videoPosterDataUrl: input.videoPosterDataUrl,
-      waveform: input.waveform,
-    });
     const safeMediaName = input.mediaName ? input.mediaName.slice(0, 128) : undefined;
     const safeMediaMime = input.mediaMimeType ? input.mediaMimeType.slice(0, 100) : undefined;
-    const timerSec = activeChat.disappearingTimerSec || 0;
+    const timerSec = targetChat.disappearingTimerSec || 0;
     const expiresAtMs = timerSec > 0 ? clientCreatedAtMs + timerSec * 1000 : undefined;
     const isVideoAttachment = Boolean(safeMediaMime?.startsWith('video/'));
     const previewLabel = expiresAtMs
@@ -3592,28 +3593,25 @@ function ClearLineApp() {
       : input.kind === 'file'
       ? safeMediaName || 'Attachment'
       : input.text.slice(0, 120);
-    const previewEncrypted = await encryptPayload(roomKey, { text: previewLabel });
 
-    const outboxItem: OfflineOutboxItem = {
+    const optimisticOutboxItem: OfflineOutboxItem = {
       id: clientMessageId,
-      chatId: activeChat.id,
+      chatId: targetChat.id,
       clientMessageId,
       senderId: firebaseUser.uid,
       senderName: (profile.displayName || 'ClearLine User').slice(0, 80),
-      memberUids: activeChat.memberUids,
+      memberUids: targetChat.memberUids,
       kind: input.kind,
-      ciphertext: packed.ciphertext,
-      iv: packed.iv,
-      previewCiphertext: previewEncrypted.ciphertext,
-      previewIv: previewEncrypted.iv,
+      ciphertext: '',
+      iv: '',
+      previewCiphertext: '',
+      previewIv: '',
       mediaMimeType: safeMediaMime,
       mediaName: safeMediaName,
       mediaSize:
         typeof input.mediaSize === 'number'
           ? Math.max(0, Math.min(7000000, Math.round(input.mediaSize)))
           : undefined,
-      chunkCount: packed.chunkCount,
-      encryptedChunks: packed.encryptedChunks,
       sticker: input.sticker,
       gif: input.gif,
       replyToId: input.replyToId,
@@ -3629,46 +3627,102 @@ function ClearLineApp() {
       createdAtMs: clientCreatedAtMs,
     };
 
-    // Instant optimistic UI insertion before IndexedDB/network round-trips
-    setOutboxItems((prev) => [...prev.filter((x) => x.id !== outboxItem.id), outboxItem]);
-    await enqueueOfflineMessage(outboxItem).catch(() => undefined);
+    // Sub-frame synchronous optimistic render + tactile pop before crypto/IndexedDB/Firestore
+    inFlightOptimisticRef.current.set(optimisticOutboxItem.id, optimisticOutboxItem);
+    setOutboxItems((prev) => [
+      ...prev.filter((x) => x.id !== optimisticOutboxItem.id),
+      optimisticOutboxItem,
+    ]);
+    playMessageSentPop();
 
-    if (navigator.onLine) {
-      try {
-        await sendEncryptedMessageBatch(outboxItem, (completed, total) => {
-          setChunkUploadProgress((prev) => ({
+    const prevQueue = sendQueueByChatRef.current.get(targetChat.id) || Promise.resolve();
+    const deliveryTask = prevQueue
+      .catch(() => undefined)
+      .then(async () => {
+        try {
+          const [packed, previewEncrypted] = await Promise.all([
+            buildEncryptedOutboxPayload(roomKey, {
+              text: input.text,
+              mediaDataUrl: input.mediaDataUrl,
+              sticker: input.sticker,
+              gif: input.gif,
+              forwarded: input.forwarded,
+              clientCreatedAtMs,
+              mediaDurationSec: input.mediaDurationSec,
+              mediaWidth: input.mediaWidth,
+              mediaHeight: input.mediaHeight,
+              videoPosterDataUrl: input.videoPosterDataUrl,
+              waveform: input.waveform,
+            }),
+            encryptPayload(roomKey, { text: previewLabel }),
+          ]);
+
+          const sealedOutboxItem: OfflineOutboxItem = {
+            ...optimisticOutboxItem,
+            ciphertext: packed.ciphertext,
+            iv: packed.iv,
+            previewCiphertext: previewEncrypted.ciphertext,
+            previewIv: previewEncrypted.iv,
+            chunkCount: packed.chunkCount,
+            encryptedChunks: packed.encryptedChunks,
+          };
+
+          inFlightOptimisticRef.current.set(sealedOutboxItem.id, sealedOutboxItem);
+          setOutboxItems((prev) =>
+            prev.map((x) => (x.id === sealedOutboxItem.id ? sealedOutboxItem : x))
+          );
+          await enqueueOfflineMessage(sealedOutboxItem).catch(() => undefined);
+
+          if (navigator.onLine) {
+            try {
+              await sendEncryptedMessageBatch(sealedOutboxItem, (completed, total) => {
+                setChunkUploadProgress((prev) => ({
+                  ...prev,
+                  [sealedOutboxItem.clientMessageId]: { completed, total },
+                }));
+              });
+              setFailedOutboxErrors((prev) => {
+                if (!prev[sealedOutboxItem.id]) return prev;
+                const copy = { ...prev };
+                delete copy[sealedOutboxItem.id];
+                return copy;
+              });
+              await removeOfflineMessage(sealedOutboxItem.id).catch(() => undefined);
+              inFlightOptimisticRef.current.delete(sealedOutboxItem.id);
+              setOutboxItems((prev) => prev.filter((x) => x.id !== sealedOutboxItem.id));
+            } catch (err) {
+              if (!isFirestoreUnavailableError(err) && navigator.onLine) {
+                const msg = err instanceof Error ? err.message : 'Unable to deliver message.';
+                const friendly = msg.toLowerCase().includes('permission')
+                  ? 'Delivery blocked by permissions. Verify account or re-sync room key.'
+                  : msg.length > 140
+                  ? 'Could not upload or send this message. Tap Retry.'
+                  : msg;
+                setFailedOutboxErrors((prev) => ({ ...prev, [sealedOutboxItem.id]: friendly }));
+                setPeerPermissionNotice(friendly);
+              }
+            } finally {
+              setChunkUploadProgress((prev) => {
+                if (!prev[sealedOutboxItem.clientMessageId]) return prev;
+                const copy = { ...prev };
+                delete copy[sealedOutboxItem.clientMessageId];
+                return copy;
+              });
+            }
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unable to encrypt message.';
+          setFailedOutboxErrors((prev) => ({
             ...prev,
-            [outboxItem.clientMessageId]: { completed, total },
+            [optimisticOutboxItem.id]: msg.length > 140 ? 'Encryption failed. Tap Retry.' : msg,
           }));
-        });
-        setFailedOutboxErrors((prev) => {
-          if (!prev[outboxItem.id]) return prev;
-          const copy = { ...prev };
-          delete copy[outboxItem.id];
-          return copy;
-        });
-        await removeOfflineMessage(outboxItem.id).catch(() => undefined);
-        setOutboxItems((prev) => prev.filter((x) => x.id !== outboxItem.id));
-      } catch (err) {
-        if (!isFirestoreUnavailableError(err) && navigator.onLine) {
-          const msg = err instanceof Error ? err.message : 'Unable to deliver message.';
-          const friendly = msg.toLowerCase().includes('permission')
-            ? 'Delivery blocked by permissions. Verify account or re-sync room key.'
-            : msg.length > 140
-            ? 'Could not upload or send this message. Tap Retry.'
-            : msg;
-          setFailedOutboxErrors((prev) => ({ ...prev, [outboxItem.id]: friendly }));
-          setPeerPermissionNotice(friendly);
+          setPeerPermissionNotice(msg);
+        } finally {
+          inFlightOptimisticRef.current.delete(optimisticOutboxItem.id);
         }
-      } finally {
-        setChunkUploadProgress((prev) => {
-          if (!prev[outboxItem.clientMessageId]) return prev;
-          const copy = { ...prev };
-          delete copy[outboxItem.clientMessageId];
-          return copy;
-        });
-      }
-    }
+      });
+
+    sendQueueByChatRef.current.set(targetChat.id, deliveryTask);
   };
 
   const handleRetryFailedMessage = useCallback(
@@ -3682,14 +3736,68 @@ function ClearLineApp() {
         delete copy[messageId];
         return copy;
       });
+      let preparedTarget = target;
       try {
-        await sendEncryptedMessageBatch(target, (completed, total) => {
+        if (!preparedTarget.ciphertext || !preparedTarget.iv) {
+          const roomKey = roomKeys[preparedTarget.chatId] || roomKeysRef.current[preparedTarget.chatId];
+          if (!roomKey) {
+            throw new Error('Encryption key not ready yet. Tap Sync Encryption Key if unlocked.');
+          }
+          const isVideoAttachment = Boolean(preparedTarget.mediaMimeType?.startsWith('video/'));
+          const previewLabel = preparedTarget.expiresAtMs
+            ? 'Disappearing message'
+            : preparedTarget.gif
+            ? `GIF · ${preparedTarget.gif.title}`
+            : preparedTarget.sticker
+            ? `Sticker · ${preparedTarget.sticker.label}`
+            : isVideoAttachment
+            ? 'Video'
+            : preparedTarget.kind === 'image'
+            ? 'Photo'
+            : preparedTarget.kind === 'audio'
+            ? 'Voice note'
+            : preparedTarget.kind === 'file'
+            ? preparedTarget.mediaName || 'Attachment'
+            : (preparedTarget.localTextPreview || '').slice(0, 120);
+          const [packed, previewEncrypted] = await Promise.all([
+            buildEncryptedOutboxPayload(roomKey, {
+              text: preparedTarget.localTextPreview || '',
+              mediaDataUrl: preparedTarget.localMediaDataUrl,
+              sticker: preparedTarget.sticker,
+              gif: preparedTarget.gif,
+              forwarded: preparedTarget.forwarded,
+              clientCreatedAtMs: preparedTarget.createdAtMs,
+              mediaDurationSec: preparedTarget.localMediaDurationSec,
+              mediaWidth: preparedTarget.localMediaWidth,
+              mediaHeight: preparedTarget.localMediaHeight,
+              videoPosterDataUrl: preparedTarget.localVideoPosterDataUrl,
+              waveform: preparedTarget.localWaveform,
+            }),
+            encryptPayload(roomKey, { text: previewLabel }),
+          ]);
+          preparedTarget = {
+            ...preparedTarget,
+            ciphertext: packed.ciphertext,
+            iv: packed.iv,
+            previewCiphertext: previewEncrypted.ciphertext,
+            previewIv: previewEncrypted.iv,
+            chunkCount: packed.chunkCount,
+            encryptedChunks: packed.encryptedChunks,
+          };
+          setOutboxItems((prev) =>
+            prev.map((x) => (x.id === preparedTarget.id ? preparedTarget : x))
+          );
+          await enqueueOfflineMessage(preparedTarget).catch(() => undefined);
+        }
+
+        await sendEncryptedMessageBatch(preparedTarget, (completed, total) => {
           setChunkUploadProgress((prev) => ({
             ...prev,
-            [target.clientMessageId]: { completed, total },
+            [preparedTarget.clientMessageId]: { completed, total },
           }));
         });
-        await removeOfflineMessage(target.id).catch(() => undefined);
+        await removeOfflineMessage(preparedTarget.id).catch(() => undefined);
+        inFlightOptimisticRef.current.delete(preparedTarget.id);
         await refreshOutbox();
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Retry failed.';
@@ -3698,18 +3806,19 @@ function ClearLineApp() {
         setPeerPermissionNotice(friendly);
       } finally {
         setChunkUploadProgress((prev) => {
-          if (!prev[target.clientMessageId]) return prev;
+          if (!prev[preparedTarget.clientMessageId]) return prev;
           const copy = { ...prev };
-          delete copy[target.clientMessageId];
+          delete copy[preparedTarget.clientMessageId];
           return copy;
         });
       }
     },
-    [outboxItems, refreshOutbox]
+    [outboxItems, refreshOutbox, roomKeys]
   );
 
   const handleDismissFailedMessage = useCallback(
     async (messageId: string) => {
+      inFlightOptimisticRef.current.delete(messageId);
       await removeOfflineMessage(messageId).catch(() => undefined);
       setFailedOutboxErrors((prev) => {
         if (!prev[messageId]) return prev;

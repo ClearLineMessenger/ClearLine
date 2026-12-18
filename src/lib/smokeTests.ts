@@ -78,6 +78,20 @@ import {
   fitsEncryptedVideoBudget,
   isVideoFileLike,
 } from './videoUploadUtils';
+import {
+  playMessageSentPop,
+  playReactionPop,
+  playVoiceRecordTone,
+} from './notifications';
+import {
+  clampAvatarPanOffset,
+  computeAvatarCropMetrics,
+  normalizeQuarterRotation,
+} from './avatarCrop';
+import {
+  applicationServerKeysEqual,
+  validateAndDecodeVapidKey,
+} from './notifications';
 
 async function generateTestEcdhPair() {
   const pair = await crypto.subtle.generateKey(
@@ -825,6 +839,79 @@ async function runTests() {
   );
   assert.ok(formatSidebarChatTimestamp(baseNow, 'en-US', baseNow).length > 0);
   console.log('✓ WhatsApp sidebar preview & timestamp checks passed');
+
+  // 20. WhatsApp circular avatar crop metrics, rotation & pan clamping
+  assert.equal(normalizeQuarterRotation(450), 90);
+  assert.equal(normalizeQuarterRotation(-90), 270);
+  const landscapeMetrics = computeAvatarCropMetrics({
+    naturalWidth: 1600,
+    naturalHeight: 800,
+    rotationDeg: 0,
+    zoom: 1,
+    viewportSize: 280,
+  });
+  assert.equal(landscapeMetrics.dispHeight, 280);
+  assert.equal(landscapeMetrics.dispWidth, 560);
+  assert.equal(landscapeMetrics.maxOffsetX, 140);
+  assert.equal(landscapeMetrics.maxOffsetY, 0);
+
+  const rotatedMetrics = computeAvatarCropMetrics({
+    naturalWidth: 1600,
+    naturalHeight: 800,
+    rotationDeg: 90,
+    zoom: 2,
+    viewportSize: 280,
+  });
+  assert.equal(rotatedMetrics.effWidth, 800);
+  assert.equal(rotatedMetrics.effHeight, 1600);
+  assert.equal(rotatedMetrics.dispWidth, 560);
+  assert.equal(rotatedMetrics.dispHeight, 1120);
+  const clampedPan = clampAvatarPanOffset({ x: 999, y: -999 }, rotatedMetrics);
+  assert.equal(clampedPan.x, rotatedMetrics.maxOffsetX);
+  assert.equal(clampedPan.y, -rotatedMetrics.maxOffsetY);
+  console.log('✓ Circular avatar crop geometry & pan clamp checks passed');
+
+  // 21. Web Push VAPID public key validation & rotation comparison
+  const syntheticVapidBytes = new Uint8Array(65);
+  syntheticVapidBytes[0] = 0x04;
+  for (let i = 1; i < 65; i += 1) syntheticVapidBytes[i] = i;
+  const syntheticVapidB64Url = Buffer.from(syntheticVapidBytes)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  const decodedVapid = validateAndDecodeVapidKey(syntheticVapidB64Url);
+  assert.ok(decodedVapid && decodedVapid.length === 65 && decodedVapid[0] === 0x04);
+  assert.equal(validateAndDecodeVapidKey('short_bad_key'), null);
+  assert.equal(applicationServerKeysEqual(decodedVapid.buffer, decodedVapid), true);
+  const rotatedKeyBytes = new Uint8Array(decodedVapid);
+  rotatedKeyBytes[10] ^= 0xff;
+  assert.equal(applicationServerKeysEqual(decodedVapid.buffer, rotatedKeyBytes), false);
+  console.log('✓ Web Push VAPID public key decoding & comparison checks passed');
+
+  // 22. Tactile chat audio cues (SSR-safe), solo/animated emoji parsing, and sticker/GIF catalog integrity
+  playMessageSentPop();
+  playReactionPop();
+  playVoiceRecordTone('start');
+  playVoiceRecordTone('lock');
+  playVoiceRecordTone('cancel');
+
+  assert.deepEqual(parseSoloEmojiMessage('🔥'), ['🔥']);
+  assert.deepEqual(parseSoloEmojiMessage('❤️🥰'), ['❤️', '🥰']);
+  assert.equal(parseSoloEmojiMessage('🔥 hello'), null);
+  assert.ok(getEmojiAnimationClass('❤️').length > 0);
+  assert.ok(getEmojiAnimationClass('🎉').length > 0);
+
+  const uniqueStickerIds = new Set(STICKER_CATALOG.map((s) => s.id));
+  assert.equal(uniqueStickerIds.size, STICKER_CATALOG.length);
+  assert.ok(STICKER_PACKS.length >= 6);
+  assert.ok(getStickerById(STICKER_CATALOG[0].id));
+
+  const uniqueGifIds = new Set(GIF_CATALOG.map((g) => g.id));
+  assert.equal(uniqueGifIds.size, GIF_CATALOG.length);
+  assert.ok(GIF_CATEGORIES.length >= 4);
+  assert.ok(getGifById(GIF_CATALOG[0].id));
+  console.log('✓ Tactile audio cues, animated emoji parsing & sticker/GIF catalog checks passed');
 
   console.log('All ClearLine smoke tests passed cleanly.');
 }

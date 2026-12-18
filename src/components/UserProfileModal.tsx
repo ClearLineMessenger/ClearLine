@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Crop,
   Eye,
   EyeOff,
   FileText,
@@ -27,6 +28,7 @@ import {
   Users,
   Wifi,
 } from 'lucide-react';
+import { AvatarCropModal } from './AvatarCropModal';
 import { LanguagePicker } from './LanguagePicker';
 import {
   AvatarPresetSelector,
@@ -220,11 +222,25 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [copiedUid, setCopiedUid] = useState(false);
   const [copiedHandle, setCopiedHandle] = useState(false);
+  const [cropSource, setCropSource] = useState<{ src: string; revokeOnClose: boolean } | null>(null);
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
   const socialDraftRef = useRef<(() => SocialProfileLink[] | null) | null>(null);
   const initializedUidRef = useRef<string | null>(null);
+
+  const closeCropper = () => {
+    setCropSource((prev) => {
+      if (prev?.revokeOnClose) {
+        try {
+          URL.revokeObjectURL(prev.src);
+        } catch {
+          // Ignore revoke errors
+        }
+      }
+      return null;
+    });
+  };
 
   useEffect(() => {
     if (!isOpen) {
@@ -376,6 +392,25 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     e.target.value = '';
     if (!file) return;
     setError(null);
+    const mime = (file.type || '').toLowerCase().split(';')[0].trim();
+    if (mime === 'image/svg+xml') {
+      setError('SVG files are not permitted for security reasons. Please upload JPG, PNG, WebP, GIF, or MP4/WebM.');
+      return;
+    }
+    if (mime !== 'image/gif' && !mime.startsWith('video/')) {
+      const objUrl = URL.createObjectURL(file);
+      setCropSource((prev) => {
+        if (prev?.revokeOnClose) {
+          try {
+            URL.revokeObjectURL(prev.src);
+          } catch {
+            // Ignore
+          }
+        }
+        return { src: objUrl, revokeOnClose: true };
+      });
+      return;
+    }
     try {
       const processed = await processProfileMediaFile(file, 'avatar');
       setAvatarDataUrl(processed);
@@ -662,22 +697,60 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
                   {/* Centered Avatar with Floating Camera Badge */}
                   <div className="px-4 sm:px-6 pb-5 flex flex-col items-center">
-                    <div className="-mt-14 relative z-10">
-                      <ProfileAvatar
-                        avatarDataUrl={avatarDataUrl}
-                        photoURL={profile.photoURL}
-                        displayName={displayName || profile.displayName}
-                        className="h-28 w-28 sm:h-32 sm:w-32 rounded-full border-4 border-white dark:border-[#111B21] shadow-lg"
-                        iconClassName="h-11 w-11"
-                        emojiClassName="text-5xl leading-none"
-                        textClassName="text-3xl font-bold"
-                        fallbackBgClassName="bg-[#008069] text-white"
-                      />
+                    <div className="-mt-14 relative z-10 h-28 w-28 sm:h-32 sm:w-32 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            avatarDataUrl &&
+                            avatarDataUrl.startsWith('data:image/') &&
+                            !avatarDataUrl.startsWith('data:image/gif')
+                          ) {
+                            setCropSource({ src: avatarDataUrl, revokeOnClose: false });
+                          } else {
+                            avatarInputRef.current?.click();
+                          }
+                        }}
+                        aria-label={
+                          avatarDataUrl &&
+                          avatarDataUrl.startsWith('data:image/') &&
+                          !avatarDataUrl.startsWith('data:image/gif')
+                            ? 'Adjust profile picture crop and zoom'
+                            : 'Upload profile photo'
+                        }
+                        className="group relative h-full w-full rounded-full overflow-hidden border-4 border-white dark:border-[#111B21] shadow-lg cursor-pointer block focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                      >
+                        <ProfileAvatar
+                          avatarDataUrl={avatarDataUrl}
+                          photoURL={profile.photoURL}
+                          displayName={displayName || profile.displayName}
+                          className="h-full w-full rounded-full"
+                          iconClassName="h-11 w-11"
+                          emojiClassName="text-5xl leading-none"
+                          textClassName="text-3xl font-bold"
+                          fallbackBgClassName="bg-[#008069] text-white"
+                        />
+                        <span className="pointer-events-none absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
+                          {avatarDataUrl &&
+                          avatarDataUrl.startsWith('data:image/') &&
+                          !avatarDataUrl.startsWith('data:image/gif') ? (
+                            <>
+                              <Crop className="h-4 w-4" />
+                              <span>Adjust</span>
+                            </>
+                          ) : (
+                            <>
+                              <Camera className="h-4 w-4" />
+                              <span>Change</span>
+                            </>
+                          )}
+                        </span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => avatarInputRef.current?.click()}
                         aria-label="Change profile photo, GIF, or animated video"
-                        className="absolute bottom-1 right-1 h-10 w-10 rounded-full bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] flex items-center justify-center ring-2 ring-white dark:ring-[#111B21] hover:opacity-95 cursor-pointer shadow-md"
+                        className="absolute bottom-0.5 right-0.5 h-10 w-10 rounded-full bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] flex items-center justify-center ring-2 ring-white dark:ring-[#111B21] hover:opacity-95 cursor-pointer shadow-md"
                       >
                         <Camera className="h-5 w-5" />
                       </button>
@@ -717,6 +790,18 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                         <Camera className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884]" />
                         <span>Upload Photo / GIF / Video</span>
                       </button>
+                      {avatarDataUrl &&
+                        avatarDataUrl.startsWith('data:image/') &&
+                        !avatarDataUrl.startsWith('data:image/gif') && (
+                          <button
+                            type="button"
+                            onClick={() => setCropSource({ src: avatarDataUrl, revokeOnClose: false })}
+                            className="min-h-[36px] px-3.5 rounded-full border border-[#008069]/40 bg-[#E7FCE3]/70 dark:bg-[#0A332C] text-xs font-medium text-[#008069] dark:text-[#00A884] hover:opacity-90 cursor-pointer inline-flex items-center gap-1.5"
+                          >
+                            <Crop className="h-3.5 w-3.5" />
+                            <span>Adjust &amp; Crop</span>
+                          </button>
+                        )}
                       <button
                         type="button"
                         onClick={() => setShowPresetsGallery((prev) => !prev)}
@@ -1991,6 +2076,15 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         selectedLocale={locale}
         onSelect={(code) => setLocale(code)}
         onClose={() => setShowLangPicker(false)}
+      />
+
+      <AvatarCropModal
+        sourceSrc={cropSource?.src || null}
+        onCancel={closeCropper}
+        onConfirm={(croppedDataUrl) => {
+          setAvatarDataUrl(croppedDataUrl);
+          closeCropper();
+        }}
       />
     </div>
   );

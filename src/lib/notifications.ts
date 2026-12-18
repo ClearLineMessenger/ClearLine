@@ -22,15 +22,71 @@ export function getOrCreatePushDeviceId(): string {
   return generated;
 }
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+export function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const clean = base64String.trim();
+  const padding = '='.repeat((4 - (clean.length % 4)) % 4);
+  const base64 = (clean + padding).replace(/-/g, '+').replace(/_/g, '/');
   const rawData = atob(base64);
   const outputArray = new Uint8Array(rawData.length);
   for (let i = 0; i < rawData.length; i += 1) {
     outputArray[i] = rawData.charCodeAt(i);
   }
   return outputArray;
+}
+
+export function validateAndDecodeVapidKey(vapidPublicKey?: string | null): Uint8Array | null {
+  if (!vapidPublicKey || typeof vapidPublicKey !== 'string') return null;
+  const trimmed = vapidPublicKey.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  try {
+    const bytes = urlBase64ToUint8Array(trimmed);
+    // Web Push VAPID keys are uncompressed P-256 points (65 bytes, 0x04 prefix)
+    if (bytes.length !== 65 || bytes[0] !== 0x04) {
+      return null;
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+export function applicationServerKeysEqual(
+  existingKey: ArrayBufferLike | Uint8Array | null | undefined,
+  expectedBytes: Uint8Array | null | undefined
+): boolean {
+  if (!existingKey || !expectedBytes) return false;
+  const actual = existingKey instanceof Uint8Array ? existingKey : new Uint8Array(existingKey);
+  if (actual.length !== expectedBytes.length) return false;
+  for (let i = 0; i < actual.length; i += 1) {
+    if (actual[i] !== expectedBytes[i]) return false;
+  }
+  return true;
+}
+
+async function getPushServiceWorkerRegistration(
+  timeoutMs = 2500
+): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+
+  let existing: ServiceWorkerRegistration | undefined;
+  try {
+    existing = await navigator.serviceWorker.getRegistration();
+    if (!existing) {
+      existing = await navigator.serviceWorker.register('/push-sw.js').catch(() => undefined);
+    }
+  } catch {
+    return null;
+  }
+
+  if (!existing) return null;
+  if (existing.active) return existing;
+
+  return Promise.race([
+    navigator.serviceWorker.ready.catch(() => existing || null),
+    new Promise<ServiceWorkerRegistration | null>((resolve) => {
+      window.setTimeout(() => resolve(existing || null), timeoutMs);
+    }),
+  ]);
 }
 
 export async function registerPushSubscription(): Promise<PushRegistrationPayload | null> {
@@ -50,19 +106,43 @@ export async function registerPushSubscription(): Promise<PushRegistrationPayloa
   try {
     if ('serviceWorker' in navigator && 'PushManager' in window) {
       const configRes = await fetch('/api/push/config').catch(() => null);
-      const configData = configRes && configRes.ok
-        ? ((await configRes.json().catch(() => ({}))) as { vapidPublicKey?: string | null })
-        : {};
-      const vapidKey = configData.vapidPublicKey;
+      const configData =
+        configRes && configRes.ok
+          ? ((await configRes.json().catch(() => ({}))) as { vapidPublicKey?: string | null })
+          : {};
+      const vapidBytes = validateAndDecodeVapidKey(configData.vapidPublicKey);
 
-      const reg = await navigator.serviceWorker.ready;
+      const reg = await getPushServiceWorkerRegistration(2500);
       if (reg?.pushManager) {
         let sub = await reg.pushManager.getSubscription();
-        if (!sub && vapidKey) {
-          sub = await reg.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(vapidKey) as BufferSource,
-          });
+        if (
+          sub &&
+          vapidBytes &&
+          sub.options?.applicationServerKey &&
+          !applicationServerKeysEqual(sub.options.applicationServerKey, vapidBytes)
+        ) {
+          await sub.unsubscribe().catch(() => false);
+          sub = null;
+        }
+        if (!sub && vapidBytes) {
+          try {
+            sub = await reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: vapidBytes as BufferSource,
+            });
+          } catch {
+            // Retry once after clearing any stale mismatched subscription
+            const stale = await reg.pushManager.getSubscription().catch(() => null);
+            if (stale) {
+              await stale.unsubscribe().catch(() => false);
+              sub = await reg.pushManager
+                .subscribe({
+                  userVisibleOnly: true,
+                  applicationServerKey: vapidBytes as BufferSource,
+                })
+                .catch(() => null);
+            }
+          }
         }
         if (sub) {
           const json = sub.toJSON();
@@ -121,8 +201,8 @@ export async function showPushNotification(
 
   try {
     if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.ready;
-      if (reg && typeof reg.showNotification === 'function') {
+      const reg = await getPushServiceWorkerRegistration(1200);
+      if (reg && reg.active && typeof reg.showNotification === 'function') {
         await reg.showNotification(title, options);
         return;
       }
@@ -375,3 +455,94 @@ export function playCallEndedTone(): void {
   osc.start(now);
   osc.stop(now + 0.22);
 }
+
+function isChatMicroSoundEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (localStorage.getItem('clearline_sound_enabled') === 'false') return false;
+  return true;
+}
+
+export function playMessageSentPop(): void {
+  if (!isChatMicroSoundEnabled()) return;
+  const ctx = getAudioCtx();
+  if (!ctx || ctx.state !== 'running') return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(720, now + 0.045);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.042, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.07);
+  } catch {
+    // Ignore restricted Web Audio contexts
+  }
+}
+
+export function playReactionPop(): void {
+  if (!isChatMicroSoundEnabled()) return;
+  const ctx = getAudioCtx();
+  if (!ctx || ctx.state !== 'running') return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(560, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.04);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.036, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  } catch {
+    // Ignore restricted Web Audio contexts
+  }
+}
+
+export function playVoiceRecordTone(mode: 'start' | 'lock' | 'cancel'): void {
+  if (!isChatMicroSoundEnabled()) return;
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+  const schedule = () => {
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      if (mode === 'cancel') {
+        osc.frequency.setValueAtTime(420, now);
+        osc.frequency.exponentialRampToValueAtTime(260, now + 0.07);
+      } else if (mode === 'lock') {
+        osc.frequency.setValueAtTime(640, now);
+        osc.frequency.exponentialRampToValueAtTime(920, now + 0.06);
+      } else {
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(710, now + 0.05);
+      }
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.04, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.09);
+    } catch {
+      // Ignore restricted Web Audio contexts
+    }
+  };
+  if (ctx.state === 'suspended') {
+    void ctx.resume().then(schedule).catch(() => undefined);
+  } else {
+    schedule();
+  }
+}
+
