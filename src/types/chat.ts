@@ -69,6 +69,8 @@ export interface UserPrivateProfile {
   locale?: string;
   photoURL?: string;
   avatarDataUrl?: string;
+  photoFrameId?: string;
+  photoFrameExpiresAtMs?: number;
   coverDataUrl?: string;
   biometricEnabled: boolean;
   biometricCredentialId?: string;
@@ -116,6 +118,8 @@ export interface UserDirectoryEntry {
   statusMessage?: string;
   photoURL?: string;
   avatarDataUrl?: string;
+  photoFrameId?: string;
+  photoFrameExpiresAtMs?: number;
   coverDataUrl?: string;
   publicKeyJwk: JsonWebKey;
   safetyFingerprint: string;

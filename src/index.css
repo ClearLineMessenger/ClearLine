@@ -473,3 +473,34 @@
   animation: clearlineGifConfetti 1.6s ease-in-out infinite;
 }
 
+@keyframes clearlineFrameSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes clearlineFramePulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.96;
+  }
+  50% {
+    transform: scale(1.03);
+    opacity: 1;
+  }
+}
+
+.clearline-frame-spin {
+  will-change: transform;
+  animation: clearlineFrameSpin 8s linear infinite;
+}
+
+.clearline-frame-pulse {
+  will-change: transform, opacity;
+  animation: clearlineFramePulse 2.6s ease-in-out infinite;
+}
+

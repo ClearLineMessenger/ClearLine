@@ -1,14 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, RotateCw, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Check, Film, Pause, Play, RotateCw, Scissors, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   clampAvatarPanOffset,
   computeAvatarCropMetrics,
   exportCroppedSquareAvatarDataUrl,
+  exportTrimmedVideoAvatarDataUrl,
   normalizeQuarterRotation,
 } from '../lib/avatarCrop';
+import { clampAvatarVideoWindow, MAX_AVATAR_VIDEO_DURATION_SEC } from '../lib/profileVisuals';
 
 interface AvatarCropModalProps {
   sourceSrc: string | null;
+  mediaKind?: 'image' | 'video';
   onCancel: () => void;
   onConfirm: (croppedDataUrl: string) => void;
 }
@@ -17,11 +20,13 @@ const DEFAULT_VIEWPORT_SIZE = 280;
 
 export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
   sourceSrc,
+  mediaKind = 'image',
   onCancel,
   onConfirm,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -37,7 +42,16 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
   const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [encodeProgress, setEncodeProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+
+  // Video 10-second trimmer state
+  const [videoDurationSec, setVideoDurationSec] = useState(0);
+  const [clipStartSec, setClipStartSec] = useState(0);
+  const [clipLengthSec, setClipLengthSec] = useState(MAX_AVATAR_VIDEO_DURATION_SEC);
+  const [videoPlaying, setVideoPlaying] = useState(true);
+
+  const isVideo = mediaKind === 'video';
 
   useEffect(() => {
     setNaturalSize(null);
@@ -45,14 +59,19 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
     setRotationDeg(0);
     setOffset({ x: 0, y: 0 });
     setError(null);
-  }, [sourceSrc]);
+    setEncodeProgress(0);
+    setVideoDurationSec(0);
+    setClipStartSec(0);
+    setClipLengthSec(MAX_AVATAR_VIDEO_DURATION_SEC);
+    setVideoPlaying(true);
+  }, [sourceSrc, mediaKind]);
 
   useEffect(() => {
     if (!sourceSrc) return;
     const measure = () => {
       const stageWidth = stageRef.current?.clientWidth || 320;
-      const stageHeight = stageRef.current?.clientHeight || 360;
-      const next = Math.max(200, Math.min(312, Math.floor(Math.min(stageWidth, stageHeight) - 24)));
+      const stageHeight = stageRef.current?.clientHeight || 340;
+      const next = Math.max(196, Math.min(300, Math.floor(Math.min(stageWidth, stageHeight) - 24)));
       setViewportSize(next);
     };
     measure();
@@ -70,6 +89,29 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [sourceSrc, applying, onCancel]);
+
+  const trimWindow = useMemo(
+    () =>
+      clampAvatarVideoWindow({
+        totalDurationSec: videoDurationSec || MAX_AVATAR_VIDEO_DURATION_SEC,
+        startSec: clipStartSec,
+        desiredLengthSec: clipLengthSec,
+      }),
+    [videoDurationSec, clipStartSec, clipLengthSec]
+  );
+
+  // Loop preview strictly inside trimmed <= 10s window
+  useEffect(() => {
+    if (!isVideo || !sourceSrc || !videoRef.current || applying) return;
+    const vid = videoRef.current;
+    const onTimeUpdate = () => {
+      if (vid.currentTime < trimWindow.startSec - 0.05 || vid.currentTime >= trimWindow.endSec) {
+        vid.currentTime = trimWindow.startSec;
+      }
+    };
+    vid.addEventListener('timeupdate', onTimeUpdate);
+    return () => vid.removeEventListener('timeupdate', onTimeUpdate);
+  }, [isVideo, sourceSrc, trimWindow, applying]);
 
   const metrics = useMemo(() => {
     if (!naturalSize) return null;
@@ -150,40 +192,74 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
     setZoom((prev) => Math.max(1, Math.min(3, Number((prev + delta).toFixed(2)))));
   };
 
-  const handleApply = () => {
-    if (!imgRef.current || !naturalSize || applying) return;
+  const handleApply = async () => {
+    if (!naturalSize || applying) return;
+    if (!isVideo && !imgRef.current) return;
     setApplying(true);
     setError(null);
+    setEncodeProgress(0);
     try {
-      const dataUrl = exportCroppedSquareAvatarDataUrl({
-        image: imgRef.current,
-        naturalWidth: naturalSize.width,
-        naturalHeight: naturalSize.height,
-        rotationDeg,
-        zoom,
-        offsetX: clampedOffset.x,
-        offsetY: clampedOffset.y,
-        viewportSize,
-      });
-      onConfirm(dataUrl);
+      if (isVideo) {
+        try {
+          videoRef.current?.pause();
+        } catch {
+          // Ignore
+        }
+        const dataUrl = await exportTrimmedVideoAvatarDataUrl({
+          sourceUrl: sourceSrc,
+          naturalWidth: naturalSize.width,
+          naturalHeight: naturalSize.height,
+          rotationDeg,
+          zoom,
+          offsetX: clampedOffset.x,
+          offsetY: clampedOffset.y,
+          viewportSize,
+          startSec: trimWindow.startSec,
+          endSec: trimWindow.endSec,
+          onProgress: (pct) => setEncodeProgress(pct),
+        });
+        onConfirm(dataUrl);
+      } else {
+        const dataUrl = exportCroppedSquareAvatarDataUrl({
+          image: imgRef.current!,
+          naturalWidth: naturalSize.width,
+          naturalHeight: naturalSize.height,
+          rotationDeg,
+          zoom,
+          offsetX: clampedOffset.x,
+          offsetY: clampedOffset.y,
+          viewportSize,
+        });
+        onConfirm(dataUrl);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to adjust profile picture.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : isVideo
+          ? 'Unable to save animated video avatar.'
+          : 'Unable to adjust profile picture.'
+      );
     } finally {
       setApplying(false);
     }
   };
 
-  const renderImgWidth = naturalSize && metrics ? naturalSize.width * metrics.scale : 0;
-  const renderImgHeight = naturalSize && metrics ? naturalSize.height * metrics.scale : 0;
+  const renderMediaWidth = naturalSize && metrics ? naturalSize.width * metrics.scale : 0;
+  const renderMediaHeight = naturalSize && metrics ? naturalSize.height * metrics.scale : 0;
+  const maxSelectableStart = Math.max(
+    0,
+    (videoDurationSec || MAX_AVATAR_VIDEO_DURATION_SEC) - trimWindow.durationSec
+  );
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Adjust profile picture"
+      aria-label={isVideo ? 'Trim and frame video profile picture' : 'Adjust profile picture'}
       className="fixed inset-0 z-[75] bg-[#0B141A] text-white flex flex-col w-full h-[100dvh] overflow-hidden select-none"
     >
-      {/* Top WhatsApp-style Crop Header */}
+      {/* Top WhatsApp-style Header */}
       <header className="px-3 sm:px-6 min-h-[58px] py-2 bg-[#111B21]/95 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <button
@@ -196,30 +272,56 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
             <X className="h-5 w-5" />
           </button>
           <div className="min-w-0">
-            <h3 className="text-base font-semibold text-[#E9EDEF] truncate">
-              Move and scale
+            <h3 className="text-base font-semibold text-[#E9EDEF] truncate inline-flex items-center gap-1.5">
+              {isVideo && <Film className="h-4 w-4 text-[#25D366] shrink-0" />}
+              <span>{isVideo ? 'Short Video Avatar (Up to 10s)' : 'Move and scale'}</span>
             </h3>
             <p className="text-[11px] text-[#8696A0] truncate">
-              Drag to center your face inside the circle
+              {isVideo
+                ? 'Trim up to 10 seconds & center inside the circle'
+                : 'Drag to center your face inside the circle'}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {isVideo && (
+            <button
+              type="button"
+              disabled={applying}
+              onClick={() => {
+                const v = videoRef.current;
+                if (!v) return;
+                if (v.paused) {
+                  void v.play();
+                  setVideoPlaying(true);
+                } else {
+                  v.pause();
+                  setVideoPlaying(false);
+                }
+              }}
+              aria-label={videoPlaying ? 'Pause video preview' : 'Play video preview'}
+              className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#E9EDEF] hover:bg-white/10 cursor-pointer disabled:opacity-50"
+            >
+              {videoPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+            </button>
+          )}
           <button
             type="button"
+            disabled={applying}
             onClick={() => {
               setRotationDeg((prev) => normalizeQuarterRotation(prev + 90));
               setOffset({ x: 0, y: 0 });
             }}
             aria-label="Rotate 90 degrees"
             title="Rotate 90°"
-            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#E9EDEF] hover:bg-white/10 cursor-pointer"
+            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#E9EDEF] hover:bg-white/10 cursor-pointer disabled:opacity-50"
           >
             <RotateCw className="h-4.5 w-4.5" />
           </button>
           <button
             type="button"
+            disabled={applying}
             onClick={() => {
               setZoom(1);
               setRotationDeg(0);
@@ -227,18 +329,24 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
             }}
             aria-label="Reset zoom and position"
             title="Reset position"
-            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#AEBAC1] hover:text-white hover:bg-white/10 cursor-pointer"
+            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#AEBAC1] hover:text-white hover:bg-white/10 cursor-pointer disabled:opacity-50"
           >
             <Undo2 className="h-4.5 w-4.5" />
           </button>
           <button
             type="button"
-            onClick={handleApply}
+            onClick={() => void handleApply()}
             disabled={!naturalSize || applying}
             className="min-h-[40px] px-4 rounded-full bg-[#00A884] hover:bg-[#06CF9C] text-[#111B21] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Check className="h-4 w-4 stroke-[2.5]" />
-            <span>{applying ? 'Saving...' : 'Done'}</span>
+            <span>
+              {applying
+                ? isVideo
+                  ? `Saving ${encodeProgress}%`
+                  : 'Saving...'
+                : 'Done'}
+            </span>
           </button>
         </div>
       </header>
@@ -259,49 +367,79 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
             isDragging ? 'cursor-grabbing' : 'cursor-grab'
           }`}
         >
-          {/* Image Layer */}
-          <img
-            ref={imgRef}
-            src={sourceSrc}
-            alt="Adjust profile photo"
-            draggable={false}
-            onLoad={(e) => {
-              const el = e.currentTarget;
-              const w = el.naturalWidth || el.width;
-              const h = el.naturalHeight || el.height;
-              if (w > 0 && h > 0) {
+          {isVideo ? (
+            <video
+              ref={videoRef}
+              src={sourceSrc}
+              autoPlay
+              loop
+              muted
+              playsInline
+              onLoadedMetadata={(e) => {
+                const el = e.currentTarget;
+                const w = el.videoWidth || 320;
+                const h = el.videoHeight || 320;
+                const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 10;
                 setNaturalSize({ width: w, height: h });
-              } else {
-                setError('Selected image could not be loaded.');
+                setVideoDurationSec(dur);
+                setClipLengthSec(Math.min(MAX_AVATAR_VIDEO_DURATION_SEC, Math.max(0.5, dur)));
+                setClipStartSec(0);
+              }}
+              onError={() => setError('Selected video could not be decoded.')}
+              style={
+                naturalSize && metrics
+                  ? {
+                      position: 'absolute',
+                      left: '50%',
+                      top: '50%',
+                      width: `${renderMediaWidth}px`,
+                      height: `${renderMediaHeight}px`,
+                      maxWidth: 'none',
+                      maxHeight: 'none',
+                      transform: `translate(-50%, -50%) translate(${clampedOffset.x}px, ${clampedOffset.y}px) rotate(${rotationDeg}deg)`,
+                      transformOrigin: 'center center',
+                    }
+                  : { opacity: 0 }
               }
-            }}
-            onError={() => setError('Selected image could not be decoded.')}
-            style={
-              naturalSize && metrics
-                ? {
-                    position: 'absolute',
-                    left: '50%',
-                    top: '50%',
-                    width: `${renderImgWidth}px`,
-                    height: `${renderImgHeight}px`,
-                    maxWidth: 'none',
-                    maxHeight: 'none',
-                    transform: `translate(-50%, -50%) translate(${clampedOffset.x}px, ${clampedOffset.y}px) rotate(${rotationDeg}deg)`,
-                    transformOrigin: 'center center',
-                  }
-                : { opacity: 0 }
-            }
-            className="pointer-events-none select-none"
-          />
+              className="pointer-events-none select-none"
+            />
+          ) : (
+            <img
+              ref={imgRef}
+              src={sourceSrc}
+              alt="Adjust profile photo"
+              draggable={false}
+              onLoad={(e) => {
+                const el = e.currentTarget;
+                const w = el.naturalWidth || el.width;
+                const h = el.naturalHeight || el.height;
+                if (w > 0 && h > 0) {
+                  setNaturalSize({ width: w, height: h });
+                } else {
+                  setError('Selected image could not be loaded.');
+                }
+              }}
+              onError={() => setError('Selected image could not be decoded.')}
+              style={
+                naturalSize && metrics
+                  ? {
+                      position: 'absolute',
+                      left: '50%',
+                      top: '50%',
+                      width: `${renderMediaWidth}px`,
+                      height: `${renderMediaHeight}px`,
+                      maxWidth: 'none',
+                      maxHeight: 'none',
+                      transform: `translate(-50%, -50%) translate(${clampedOffset.x}px, ${clampedOffset.y}px) rotate(${rotationDeg}deg)`,
+                      transformOrigin: 'center center',
+                    }
+                  : { opacity: 0 }
+              }
+              className="pointer-events-none select-none"
+            />
+          )}
 
           {/* Circular Dim Mask Outside Viewport */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none fixed inset-0 flex items-center justify-center"
-            style={{
-              background: 'transparent',
-            }}
-          />
           <div
             aria-hidden="true"
             style={{
@@ -325,17 +463,82 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
         </div>
       </div>
 
-      {/* Bottom Zoom Controls */}
-      <footer className="px-4 sm:px-8 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#111B21]/95 border-t border-white/10 shrink-0">
+      {/* Bottom Zoom + 10-Second Video Trimmer Controls */}
+      <footer className="px-4 sm:px-8 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#111B21]/95 border-t border-white/10 shrink-0 space-y-3">
         {error && (
-          <p className="mb-2 text-center text-xs font-medium text-rose-400">{error}</p>
+          <p className="text-center text-xs font-medium text-rose-400">{error}</p>
         )}
+
+        {isVideo && (
+          <div className="max-w-md mx-auto rounded-2xl border border-white/10 bg-[#0B141A]/80 px-3.5 py-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#25D366]">
+                <Scissors className="h-3.5 w-3.5" />
+                <span>
+                  Loop Window: {trimWindow.startSec.toFixed(1)}s – {trimWindow.endSec.toFixed(1)}s (
+                  {trimWindow.durationSec.toFixed(1)}s max 10s)
+                </span>
+              </span>
+              <span className="font-mono text-[#AEBAC1]">
+                Total {videoDurationSec > 0 ? `${videoDurationSec.toFixed(1)}s` : '...'}
+              </span>
+            </div>
+
+            {maxSelectableStart > 0.05 && (
+              <div className="flex items-center gap-2.5">
+                <span className="text-[10px] font-medium text-[#8696A0] w-14 shrink-0">
+                  Start At
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={maxSelectableStart}
+                  step={0.1}
+                  disabled={applying}
+                  value={trimWindow.startSec}
+                  onChange={(e) => {
+                    const nextStart = Number(e.target.value);
+                    setClipStartSec(nextStart);
+                    if (videoRef.current) videoRef.current.currentTime = nextStart;
+                  }}
+                  aria-label="Video clip start time"
+                  className="flex-1 accent-[#25D366] cursor-pointer"
+                />
+              </div>
+            )}
+
+            <div className="flex items-center gap-2.5">
+              <span className="text-[10px] font-medium text-[#8696A0] w-14 shrink-0">
+                Length
+              </span>
+              <input
+                type="range"
+                min={1}
+                max={Math.min(
+                  MAX_AVATAR_VIDEO_DURATION_SEC,
+                  Math.max(1, videoDurationSec || MAX_AVATAR_VIDEO_DURATION_SEC)
+                )}
+                step={0.5}
+                disabled={applying}
+                value={trimWindow.durationSec}
+                onChange={(e) => setClipLengthSec(Number(e.target.value))}
+                aria-label="Video clip duration up to 10 seconds"
+                className="flex-1 accent-[#00A884] cursor-pointer"
+              />
+              <span className="text-[10px] font-mono text-[#E9EDEF] w-10 text-right shrink-0">
+                {trimWindow.durationSec.toFixed(1)}s
+              </span>
+            </div>
+          </div>
+        )}
+
         <div className="max-w-sm mx-auto flex items-center gap-3">
           <button
             type="button"
+            disabled={applying}
             onClick={() => setZoom((z) => Math.max(1, Number((z - 0.15).toFixed(2))))}
             aria-label="Zoom out"
-            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#AEBAC1] hover:text-white hover:bg-white/10 cursor-pointer"
+            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#AEBAC1] hover:text-white hover:bg-white/10 cursor-pointer disabled:opacity-50"
           >
             <ZoomOut className="h-4.5 w-4.5" />
           </button>
@@ -344,6 +547,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
             min={1}
             max={3}
             step={0.02}
+            disabled={applying}
             value={zoom}
             aria-label="Zoom profile picture"
             onChange={(e) => setZoom(Number(e.target.value))}
@@ -351,9 +555,10 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
           />
           <button
             type="button"
+            disabled={applying}
             onClick={() => setZoom((z) => Math.min(3, Number((z + 0.15).toFixed(2))))}
             aria-label="Zoom in"
-            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#AEBAC1] hover:text-white hover:bg-white/10 cursor-pointer"
+            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#AEBAC1] hover:text-white hover:bg-white/10 cursor-pointer disabled:opacity-50"
           >
             <ZoomIn className="h-4.5 w-4.5" />
           </button>

@@ -4311,6 +4311,8 @@ function ClearLineApp() {
     profileVisibleUids: string[];
     avatarDataUrl: string | null;
     coverDataUrl: string | null;
+    photoFrameId?: string | null;
+    photoFrameExpiresAtMs?: number | null;
     typingIndicatorsEnabled: boolean;
     readReceiptsEnabled: boolean;
     allowSearchByUsername: boolean;
@@ -4352,6 +4354,12 @@ function ClearLineApp() {
       profileVisibleUids: updates.profileVisibleUids,
       avatarDataUrl: updates.avatarDataUrl,
       coverDataUrl: updates.coverDataUrl,
+      ...(updates.photoFrameId !== undefined
+        ? {
+            photoFrameId: updates.photoFrameId,
+            photoFrameExpiresAtMs: updates.photoFrameExpiresAtMs ?? null,
+          }
+        : {}),
       phoneNumber: updates.phoneNumber,
       previousPhoneNumber: profile.phoneNumber || '',
       typingIndicatorsEnabled: updates.typingIndicatorsEnabled,
@@ -4402,6 +4410,16 @@ function ClearLineApp() {
             profileVisibleUids: updates.profileVisibleUids,
             avatarDataUrl: updates.avatarDataUrl || undefined,
             coverDataUrl: updates.coverDataUrl || undefined,
+            photoFrameId:
+              updates.photoFrameId !== undefined
+                ? updates.photoFrameId || undefined
+                : prev.photoFrameId,
+            photoFrameExpiresAtMs:
+              updates.photoFrameId !== undefined
+                ? updates.photoFrameId && typeof updates.photoFrameExpiresAtMs === 'number'
+                  ? updates.photoFrameExpiresAtMs
+                  : undefined
+                : prev.photoFrameExpiresAtMs,
             typingIndicatorsEnabled: updates.typingIndicatorsEnabled,
             readReceiptsEnabled: updates.readReceiptsEnabled,
             allowSearchByUsername: updates.allowSearchByUsername,
@@ -4446,6 +4464,16 @@ function ClearLineApp() {
           profileVisibleUids: updates.profileVisibleUids,
           avatarDataUrl: updates.avatarDataUrl || undefined,
           coverDataUrl: updates.coverDataUrl || undefined,
+          photoFrameId:
+            updates.photoFrameId !== undefined
+              ? updates.photoFrameId || undefined
+              : existingSelf.photoFrameId,
+          photoFrameExpiresAtMs:
+            updates.photoFrameId !== undefined
+              ? updates.photoFrameId && typeof updates.photoFrameExpiresAtMs === 'number'
+                ? updates.photoFrameExpiresAtMs
+                : undefined
+              : existingSelf.photoFrameExpiresAtMs,
           allowSearchByUsername: updates.allowSearchByUsername,
           allowSearchByEmail: updates.allowSearchByEmail,
           allowSearchByPhone: updates.allowSearchByPhone,
@@ -5214,6 +5242,8 @@ function ClearLineApp() {
             remoteStream={voiceCall.remoteStream}
             peerAvatarDataUrl={callPeerEntry?.avatarDataUrl}
             peerPhotoURL={callPeerEntry?.photoURL}
+            peerPhotoFrameId={callPeerEntry?.photoFrameId}
+            peerPhotoFrameExpiresAtMs={callPeerEntry?.photoFrameExpiresAtMs}
             videoEffects={voiceCall.videoEffects}
             floatingReactions={voiceCall.floatingReactions}
             selfRaisedHand={voiceCall.selfRaisedHand}
@@ -6313,6 +6343,9 @@ function ClearLineApp() {
                 avatarDataUrl={profile.avatarDataUrl}
                 photoURL={profile.photoURL}
                 displayName={profile.displayName}
+                photoFrameId={profile.photoFrameId}
+                photoFrameExpiresAtMs={profile.photoFrameExpiresAtMs}
+                showFrameEmblem={false}
                 className={`h-6 w-6 rounded-full ${
                   mainTab === 'you' ? 'ring-2 ring-[#008069] dark:ring-[#00A884]' : ''
                 }`}

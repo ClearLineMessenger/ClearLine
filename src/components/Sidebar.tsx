@@ -59,6 +59,7 @@ import {
 } from '../lib/chatService';
 import { getLocaleOption } from '../lib/locales';
 import { useTranslation } from '../lib/i18n';
+import { resolveActiveProfileFrame } from '../lib/profileFrames';
 import { resolveAvatarAppearance } from '../lib/profileVisuals';
 import { ProfileAvatar } from './ProfileMediaVisuals';
 import { SegmentedStoryRing } from './UpdatesHubPanel';
@@ -222,7 +223,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   });
   const [enablingNotifs, setEnablingNotifs] = useState(false);
-  const hasCustomOrPresetAvatar = resolveAvatarAppearance(profile).type !== 'initials';
+  const hasCustomOrPresetAvatar =
+    resolveAvatarAppearance(profile).type !== 'initials' ||
+    Boolean(resolveActiveProfileFrame(profile.photoFrameId, profile.photoFrameExpiresAtMs));
 
   useEffect(() => {
     const trimmed = searchQuery.trim();
@@ -537,12 +540,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             aria-label="View your profile card"
             className="relative h-10 w-10 rounded-full bg-slate-900 border border-[#D1D7DB] dark:border-[#2A3942] shrink-0 flex items-center justify-center hover:ring-2 hover:ring-[#00A884]/60 transition-all cursor-pointer"
           >
-            <div className="h-full w-full rounded-full overflow-hidden flex items-center justify-center">
+            <div className="h-full w-full rounded-full flex items-center justify-center">
               {hasCustomOrPresetAvatar ? (
                 <ProfileAvatar
                   avatarDataUrl={profile.avatarDataUrl}
                   photoURL={profile.photoURL}
                   displayName={profile.displayName}
+                  photoFrameId={profile.photoFrameId}
+                  photoFrameExpiresAtMs={profile.photoFrameExpiresAtMs}
                   className="h-full w-full rounded-full"
                   textClassName="text-xs font-bold"
                   iconClassName="h-4 w-4"
@@ -554,7 +559,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   alt="ClearLine logo"
                   referrerPolicy="no-referrer"
                   onError={() => setLogoError(true)}
-                  className="h-full w-full object-cover"
+                  className="h-full w-full rounded-full object-cover"
                 />
               ) : (
                 <Lock className="h-4 w-4 text-[#00A884]" />
@@ -1025,6 +1030,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }
                   photoURL={chat.type === 'self' ? profile.photoURL : peerEntry?.photoURL}
                   displayName={displayTitle}
+                  photoFrameId={
+                    chat.type === 'self' ? profile.photoFrameId : peerEntry?.photoFrameId
+                  }
+                  photoFrameExpiresAtMs={
+                    chat.type === 'self'
+                      ? profile.photoFrameExpiresAtMs
+                      : peerEntry?.photoFrameExpiresAtMs
+                  }
                   className={hasActiveStatusRing ? 'h-11 w-11 rounded-full' : 'h-12 w-12 rounded-full'}
                   textClassName="text-sm font-semibold"
                   iconClassName="h-5 w-5"
@@ -1392,6 +1405,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     avatarDataUrl={inlinePeopleMatch.avatarDataUrl}
                     photoURL={inlinePeopleMatch.photoURL}
                     displayName={inlinePeopleMatch.displayName}
+                    photoFrameId={inlinePeopleMatch.photoFrameId}
+                    photoFrameExpiresAtMs={inlinePeopleMatch.photoFrameExpiresAtMs}
                     className="h-9 w-9 rounded-full shrink-0"
                     textClassName="text-xs font-bold"
                     iconClassName="h-4 w-4"

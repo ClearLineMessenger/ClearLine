@@ -2064,6 +2064,9 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                                 avatarDataUrl={profile.avatarDataUrl}
                                 photoURL={profile.photoURL}
                                 displayName={profile.displayName}
+                                photoFrameId={profile.photoFrameId}
+                                photoFrameExpiresAtMs={profile.photoFrameExpiresAtMs}
+                                frameNowMs={effectiveNowMs}
                                 className="h-full w-full rounded-full"
                                 textClassName="text-sm font-bold"
                                 iconClassName="h-5 w-5"
@@ -2263,6 +2266,9 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                               avatarDataUrl={peer?.avatarDataUrl || grp.authorPhotoURL}
                               photoURL={peer?.photoURL || grp.authorPhotoURL}
                               displayName={grp.authorName}
+                              photoFrameId={peer?.photoFrameId}
+                              photoFrameExpiresAtMs={peer?.photoFrameExpiresAtMs}
+                              frameNowMs={effectiveNowMs}
                               className="h-full w-full rounded-full"
                               textClassName="text-xs font-bold"
                               iconClassName="h-4 w-4"
@@ -2539,6 +2545,17 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                                   : authorPeer?.photoURL || activeGroup.authorPhotoURL
                               }
                               displayName={activeGroup.authorName}
+                              photoFrameId={
+                                activeGroup.authorId === profile.uid
+                                  ? profile.photoFrameId
+                                  : authorPeer?.photoFrameId
+                              }
+                              photoFrameExpiresAtMs={
+                                activeGroup.authorId === profile.uid
+                                  ? profile.photoFrameExpiresAtMs
+                                  : authorPeer?.photoFrameExpiresAtMs
+                              }
+                              frameNowMs={effectiveNowMs}
                               className="h-9 w-9 rounded-full border border-white/25"
                               textClassName="text-xs font-bold"
                               iconClassName="h-4 w-4"
@@ -3041,6 +3058,9 @@ export const StatusStoriesModal: React.FC<StatusStoriesModalProps> = ({
                                             avatarDataUrl={peer?.avatarDataUrl}
                                             photoURL={peer?.photoURL}
                                             displayName={viewerName}
+                                            photoFrameId={peer?.photoFrameId}
+                                            photoFrameExpiresAtMs={peer?.photoFrameExpiresAtMs}
+                                            frameNowMs={effectiveNowMs}
                                             className="h-9 w-9 rounded-full"
                                             textClassName="text-xs font-bold"
                                             iconClassName="h-4 w-4"

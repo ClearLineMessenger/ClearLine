@@ -84,14 +84,27 @@ import {
   playVoiceRecordTone,
 } from './notifications';
 import {
+  MAX_AVATAR_VIDEO_DURATION_SEC,
   clampAvatarPanOffset,
+  clampAvatarVideoWindow,
   computeAvatarCropMetrics,
+  detectProfileFileKind,
   normalizeQuarterRotation,
 } from './avatarCrop';
 import {
   applicationServerKeysEqual,
   validateAndDecodeVapidKey,
 } from './notifications';
+import {
+  MAX_CUSTOM_FRAME_DAYS,
+  MS_PER_DAY,
+  PROFILE_FRAMES,
+  clampFrameDurationDays,
+  computeFrameExpiryMs,
+  formatFrameRemainingLabel,
+  isValidProfileFrameId,
+  resolveActiveProfileFrame,
+} from './profileFrames';
 
 async function generateTestEcdhPair() {
   const pair = await crypto.subtle.generateKey(
@@ -912,6 +925,59 @@ async function runTests() {
   assert.ok(GIF_CATEGORIES.length >= 4);
   assert.ok(getGifById(GIF_CATALOG[0].id));
   console.log('✓ Tactile audio cues, animated emoji parsing & sticker/GIF catalog checks passed');
+
+  // 23. Seasons & Moods profile frames, custom day expiry & 10s video/GIF avatar detection
+  const seasonFrames = PROFILE_FRAMES.filter((f) => f.category === 'season');
+  const moodFrames = PROFILE_FRAMES.filter((f) => f.category === 'mood');
+  assert.equal(seasonFrames.length, 6);
+  assert.equal(moodFrames.length, 14);
+  assert.equal(isValidProfileFrameId('season:spring'), true);
+  assert.equal(isValidProfileFrameId('mood:gaming'), true);
+  assert.equal(isValidProfileFrameId('invalid:frame'), false);
+
+  assert.equal(clampFrameDurationDays(0), 1);
+  assert.equal(clampFrameDurationDays(99999), MAX_CUSTOM_FRAME_DAYS);
+  const nowFrame = 1_700_000_000_000;
+  for (let d = 1; d <= 7; d += 1) {
+    const exp = computeFrameExpiryMs(d, nowFrame);
+    assert.equal(exp, nowFrame + d * MS_PER_DAY);
+    const active = resolveActiveProfileFrame('season:winter', exp, nowFrame + 1000);
+    assert.equal(active?.id, 'season:winter');
+    const expired = resolveActiveProfileFrame('season:winter', exp, exp + 1);
+    assert.equal(expired, null);
+  }
+  const custom45Exp = computeFrameExpiryMs(45, nowFrame);
+  assert.equal(custom45Exp, nowFrame + 45 * MS_PER_DAY);
+  assert.equal(formatFrameRemainingLabel(custom45Exp, nowFrame), '45d left');
+  assert.equal(formatFrameRemainingLabel(null, nowFrame), 'Always active');
+  assert.equal(resolveActiveProfileFrame('mood:love', null, nowFrame)?.id, 'mood:love');
+
+  assert.equal(MAX_AVATAR_VIDEO_DURATION_SEC, 10);
+  const trimmedVid = clampAvatarVideoWindow({
+    totalDurationSec: 25,
+    startSec: 12,
+    desiredLengthSec: 10,
+  });
+  assert.deepEqual(trimmedVid, { startSec: 12, endSec: 22, durationSec: 10 });
+  const endClampedVid = clampAvatarVideoWindow({
+    totalDurationSec: 15,
+    startSec: 12,
+    desiredLengthSec: 8,
+  });
+  assert.deepEqual(endClampedVid, { startSec: 7, endSec: 15, durationSec: 8 });
+  const shortVid = clampAvatarVideoWindow({
+    totalDurationSec: 4.5,
+    startSec: 1,
+    desiredLengthSec: 10,
+  });
+  assert.deepEqual(shortVid, { startSec: 0, endSec: 4.5, durationSec: 4.5 });
+
+  assert.equal(detectProfileFileKind({ type: 'video/mp4', name: 'clip.mp4' }), 'video');
+  assert.equal(detectProfileFileKind({ type: '', name: 'loop.webm' }), 'video');
+  assert.equal(detectProfileFileKind({ type: 'image/gif', name: 'wave.gif' }), 'gif');
+  assert.equal(detectProfileFileKind({ type: 'image/png', name: 'avatar.png' }), 'image');
+  assert.equal(detectProfileFileKind({ type: 'image/svg+xml', name: 'bad.svg' }), 'svg');
+  console.log('✓ Seasons/Moods photo frames, day expiry & 10s avatar video checks passed');
 
   console.log('All ClearLine smoke tests passed cleanly.');
 }

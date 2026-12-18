@@ -1686,6 +1686,9 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                     avatarDataUrl={profile.avatarDataUrl}
                     photoURL={profile.photoURL}
                     displayName={profile.displayName}
+                    photoFrameId={profile.photoFrameId}
+                    photoFrameExpiresAtMs={profile.photoFrameExpiresAtMs}
+                    frameNowMs={effectiveNowMs}
                     className="h-10 w-10 rounded-full border border-slate-200 dark:border-slate-700 shrink-0"
                     textClassName="text-xs font-bold"
                     iconClassName="h-5 w-5"
@@ -2338,6 +2341,13 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                             isOwn ? profile.photoURL : authorPeer?.photoURL || post.authorPhotoURL
                           }
                           displayName={post.authorName}
+                          photoFrameId={isOwn ? profile.photoFrameId : authorPeer?.photoFrameId}
+                          photoFrameExpiresAtMs={
+                            isOwn
+                              ? profile.photoFrameExpiresAtMs
+                              : authorPeer?.photoFrameExpiresAtMs
+                          }
+                          frameNowMs={effectiveNowMs}
                           className="h-10 w-10 rounded-full border border-slate-200 dark:border-slate-700"
                           textClassName="text-xs font-bold"
                           iconClassName="h-5 w-5"
@@ -3064,6 +3074,9 @@ export const GlobalFeedModal: React.FC<GlobalFeedModalProps> = ({
                                 avatarDataUrl={peer.avatarDataUrl}
                                 photoURL={peer.photoURL}
                                 displayName={peer.displayName}
+                                photoFrameId={peer.photoFrameId}
+                                photoFrameExpiresAtMs={peer.photoFrameExpiresAtMs}
+                                frameNowMs={effectiveNowMs}
                                 className="h-8 w-8 rounded-full"
                                 textClassName="text-[11px] font-bold"
                                 iconClassName="h-4 w-4"

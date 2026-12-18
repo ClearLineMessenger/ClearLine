@@ -233,6 +233,14 @@ export const FeedPostCommentsDrawer: React.FC<FeedPostCommentsDrawerProps> = ({
               comment.authorId === profile.uid
                 ? profile.photoURL
                 : peer?.photoURL || comment.authorPhotoURL;
+            const photoFrameId =
+              comment.authorId === profile.uid
+                ? profile.photoFrameId
+                : peer?.photoFrameId;
+            const photoFrameExpiresAtMs =
+              comment.authorId === profile.uid
+                ? profile.photoFrameExpiresAtMs
+                : peer?.photoFrameExpiresAtMs;
 
             return (
               <div
@@ -249,6 +257,9 @@ export const FeedPostCommentsDrawer: React.FC<FeedPostCommentsDrawerProps> = ({
                       avatarDataUrl={avatarDataUrl}
                       photoURL={photoURL}
                       displayName={comment.authorName}
+                      photoFrameId={photoFrameId}
+                      photoFrameExpiresAtMs={photoFrameExpiresAtMs}
+                      showFrameEmblem={false}
                       className="h-6 w-6 rounded-full"
                       textClassName="text-[10px] font-bold"
                       iconClassName="h-3.5 w-3.5"

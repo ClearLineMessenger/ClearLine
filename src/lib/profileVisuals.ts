@@ -14,8 +14,20 @@ import {
   sanitizeSafeMediaSrc,
 } from './urlSafety';
 import type { SocialLinkPlatform } from '../types/chat';
+import {
+  MAX_AVATAR_VIDEO_DURATION_SEC,
+  clampAvatarVideoWindow,
+  detectProfileFileKind,
+  type ProfileMediaFileKind,
+} from './avatarCrop';
 
-export { normalizeProfileMediaDataUrl };
+export {
+  normalizeProfileMediaDataUrl,
+  MAX_AVATAR_VIDEO_DURATION_SEC,
+  clampAvatarVideoWindow,
+  detectProfileFileKind,
+  type ProfileMediaFileKind,
+};
 
 export const MAX_PROFILE_BIO_WORDS = 5000;
 export const MAX_PROFILE_BIO_CHARS = 50000;
@@ -472,6 +484,60 @@ export const FREE_AVATAR_PRESETS: AvatarPreset[] = [
     bgClass:
       'bg-gradient-to-br from-emerald-500 via-teal-400 to-cyan-600 clearline-anim-gradient-fast',
   },
+  {
+    id: 'anim:sakura-breeze',
+    label: 'Sakura Flow',
+    category: 'animated',
+    emoji: '🌸',
+    isAnimated: true,
+    bgClass:
+      'bg-gradient-to-r from-pink-500 via-rose-400 to-amber-300 clearline-anim-gradient-fast',
+  },
+  {
+    id: 'anim:love-beat',
+    label: 'Heart Pulse',
+    category: 'animated',
+    emoji: '💖',
+    isAnimated: true,
+    bgClass:
+      'bg-gradient-to-r from-rose-600 via-pink-500 to-fuchsia-600 clearline-anim-gradient-fast',
+  },
+  {
+    id: 'anim:ocean-tide-avatar',
+    label: 'Ocean Wave',
+    category: 'animated',
+    emoji: '🌊',
+    isAnimated: true,
+    bgClass:
+      'bg-gradient-to-r from-cyan-500 via-sky-600 to-indigo-700 clearline-anim-gradient-fast',
+  },
+  {
+    id: 'anim:crown-gold',
+    label: 'Royal Glow',
+    category: 'animated',
+    emoji: '👑',
+    isAnimated: true,
+    bgClass:
+      'bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-600 clearline-anim-gradient-fast',
+  },
+  {
+    id: 'anim:music-beat',
+    label: 'Music Pulse',
+    category: 'animated',
+    iconName: 'headphones',
+    isAnimated: true,
+    bgClass:
+      'bg-gradient-to-r from-violet-600 via-rose-500 to-amber-500 clearline-anim-gradient-fast',
+  },
+  {
+    id: 'anim:lightning-rush',
+    label: 'Electric Bolt',
+    category: 'animated',
+    iconName: 'zap',
+    isAnimated: true,
+    bgClass:
+      'bg-gradient-to-r from-yellow-400 via-emerald-500 to-cyan-500 clearline-anim-gradient-fast',
+  },
 ];
 
 export type ResolvedCoverVisual = {
@@ -647,6 +713,115 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
+async function transcodeOversizedGifToCompactVideo(
+  file: File,
+  maxDataUrlLen: number,
+  maxDurationSec = MAX_AVATAR_VIDEO_DURATION_SEC
+): Promise<string | null> {
+  if (
+    typeof window === 'undefined' ||
+    typeof document === 'undefined' ||
+    typeof MediaRecorder === 'undefined'
+  ) {
+    return null;
+  }
+  const ImageDecoderCtor = (
+    window as unknown as {
+      ImageDecoder?: new (init: { data: BufferSource; type: string }) => {
+        tracks: { ready: Promise<void>; selectedTrack: { frameCount?: number } | null };
+        decode: (opts: { frameIndex: number }) => Promise<{
+          image: {
+            displayWidth?: number;
+            displayHeight?: number;
+            codedWidth?: number;
+            codedHeight?: number;
+            duration?: number;
+            close: () => void;
+          };
+        }>;
+        close?: () => void;
+      };
+    }
+  ).ImageDecoder;
+  if (!ImageDecoderCtor) return null;
+
+  const mimeCandidates = [
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm',
+    'video/mp4',
+  ].filter((m) => MediaRecorder.isTypeSupported(m));
+  if (mimeCandidates.length === 0) return null;
+
+  let decoder: InstanceType<NonNullable<typeof ImageDecoderCtor>> | null = null;
+  try {
+    const buf = await file.arrayBuffer();
+    decoder = new ImageDecoderCtor({ data: buf, type: 'image/gif' });
+    await decoder.tracks.ready;
+    const frameCount = Math.max(1, decoder.tracks.selectedTrack?.frameCount ?? 1);
+    if (frameCount <= 1) return null;
+
+    const canvas = document.createElement('canvas');
+    const outDim = 200;
+    canvas.width = outDim;
+    canvas.height = outDim;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const stream = canvas.captureStream(20);
+    const mimeType = mimeCandidates[0];
+    const recorder = new MediaRecorder(stream, {
+      mimeType,
+      videoBitsPerSecond: 240_000,
+    });
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+
+    const donePromise = new Promise<Blob>((resolve, reject) => {
+      recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType.split(';')[0] }));
+      recorder.onerror = () => reject(new Error('GIF animation compression failed.'));
+    });
+
+    recorder.start(120);
+    let elapsedMs = 0;
+    const maxMs = maxDurationSec * 1000;
+    for (let i = 0; i < frameCount && elapsedMs < maxMs; i += 1) {
+      const { image } = await decoder.decode({ frameIndex: i });
+      const iw = image.displayWidth || image.codedWidth || outDim;
+      const ih = image.displayHeight || image.codedHeight || outDim;
+      const scale = Math.max(outDim / Math.max(1, iw), outDim / Math.max(1, ih));
+      const dw = iw * scale;
+      const dh = ih * scale;
+      ctx.fillStyle = '#0B141A';
+      ctx.fillRect(0, 0, outDim, outDim);
+      ctx.drawImage(image as unknown as CanvasImageSource, (outDim - dw) / 2, (outDim - dh) / 2, dw, dh);
+      const durUs = typeof image.duration === 'number' && image.duration > 0 ? image.duration : 80_000;
+      image.close();
+      const delayMs = Math.max(30, Math.min(250, Math.round(durUs / 1000)));
+      elapsedMs += delayMs;
+      await new Promise((r) => window.setTimeout(r, delayMs));
+    }
+
+    recorder.stop();
+    stream.getTracks().forEach((t) => t.stop());
+    const blob = await donePromise;
+    const dataUrl = normalizeProfileMediaDataUrl(
+      await readFileAsDataUrl(new File([blob], 'avatar.webm', { type: blob.type || 'video/webm' }))
+    );
+    return dataUrl.length <= maxDataUrlLen ? dataUrl : null;
+  } catch {
+    return null;
+  } finally {
+    try {
+      decoder?.close?.();
+    } catch {
+      // Ignore cleanup
+    }
+  }
+}
+
 /**
  * Processes an uploaded photo, animated GIF (preserving animation frames),
  * or short animated MP4/WebM video loop for avatar or wall cover.
@@ -655,36 +830,36 @@ export async function processProfileMediaFile(
   file: File,
   target: 'avatar' | 'cover',
 ): Promise<string> {
-  const rawMime = (file.type || '').toLowerCase();
-  const mime = rawMime.split(';')[0].trim();
+  const kind = detectProfileFileKind(file);
   const maxDataLen =
     target === 'avatar' ? MAX_PROFILE_AVATAR_DATA_LENGTH : MAX_PROFILE_COVER_DATA_LENGTH;
 
-  if (mime === 'image/gif') {
-    const dataUrl = normalizeProfileMediaDataUrl(await readFileAsDataUrl(file));
-    if (dataUrl.length > maxDataLen) {
-      throw new Error(
-        'Animated GIF is too large (max ~320 KB). Please pick a shorter or smaller GIF.',
-      );
-    }
-    return dataUrl;
-  }
-
-  if (mime.startsWith('video/')) {
-    if (!['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg'].includes(mime)) {
-      throw new Error('Unsupported video format. Please upload an MP4 or WebM clip.');
-    }
-    const dataUrl = normalizeProfileMediaDataUrl(await readFileAsDataUrl(file));
-    if (dataUrl.length > maxDataLen) {
-      throw new Error(
-        'Animated video clip is too large (max ~320 KB). Please use a short 2–4 second MP4/WebM loop or GIF.',
-      );
-    }
-    return dataUrl;
-  }
-
-  if (mime === 'image/svg+xml') {
+  if (kind === 'svg') {
     throw new Error('SVG files are not permitted for security reasons. Please upload JPG, PNG, WebP, GIF, or MP4/WebM.');
+  }
+
+  if (kind === 'gif') {
+    const dataUrl = normalizeProfileMediaDataUrl(await readFileAsDataUrl(file));
+    if (dataUrl.length <= maxDataLen) {
+      return dataUrl;
+    }
+    const compactVideo = await transcodeOversizedGifToCompactVideo(file, maxDataLen);
+    if (compactVideo) {
+      return compactVideo;
+    }
+    throw new Error(
+      'Animated GIF exceeds ~320 KB limit. Please pick a smaller GIF or MP4/WebM video.',
+    );
+  }
+
+  if (kind === 'video') {
+    const dataUrl = normalizeProfileMediaDataUrl(await readFileAsDataUrl(file));
+    if (dataUrl.length <= maxDataLen) {
+      return dataUrl;
+    }
+    throw new Error(
+      'Video clip exceeds ~320 KB raw limit. Use the 10-second video cropper to trim & optimize it automatically.',
+    );
   }
 
   return compressImageToFit(file, {

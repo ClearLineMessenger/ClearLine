@@ -33,6 +33,7 @@ import { LanguagePicker } from './LanguagePicker';
 import {
   AvatarPresetSelector,
   CoverPresetSelector,
+  ProfileFrameSelector,
   SocialLinksEditor,
 } from './ProfileMediaPickers';
 import { ProfileAvatar, ProfileCoverBanner } from './ProfileMediaVisuals';
@@ -43,6 +44,7 @@ import { detectDeviceGpsLocation } from '../lib/geolocation';
 import { detectBrowserLocale, WORLDWIDE_LOCALES } from '../lib/locales';
 import {
   countWords,
+  detectProfileFileKind,
   isCustomUploadedMedia,
   MAX_PROFILE_BIO_CHARS,
   MAX_PROFILE_BIO_WORDS,
@@ -103,6 +105,8 @@ interface UserProfileModalProps {
     showSafetyNumberPublicly: boolean;
     avatarDataUrl: string | null;
     coverDataUrl: string | null;
+    photoFrameId: string | null;
+    photoFrameExpiresAtMs: number | null;
     typingIndicatorsEnabled: boolean;
     readReceiptsEnabled: boolean;
     profileViewsEnabled: boolean;
@@ -195,6 +199,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const [coverDataUrl, setCoverDataUrl] = useState<string | null>(
     profile.coverDataUrl || 'preset:emerald'
   );
+  const [photoFrameId, setPhotoFrameId] = useState<string | null>(
+    profile.photoFrameId || null
+  );
+  const [photoFrameExpiresAtMs, setPhotoFrameExpiresAtMs] = useState<number | null>(
+    typeof profile.photoFrameExpiresAtMs === 'number' ? profile.photoFrameExpiresAtMs : null
+  );
   const [typingIndicatorsEnabled, setTypingIndicatorsEnabled] = useState(
     profile.typingIndicatorsEnabled !== false
   );
@@ -218,11 +228,16 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   );
   const [watchSearch, setWatchSearch] = useState('');
   const [showPresetsGallery, setShowPresetsGallery] = useState(false);
+  const [showFrameGallery, setShowFrameGallery] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedUid, setCopiedUid] = useState(false);
   const [copiedHandle, setCopiedHandle] = useState(false);
-  const [cropSource, setCropSource] = useState<{ src: string; revokeOnClose: boolean } | null>(null);
+  const [cropSource, setCropSource] = useState<{
+    src: string;
+    revokeOnClose: boolean;
+    mediaKind: 'image' | 'video';
+  } | null>(null);
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
@@ -280,6 +295,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     setShowSafetyNumberPublicly(profile.showSafetyNumberPublicly !== false);
     setAvatarDataUrl(profile.avatarDataUrl || null);
     setCoverDataUrl(profile.coverDataUrl || 'preset:emerald');
+    setPhotoFrameId(profile.photoFrameId || null);
+    setPhotoFrameExpiresAtMs(
+      typeof profile.photoFrameExpiresAtMs === 'number' ? profile.photoFrameExpiresAtMs : null
+    );
     setTypingIndicatorsEnabled(profile.typingIndicatorsEnabled !== false);
     setReadReceiptsEnabled(profile.readReceiptsEnabled !== false);
     setProfileViewsEnabled(profile.profileViewsEnabled !== false);
@@ -291,6 +310,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     setWatchedPresenceUids(profile.watchedPresenceUids || []);
     setWatchSearch('');
     setShowPresetsGallery(false);
+    setShowFrameGallery(true);
     setError(null);
   }, [isOpen, initialTab, profile, currentPresence]);
 
@@ -392,12 +412,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     e.target.value = '';
     if (!file) return;
     setError(null);
-    const mime = (file.type || '').toLowerCase().split(';')[0].trim();
-    if (mime === 'image/svg+xml') {
+    const kind = detectProfileFileKind(file);
+    if (kind === 'svg') {
       setError('SVG files are not permitted for security reasons. Please upload JPG, PNG, WebP, GIF, or MP4/WebM.');
       return;
     }
-    if (mime !== 'image/gif' && !mime.startsWith('video/')) {
+    if (kind === 'image' || kind === 'video') {
       const objUrl = URL.createObjectURL(file);
       setCropSource((prev) => {
         if (prev?.revokeOnClose) {
@@ -407,7 +427,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             // Ignore
           }
         }
-        return { src: objUrl, revokeOnClose: true };
+        return { src: objUrl, revokeOnClose: true, mediaKind: kind };
       });
       return;
     }
@@ -415,7 +435,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       const processed = await processProfileMediaFile(file, 'avatar');
       setAvatarDataUrl(processed);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to process profile picture.');
+      setError(err instanceof Error ? err.message : 'Unable to process animated GIF profile picture.');
     }
   };
 
@@ -535,6 +555,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         showSafetyNumberPublicly,
         avatarDataUrl,
         coverDataUrl,
+        photoFrameId,
+        photoFrameExpiresAtMs: photoFrameId ? photoFrameExpiresAtMs : null,
         typingIndicatorsEnabled,
         readReceiptsEnabled,
         profileViewsEnabled,
@@ -653,7 +675,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   <input
                     ref={avatarInputRef}
                     type="file"
-                    accept="image/*,image/gif,video/mp4,video/webm,video/quicktime"
+                    accept="image/*,image/gif,video/mp4,video/webm,video/quicktime,video/*"
                     onChange={(e) => void handlePickAvatar(e)}
                     className="hidden"
                   />
@@ -706,34 +728,40 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                             avatarDataUrl.startsWith('data:image/') &&
                             !avatarDataUrl.startsWith('data:image/gif')
                           ) {
-                            setCropSource({ src: avatarDataUrl, revokeOnClose: false });
+                            setCropSource({ src: avatarDataUrl, revokeOnClose: false, mediaKind: 'image' });
+                          } else if (avatarDataUrl && avatarDataUrl.startsWith('data:video/')) {
+                            setCropSource({ src: avatarDataUrl, revokeOnClose: false, mediaKind: 'video' });
                           } else {
                             avatarInputRef.current?.click();
                           }
                         }}
                         aria-label={
                           avatarDataUrl &&
-                          avatarDataUrl.startsWith('data:image/') &&
-                          !avatarDataUrl.startsWith('data:image/gif')
-                            ? 'Adjust profile picture crop and zoom'
+                          ((avatarDataUrl.startsWith('data:image/') &&
+                            !avatarDataUrl.startsWith('data:image/gif')) ||
+                            avatarDataUrl.startsWith('data:video/'))
+                            ? 'Adjust profile picture crop, trim, and zoom'
                             : 'Upload profile photo'
                         }
-                        className="group relative h-full w-full rounded-full overflow-hidden border-4 border-white dark:border-[#111B21] shadow-lg cursor-pointer block focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                        className="group relative h-full w-full rounded-full border-4 border-white dark:border-[#111B21] shadow-lg cursor-pointer block focus:outline-none focus:ring-2 focus:ring-[#00A884]"
                       >
                         <ProfileAvatar
                           avatarDataUrl={avatarDataUrl}
                           photoURL={profile.photoURL}
                           displayName={displayName || profile.displayName}
+                          photoFrameId={photoFrameId}
+                          photoFrameExpiresAtMs={photoFrameExpiresAtMs}
                           className="h-full w-full rounded-full"
                           iconClassName="h-11 w-11"
                           emojiClassName="text-5xl leading-none"
                           textClassName="text-3xl font-bold"
                           fallbackBgClassName="bg-[#008069] text-white"
                         />
-                        <span className="pointer-events-none absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
+                        <span className="pointer-events-none absolute inset-0 rounded-full overflow-hidden bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
                           {avatarDataUrl &&
-                          avatarDataUrl.startsWith('data:image/') &&
-                          !avatarDataUrl.startsWith('data:image/gif') ? (
+                          ((avatarDataUrl.startsWith('data:image/') &&
+                            !avatarDataUrl.startsWith('data:image/gif')) ||
+                            avatarDataUrl.startsWith('data:video/')) ? (
                             <>
                               <Crop className="h-4 w-4" />
                               <span>Adjust</span>
@@ -749,8 +777,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                       <button
                         type="button"
                         onClick={() => avatarInputRef.current?.click()}
-                        aria-label="Change profile photo, GIF, or animated video"
-                        className="absolute bottom-0.5 right-0.5 h-10 w-10 rounded-full bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] flex items-center justify-center ring-2 ring-white dark:ring-[#111B21] hover:opacity-95 cursor-pointer shadow-md"
+                        aria-label="Change profile photo, GIF, or 10s animated video"
+                        className="absolute bottom-0.5 right-0.5 z-20 h-10 w-10 rounded-full bg-[#008069] dark:bg-[#00A884] text-white dark:text-[#111B21] flex items-center justify-center ring-2 ring-white dark:ring-[#111B21] hover:opacity-95 cursor-pointer shadow-md"
                       >
                         <Camera className="h-5 w-5" />
                       </button>
@@ -788,20 +816,49 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                         className="min-h-[36px] px-3.5 rounded-full border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] hover:border-[#008069]/50 cursor-pointer inline-flex items-center gap-1.5"
                       >
                         <Camera className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884]" />
-                        <span>Upload Photo / GIF / Video</span>
+                        <span>Upload Photo / GIF / 10s Video</span>
                       </button>
                       {avatarDataUrl &&
-                        avatarDataUrl.startsWith('data:image/') &&
-                        !avatarDataUrl.startsWith('data:image/gif') && (
+                        ((avatarDataUrl.startsWith('data:image/') &&
+                          !avatarDataUrl.startsWith('data:image/gif')) ||
+                          avatarDataUrl.startsWith('data:video/')) && (
                           <button
                             type="button"
-                            onClick={() => setCropSource({ src: avatarDataUrl, revokeOnClose: false })}
+                            onClick={() =>
+                              setCropSource({
+                                src: avatarDataUrl,
+                                revokeOnClose: false,
+                                mediaKind: avatarDataUrl.startsWith('data:video/') ? 'video' : 'image',
+                              })
+                            }
                             className="min-h-[36px] px-3.5 rounded-full border border-[#008069]/40 bg-[#E7FCE3]/70 dark:bg-[#0A332C] text-xs font-medium text-[#008069] dark:text-[#00A884] hover:opacity-90 cursor-pointer inline-flex items-center gap-1.5"
                           >
                             <Crop className="h-3.5 w-3.5" />
-                            <span>Adjust &amp; Crop</span>
+                            <span>
+                              {avatarDataUrl.startsWith('data:video/')
+                                ? 'Trim & Crop Video'
+                                : 'Adjust & Crop'}
+                            </span>
                           </button>
                         )}
+                      <button
+                        type="button"
+                        onClick={() => setShowFrameGallery((prev) => !prev)}
+                        aria-expanded={showFrameGallery}
+                        className={`min-h-[36px] px-3.5 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          showFrameGallery || photoFrameId
+                            ? 'border-[#008069] bg-[#E7FCE3] dark:bg-[#0A332C] text-[#008069] dark:text-[#00A884]'
+                            : 'border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] text-[#111B21] dark:text-[#E9EDEF] hover:border-[#008069]/50'
+                        }`}
+                      >
+                        <Sparkles className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884]" />
+                        <span>Seasons &amp; Mood Frames</span>
+                        {showFrameGallery ? (
+                          <ChevronUp className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        )}
+                      </button>
                       <button
                         type="button"
                         onClick={() => setShowPresetsGallery((prev) => !prev)}
@@ -813,7 +870,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                         }`}
                       >
                         <Palette className="h-3.5 w-3.5 text-[#008069] dark:text-[#00A884]" />
-                        <span>Icons &amp; Animated Covers</span>
+                        <span>Animated Avatars &amp; Covers</span>
                         {showPresetsGallery ? (
                           <ChevronUp className="h-3.5 w-3.5" />
                         ) : (
@@ -839,7 +896,23 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                       </button>
                     </div>
 
-                    {/* Free Profile Icons, Emojis & Animated Covers (Collapsible for clean WhatsApp layout) */}
+                    {showFrameGallery && (
+                      <div className="w-full mt-4 pt-4 border-t border-[#E9EDEF] dark:border-[#222E35]">
+                        <ProfileFrameSelector
+                          frameId={photoFrameId}
+                          expiresAtMs={photoFrameExpiresAtMs}
+                          previewAvatarDataUrl={avatarDataUrl}
+                          previewPhotoURL={profile.photoURL}
+                          previewDisplayName={displayName || profile.displayName}
+                          onChange={(nextFrameId, nextExpiresAtMs) => {
+                            setPhotoFrameId(nextFrameId);
+                            setPhotoFrameExpiresAtMs(nextExpiresAtMs);
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    {/* Free Profile Icons, Emojis & Animated Covers */}
                     {showPresetsGallery && (
                       <div className="w-full mt-4 pt-4 border-t border-[#E9EDEF] dark:border-[#222E35] space-y-5">
                         <AvatarPresetSelector
@@ -2080,6 +2153,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
       <AvatarCropModal
         sourceSrc={cropSource?.src || null}
+        mediaKind={cropSource?.mediaKind || 'image'}
         onCancel={closeCropper}
         onConfirm={(croppedDataUrl) => {
           setAvatarDataUrl(croppedDataUrl);

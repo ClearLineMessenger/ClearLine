@@ -52,6 +52,10 @@ import {
 } from './AnimatedEmojiReactions';
 import { FeedPostCommentsDrawer } from './FeedPostCommentsDrawer';
 import { AnimatedPresenceBadge, AnimatedPresenceStatus } from './PresenceIndicator';
+import {
+  formatFrameRemainingLabel,
+  resolveActiveProfileFrame,
+} from '../lib/profileFrames';
 import { ProfileAvatar, ProfileCoverBanner } from './ProfileMediaVisuals';
 import { VerifiedBadge } from './VerifiedBadge';
 import { ActionMenu } from './ActionMenu';
@@ -1031,7 +1035,7 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                           }
                         }
                       }}
-                      className={`h-full w-full rounded-full overflow-hidden p-1 bg-white dark:bg-[#111B21] shadow-md block cursor-pointer ${
+                      className={`h-full w-full rounded-full p-1 bg-white dark:bg-[#111B21] shadow-md block cursor-pointer ${
                         canViewFull && userStatuses.length > 0
                           ? 'ring-[3px] ring-[#00A884]'
                           : ''
@@ -1041,6 +1045,9 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                         avatarDataUrl={entry.avatarDataUrl}
                         photoURL={entry.photoURL}
                         displayName={entry.displayName}
+                        photoFrameId={entry.photoFrameId}
+                        photoFrameExpiresAtMs={entry.photoFrameExpiresAtMs}
+                        frameNowMs={effectiveNowMs}
                         className="h-full w-full rounded-full"
                         textClassName="text-3xl font-bold"
                         iconClassName="h-12 w-12"
@@ -1082,6 +1089,27 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                         </>
                       )}
                     </div>
+                    {(() => {
+                      const activeFrame = resolveActiveProfileFrame(
+                        entry.photoFrameId,
+                        entry.photoFrameExpiresAtMs,
+                        effectiveNowMs
+                      );
+                      if (!activeFrame) return null;
+                      return (
+                        <div className="pt-1 flex justify-center">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-[#E9EDEF] dark:border-[#222E35] bg-[#F7F8FA] dark:bg-[#182229] text-[#111B21] dark:text-[#E9EDEF]`}
+                          >
+                            <span aria-hidden="true">{activeFrame.emoji}</span>
+                            <span>{activeFrame.label}</span>
+                            <span className="text-[#667781] dark:text-[#8696A0] font-normal">
+                              · {formatFrameRemainingLabel(entry.photoFrameExpiresAtMs, effectiveNowMs)}
+                            </span>
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Interactive Stats Row: Followers, Subscribers, Following & Views */}
@@ -1721,6 +1749,9 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                                             avatarDataUrl={entry.avatarDataUrl}
                                             photoURL={entry.photoURL}
                                             displayName={entry.displayName}
+                                            photoFrameId={entry.photoFrameId}
+                                            photoFrameExpiresAtMs={entry.photoFrameExpiresAtMs}
+                                            frameNowMs={effectiveNowMs}
                                             className="h-9 w-9 rounded-full shrink-0"
                                             textClassName="text-xs font-bold"
                                             iconClassName="h-4 w-4"
@@ -2409,6 +2440,9 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                               avatarDataUrl={peer?.avatarDataUrl || v.viewerPhotoRef}
                               photoURL={peer?.photoURL || v.viewerPhotoRef}
                               displayName={peer?.displayName || v.viewerName}
+                              photoFrameId={peer?.photoFrameId}
+                              photoFrameExpiresAtMs={peer?.photoFrameExpiresAtMs}
+                              frameNowMs={effectiveNowMs}
                               className="h-10 w-10 rounded-full"
                               textClassName="text-xs font-bold"
                             />
@@ -2494,6 +2528,9 @@ export const ProfileViewerModal: React.FC<ProfileViewerModalProps> = ({
                             avatarDataUrl={peer?.avatarDataUrl}
                             photoURL={peer?.photoURL}
                             displayName={peer?.displayName || fallbackName}
+                            photoFrameId={peer?.photoFrameId}
+                            photoFrameExpiresAtMs={peer?.photoFrameExpiresAtMs}
+                            frameNowMs={effectiveNowMs}
                             className="h-10 w-10 rounded-full"
                             textClassName="text-xs font-bold"
                           />

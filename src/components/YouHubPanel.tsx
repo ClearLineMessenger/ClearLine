@@ -631,6 +631,8 @@ export const YouHubPanel: React.FC<YouHubPanelProps> = ({
                               avatarDataUrl={peer?.avatarDataUrl || v.viewerPhotoRef}
                               photoURL={peer?.photoURL || v.viewerPhotoRef}
                               displayName={peer?.displayName || v.viewerName}
+                              photoFrameId={peer?.photoFrameId}
+                              photoFrameExpiresAtMs={peer?.photoFrameExpiresAtMs}
                               className="h-10 w-10 rounded-full"
                               textClassName="text-xs font-bold"
                             />
@@ -1300,6 +1302,8 @@ export const YouHubPanel: React.FC<YouHubPanelProps> = ({
                     avatarDataUrl={profile.avatarDataUrl}
                     photoURL={profile.photoURL}
                     displayName={profile.displayName}
+                    photoFrameId={profile.photoFrameId}
+                    photoFrameExpiresAtMs={profile.photoFrameExpiresAtMs}
                     className="h-24 w-24 rounded-full"
                     textClassName="text-2xl font-bold"
                     iconClassName="h-9 w-9"

@@ -64,6 +64,8 @@ interface VoiceCallOverlayProps {
   remoteStream: MediaStream | null;
   peerAvatarDataUrl?: string;
   peerPhotoURL?: string;
+  peerPhotoFrameId?: string;
+  peerPhotoFrameExpiresAtMs?: number;
   videoEffects?: VideoEffectsOptions;
   floatingReactions?: FloatingCallReaction[];
   selfRaisedHand?: boolean;
@@ -116,6 +118,8 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
   remoteStream,
   peerAvatarDataUrl,
   peerPhotoURL,
+  peerPhotoFrameId,
+  peerPhotoFrameExpiresAtMs,
   videoEffects = DEFAULT_VIDEO_EFFECTS,
   floatingReactions = [],
   selfRaisedHand = false,
@@ -264,6 +268,8 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
               avatarDataUrl={peerAvatarDataUrl}
               photoURL={peerPhotoURL}
               displayName={callerDisplay}
+              photoFrameId={peerPhotoFrameId}
+              photoFrameExpiresAtMs={peerPhotoFrameExpiresAtMs}
               className="h-14 w-14 rounded-full border border-[#25D366]/55"
               textClassName="text-base font-bold"
               iconClassName="h-6 w-6"
@@ -429,6 +435,9 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
               avatarDataUrl={peerAvatarDataUrl}
               photoURL={peerPhotoURL}
               displayName={activeCall.chatTitle}
+              photoFrameId={peerPhotoFrameId}
+              photoFrameExpiresAtMs={peerPhotoFrameExpiresAtMs}
+              showFrameEmblem={false}
               className="h-9 w-9 rounded-full border border-white/40"
               textClassName="text-xs font-bold"
               iconClassName="h-4 w-4"
@@ -868,6 +877,8 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                       avatarDataUrl={peerAvatarDataUrl}
                       photoURL={peerPhotoURL}
                       displayName={activeCall.chatTitle}
+                      photoFrameId={peerPhotoFrameId}
+                      photoFrameExpiresAtMs={peerPhotoFrameExpiresAtMs}
                       className="h-28 w-28 rounded-full border-2 border-[#00A884]/60"
                       textClassName="text-2xl font-bold"
                       iconClassName="h-10 w-10"
@@ -1030,6 +1041,8 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                     avatarDataUrl={peerAvatarDataUrl}
                     photoURL={peerPhotoURL}
                     displayName={activeCall.chatTitle}
+                    photoFrameId={peerPhotoFrameId}
+                    photoFrameExpiresAtMs={peerPhotoFrameExpiresAtMs}
                     className="h-32 w-32 sm:h-36 sm:w-36 rounded-full border-2 border-[#00A884]/60 shadow-2xl"
                     textClassName="text-3xl font-bold"
                     iconClassName="h-12 w-12"

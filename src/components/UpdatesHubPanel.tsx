@@ -519,6 +519,9 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                                 avatarDataUrl={profile.avatarDataUrl}
                                 photoURL={profile.photoURL}
                                 displayName={profile.displayName}
+                                photoFrameId={profile.photoFrameId}
+                                photoFrameExpiresAtMs={profile.photoFrameExpiresAtMs}
+                                showFrameEmblem={false}
                                 className="h-full w-full rounded-full"
                                 textClassName="text-xs font-bold"
                                 iconClassName="h-4 w-4"
@@ -531,6 +534,8 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                                 avatarDataUrl={profile.avatarDataUrl}
                                 photoURL={profile.photoURL}
                                 displayName={profile.displayName}
+                                photoFrameId={profile.photoFrameId}
+                                photoFrameExpiresAtMs={profile.photoFrameExpiresAtMs}
                                 className="h-10 w-10 rounded-full ring-2 ring-white dark:ring-[#111B21]"
                                 textClassName="text-xs font-bold"
                                 iconClassName="h-4 w-4"
@@ -627,9 +632,12 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                                 sizePx={42}
                               >
                                 <ProfileAvatar
-                                  avatarDataUrl={author.avatarDataUrl}
-                                  photoURL={author.authorPhotoURL}
+                                  avatarDataUrl={peer?.avatarDataUrl || author.avatarDataUrl || author.authorPhotoURL}
+                                  photoURL={peer?.photoURL || author.authorPhotoURL}
                                   displayName={author.authorName}
+                                  photoFrameId={peer?.photoFrameId}
+                                  photoFrameExpiresAtMs={peer?.photoFrameExpiresAtMs}
+                                  showFrameEmblem={false}
                                   className="h-full w-full rounded-full"
                                   textClassName="text-xs font-bold"
                                   iconClassName="h-4 w-4"
@@ -712,9 +720,11 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                                   sizePx={48}
                                 >
                                   <ProfileAvatar
-                                    avatarDataUrl={author.avatarDataUrl}
-                                    photoURL={author.authorPhotoURL}
+                                    avatarDataUrl={peer?.avatarDataUrl || author.avatarDataUrl || author.authorPhotoURL}
+                                    photoURL={peer?.photoURL || author.authorPhotoURL}
                                     displayName={author.authorName}
+                                    photoFrameId={peer?.photoFrameId}
+                                    photoFrameExpiresAtMs={peer?.photoFrameExpiresAtMs}
                                     className="h-full w-full rounded-full"
                                     textClassName="text-sm font-bold"
                                     iconClassName="h-5 w-5"
@@ -1026,8 +1036,11 @@ export const UpdatesHubPanel: React.FC<UpdatesHubPanelProps> = ({
                           <div className="flex items-center gap-2 min-w-0">
                             <ProfileAvatar
                               avatarDataUrl={peerDirectories[post.authorId]?.avatarDataUrl}
-                              photoURL={post.authorPhotoURL}
+                              photoURL={peerDirectories[post.authorId]?.photoURL || post.authorPhotoURL}
                               displayName={post.authorName}
+                              photoFrameId={peerDirectories[post.authorId]?.photoFrameId}
+                              photoFrameExpiresAtMs={peerDirectories[post.authorId]?.photoFrameExpiresAtMs}
+                              showFrameEmblem={false}
                               className="h-7 w-7 rounded-full shrink-0"
                               textClassName="text-[11px] font-bold"
                             />

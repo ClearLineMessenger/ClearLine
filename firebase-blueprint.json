@@ -60,6 +60,14 @@
           "type": "string",
           "maxLength": 450000
         },
+        "photoFrameId": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^(season|mood):[a-z_]+$"
+        },
+        "photoFrameExpiresAtMs": {
+          "type": "number"
+        },
         "biometricEnabled": {
           "type": "boolean"
         },
@@ -268,6 +276,14 @@
         "coverDataUrl": {
           "type": "string",
           "maxLength": 450000
+        },
+        "photoFrameId": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^(season|mood):[a-z_]+$"
+        },
+        "photoFrameExpiresAtMs": {
+          "type": "number"
         },
         "publicKeyJwk": {
           "type": "object"

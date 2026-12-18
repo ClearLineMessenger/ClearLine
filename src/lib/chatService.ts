@@ -41,6 +41,7 @@ import {
   OperationType,
 } from './firebase';
 import { clearOfflineMessagesForChat, sendEncryptedMessageBatch } from './offlineQueue';
+import { isValidProfileFrameId } from './profileFrames';
 import {
   countWords,
   MAX_PROFILE_AVATAR_DATA_LENGTH,
@@ -524,6 +525,16 @@ export async function initializeUserIdentityAndProfile(
   const effectiveStatus = existingProfile?.statusMessage || 'Available on ClearLine';
   const effectiveAvatar = existingProfile?.avatarDataUrl;
   const effectiveCover = existingProfile?.coverDataUrl;
+  const effectivePhotoFrameId = isValidProfileFrameId(existingProfile?.photoFrameId)
+    ? existingProfile.photoFrameId
+    : undefined;
+  const effectivePhotoFrameExpiresAtMs =
+    effectivePhotoFrameId &&
+    typeof existingProfile?.photoFrameExpiresAtMs === 'number' &&
+    Number.isFinite(existingProfile.photoFrameExpiresAtMs) &&
+    existingProfile.photoFrameExpiresAtMs > 0
+      ? Math.floor(existingProfile.photoFrameExpiresAtMs)
+      : undefined;
   const effectiveVisibility: OnlineVisibility =
     existingProfile?.onlineVisibility || draftVisibility;
   const effectiveVisibleUids: string[] = Array.isArray(existingProfile?.onlineVisibleUids)
@@ -608,6 +619,10 @@ export async function initializeUserIdentityAndProfile(
   if (effectiveUsername) dirPayload.username = effectiveUsername;
   if (effectiveAvatar) dirPayload.avatarDataUrl = normalizeProfileMediaDataUrl(effectiveAvatar);
   if (effectiveCover) dirPayload.coverDataUrl = normalizeProfileMediaDataUrl(effectiveCover);
+  if (effectivePhotoFrameId) dirPayload.photoFrameId = effectivePhotoFrameId;
+  if (effectivePhotoFrameExpiresAtMs) {
+    dirPayload.photoFrameExpiresAtMs = effectivePhotoFrameExpiresAtMs;
+  }
 
   const syncDirectoryAndLookups = async () => {
     const tasks: Promise<unknown>[] = [
@@ -725,6 +740,10 @@ export async function initializeUserIdentityAndProfile(
     ...(photoURL ? { photoURL } : {}),
     ...(effectiveAvatar ? { avatarDataUrl: effectiveAvatar } : {}),
     ...(effectiveCover ? { coverDataUrl: effectiveCover } : {}),
+    ...(effectivePhotoFrameId ? { photoFrameId: effectivePhotoFrameId } : {}),
+    ...(effectivePhotoFrameExpiresAtMs
+      ? { photoFrameExpiresAtMs: effectivePhotoFrameExpiresAtMs }
+      : {}),
     publicKeyJwk: keyRecord.publicKeyJwk,
     safetyFingerprint: keyRecord.safetyFingerprint,
     presence: 'online',
@@ -776,6 +795,8 @@ const ALLOWED_USER_PROFILE_KEYS = new Set<string>([
   'photoURL',
   'avatarDataUrl',
   'coverDataUrl',
+  'photoFrameId',
+  'photoFrameExpiresAtMs',
   'biometricEnabled',
   'biometricCredentialId',
   'pushEnabled',
@@ -823,6 +844,8 @@ const ALLOWED_USER_DIRECTORY_KEYS = new Set<string>([
   'photoURL',
   'avatarDataUrl',
   'coverDataUrl',
+  'photoFrameId',
+  'photoFrameExpiresAtMs',
   'publicKeyJwk',
   'safetyFingerprint',
   'presence',
@@ -1015,6 +1038,25 @@ function buildUserDocRepairPatch(
     patch.coverDataUrl = deleteField();
   }
   if (
+    !willSet('photoFrameId') &&
+    'photoFrameId' in existingData &&
+    (typeof existingData.photoFrameId !== 'string' || !isValidProfileFrameId(existingData.photoFrameId))
+  ) {
+    patch.photoFrameId = deleteField();
+    if (!willSet('photoFrameExpiresAtMs') && 'photoFrameExpiresAtMs' in existingData) {
+      patch.photoFrameExpiresAtMs = deleteField();
+    }
+  }
+  if (
+    !willSet('photoFrameExpiresAtMs') &&
+    'photoFrameExpiresAtMs' in existingData &&
+    (typeof existingData.photoFrameExpiresAtMs !== 'number' ||
+      !Number.isFinite(existingData.photoFrameExpiresAtMs) ||
+      existingData.photoFrameExpiresAtMs <= 0)
+  ) {
+    patch.photoFrameExpiresAtMs = deleteField();
+  }
+  if (
     !willSet('biometricCredentialId') &&
     'biometricCredentialId' in existingData &&
     (typeof existingData.biometricCredentialId !== 'string' || existingData.biometricCredentialId.length > 512)
@@ -1205,6 +1247,25 @@ async function buildDirectoryDocRepairPatch(
     !isSafeProfileMediaRule(existingData.coverDataUrl, 450000)
   ) {
     patch.coverDataUrl = deleteField();
+  }
+  if (
+    !willSet('photoFrameId') &&
+    'photoFrameId' in existingData &&
+    (typeof existingData.photoFrameId !== 'string' || !isValidProfileFrameId(existingData.photoFrameId))
+  ) {
+    patch.photoFrameId = deleteField();
+    if (!willSet('photoFrameExpiresAtMs') && 'photoFrameExpiresAtMs' in existingData) {
+      patch.photoFrameExpiresAtMs = deleteField();
+    }
+  }
+  if (
+    !willSet('photoFrameExpiresAtMs') &&
+    'photoFrameExpiresAtMs' in existingData &&
+    (typeof existingData.photoFrameExpiresAtMs !== 'number' ||
+      !Number.isFinite(existingData.photoFrameExpiresAtMs) ||
+      existingData.photoFrameExpiresAtMs <= 0)
+  ) {
+    patch.photoFrameExpiresAtMs = deleteField();
   }
 
   for (const [key, maxLen] of [
@@ -1554,6 +1615,8 @@ export async function updateUserProfileAndDirectory(
     watchedPresenceUids?: string[];
     avatarDataUrl?: string | null;
     coverDataUrl?: string | null;
+    photoFrameId?: string | null;
+    photoFrameExpiresAtMs?: number | null;
     phoneNumber?: string;
     previousPhoneNumber?: string;
     typingIndicatorsEnabled: boolean;
@@ -1827,6 +1890,29 @@ export async function updateUserProfileAndDirectory(
       dirUpdate.coverDataUrl = deleteField();
     }
   }
+  if (updates.photoFrameId !== undefined) {
+    if (isValidProfileFrameId(updates.photoFrameId)) {
+      userUpdate.photoFrameId = updates.photoFrameId;
+      dirUpdate.photoFrameId = updates.photoFrameId;
+      if (
+        typeof updates.photoFrameExpiresAtMs === 'number' &&
+        Number.isFinite(updates.photoFrameExpiresAtMs) &&
+        updates.photoFrameExpiresAtMs > 0
+      ) {
+        const expMs = Math.floor(updates.photoFrameExpiresAtMs);
+        userUpdate.photoFrameExpiresAtMs = expMs;
+        dirUpdate.photoFrameExpiresAtMs = expMs;
+      } else {
+        userUpdate.photoFrameExpiresAtMs = deleteField();
+        dirUpdate.photoFrameExpiresAtMs = deleteField();
+      }
+    } else {
+      userUpdate.photoFrameId = deleteField();
+      dirUpdate.photoFrameId = deleteField();
+      userUpdate.photoFrameExpiresAtMs = deleteField();
+      dirUpdate.photoFrameExpiresAtMs = deleteField();
+    }
+  }
   if (hasUsernameArg) {
     if (normalizedUsername) {
       userUpdate.username = normalizedUsername;
@@ -1915,6 +2001,22 @@ export async function updateUserProfileAndDirectory(
       updates.coverDataUrl !== undefined ? normalizedCoverUrl : serverProfile?.coverDataUrl;
     if (effectiveCover && isSafeProfileMediaRule(effectiveCover, MAX_PROFILE_COVER_DATA_LENGTH)) {
       createDirPayload.coverDataUrl = normalizeProfileMediaDataUrl(effectiveCover);
+    }
+    const effectiveFrameId =
+      updates.photoFrameId !== undefined ? updates.photoFrameId : serverProfile?.photoFrameId;
+    if (isValidProfileFrameId(effectiveFrameId)) {
+      createDirPayload.photoFrameId = effectiveFrameId;
+      const effectiveFrameExpiry =
+        updates.photoFrameId !== undefined
+          ? updates.photoFrameExpiresAtMs
+          : serverProfile?.photoFrameExpiresAtMs;
+      if (
+        typeof effectiveFrameExpiry === 'number' &&
+        Number.isFinite(effectiveFrameExpiry) &&
+        effectiveFrameExpiry > 0
+      ) {
+        createDirPayload.photoFrameExpiresAtMs = Math.floor(effectiveFrameExpiry);
+      }
     }
     return createDirPayload;
   };

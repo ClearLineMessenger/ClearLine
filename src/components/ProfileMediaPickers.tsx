@@ -1,5 +1,26 @@
-import React, { useState } from 'react';
-import { Check, ExternalLink, Link2, Plus, Sparkles, Trash2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  CalendarClock,
+  Check,
+  ExternalLink,
+  Link2,
+  Plus,
+  Smile,
+  Sparkles,
+  Sun,
+  Trash2,
+} from 'lucide-react';
+import {
+  clampFrameDurationDays,
+  computeFrameExpiryMs,
+  formatFrameRemainingLabel,
+  getProfileFrameById,
+  inferRemainingDaysFromExpiry,
+  MAX_CUSTOM_FRAME_DAYS,
+  PROFILE_FRAME_DAY_PRESETS,
+  PROFILE_FRAMES,
+  type ProfileFrameCategory,
+} from '../lib/profileFrames';
 import {
   AvatarPreset,
   buildSocialHref,
@@ -8,29 +29,29 @@ import {
   SOCIAL_PLATFORMS,
   WALL_COVER_PRESETS,
 } from '../lib/profileVisuals';
-import { AvatarPresetIcon } from './ProfileMediaVisuals';
+import { AvatarPresetIcon, ProfileAvatar } from './ProfileMediaVisuals';
 import type { SocialLinkPlatform, SocialProfileLink } from '../types/chat';
 
 export const AvatarPresetSelector: React.FC<{
   value: string | null;
   onSelect: (id: string) => void;
 }> = ({ value, onSelect }) => {
-  const [category, setCategory] = useState<AvatarPreset['category']>('icon');
+  const [category, setCategory] = useState<AvatarPreset['category']>('animated');
   const filtered = FREE_AVATAR_PRESETS.filter((p) => p.category === category);
 
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-          Free Profile Pictures
+          Free Profile Pictures &amp; Animated Avatars
         </span>
         <div className="grid grid-cols-4 gap-1 p-0.5 rounded-xl bg-slate-200/80 dark:bg-[#131922]">
           {(
             [
-              ['icon', 'Icons'],
-              ['emoji', 'Emojis'],
-              ['picture', 'Pictures'],
               ['animated', 'Animated'],
+              ['emoji', 'Emojis'],
+              ['icon', 'Icons'],
+              ['picture', 'Pictures'],
             ] as [AvatarPreset['category'], string][]
           ).map(([cat, label]) => (
             <button
@@ -107,6 +128,246 @@ export const AvatarPresetSelector: React.FC<{
             </button>
           );
         })}
+      </div>
+    </div>
+  );
+};
+
+export const ProfileFrameSelector: React.FC<{
+  frameId: string | null;
+  expiresAtMs: number | null;
+  previewAvatarDataUrl?: string | null;
+  previewPhotoURL?: string | null;
+  previewDisplayName?: string | null;
+  onChange: (nextFrameId: string | null, nextExpiresAtMs: number | null) => void;
+}> = ({
+  frameId,
+  expiresAtMs,
+  previewAvatarDataUrl,
+  previewPhotoURL,
+  previewDisplayName = 'You',
+  onChange,
+}) => {
+  const [category, setCategory] = useState<ProfileFrameCategory>(() => {
+    const existing = getProfileFrameById(frameId);
+    return existing?.category || 'season';
+  });
+  const [selectedDays, setSelectedDays] = useState<number | null>(() => {
+    if (!frameId) return 1;
+    return inferRemainingDaysFromExpiry(expiresAtMs) ?? null;
+  });
+  const [customDayInput, setCustomDayInput] = useState<string>(() => {
+    const inferred = frameId ? inferRemainingDaysFromExpiry(expiresAtMs) : 7;
+    return inferred ? String(inferred) : '7';
+  });
+
+  const activeFrame = getProfileFrameById(frameId);
+  const filteredFrames = useMemo(
+    () => PROFILE_FRAMES.filter((f) => f.category === category),
+    [category]
+  );
+
+  const handleSelectFrame = (id: string) => {
+    const days = selectedDays;
+    onChange(id, computeFrameExpiryMs(days));
+  };
+
+  const handleSelectDays = (days: number | null) => {
+    setSelectedDays(days);
+    if (days !== null) {
+      setCustomDayInput(String(days));
+    }
+    if (frameId) {
+      onChange(frameId, computeFrameExpiryMs(days));
+    }
+  };
+
+  const handleCustomDaysApply = (raw: string) => {
+    setCustomDayInput(raw);
+    const parsed = parseInt(raw, 10);
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    const clamped = clampFrameDurationDays(parsed);
+    setSelectedDays(clamped);
+    if (frameId) {
+      onChange(frameId, computeFrameExpiryMs(clamped));
+    }
+  };
+
+  const expirySummary = useMemo(() => {
+    if (!activeFrame) return 'No frame selected';
+    if (!expiresAtMs) return 'Always active (no expiration)';
+    const rem = formatFrameRemainingLabel(expiresAtMs);
+    const dateStr = (() => {
+      try {
+        return new Date(expiresAtMs).toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      } catch {
+        return '';
+      }
+    })();
+    return `${rem}${dateStr ? ` · Ends ${dateStr}` : ''}`;
+  }, [activeFrame, expiresAtMs]);
+
+  return (
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-[#0B0F14] p-3.5 sm:p-4 space-y-3.5 text-left">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Sparkles className="h-4 w-4 text-emerald-500 shrink-0" />
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-slate-900 dark:text-white">
+              Seasons &amp; Mood Profile Frames
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              {activeFrame
+                ? `${activeFrame.emoji} ${activeFrame.label} · ${expirySummary}`
+                : 'Add a seasonal or mood ring around your profile picture'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-slate-200/80 dark:bg-[#131922]">
+            <button
+              type="button"
+              onClick={() => setCategory('season')}
+              className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                category === 'season'
+                  ? 'bg-white dark:bg-[#1D2735] text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <Sun className="h-3 w-3 text-amber-500" />
+              <span>All Seasons</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCategory('mood')}
+              className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                category === 'mood'
+                  ? 'bg-white dark:bg-[#1D2735] text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <Smile className="h-3 w-3 text-rose-500" />
+              <span>All Moods</span>
+            </button>
+          </div>
+
+          {frameId && (
+            <button
+              type="button"
+              onClick={() => onChange(null, null)}
+              className="min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Frames Grid */}
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+        {filteredFrames.map((frame) => {
+          const isSelected = frameId === frame.id;
+          return (
+            <button
+              key={frame.id}
+              type="button"
+              onClick={() => handleSelectFrame(frame.id)}
+              title={`${frame.label} — ${frame.description}`}
+              className={`flex flex-col items-center gap-1.5 p-2 rounded-xl border transition-all cursor-pointer ${
+                isSelected
+                  ? 'border-emerald-500 bg-emerald-500/12 ring-1 ring-emerald-500/40'
+                  : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#131922] hover:border-emerald-500/40'
+              }`}
+            >
+              <ProfileAvatar
+                avatarDataUrl={previewAvatarDataUrl}
+                photoURL={previewPhotoURL}
+                displayName={previewDisplayName}
+                photoFrameId={frame.id}
+                photoFrameExpiresAtMs={null}
+                showFrame
+                showFrameEmblem
+                className="h-12 w-12 rounded-full"
+                textClassName="text-xs font-bold"
+                iconClassName="h-5 w-5"
+                emojiClassName="text-lg leading-none"
+              />
+              <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-200 truncate w-full text-center">
+                {frame.shortLabel}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Duration Picker: 1..7 days, 14d, 30d, Custom Any Days, or Always */}
+      <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5">
+            <CalendarClock className="h-3.5 w-3.5 text-emerald-500" />
+            <span>Frame Duration (1 day, 2, 3, 4, 5, 6, 7 or any days)</span>
+          </span>
+          {activeFrame && (
+            <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+              {formatFrameRemainingLabel(expiresAtMs)}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {PROFILE_FRAME_DAY_PRESETS.map((day) => {
+            const active = selectedDays === day;
+            return (
+              <button
+                key={day}
+                type="button"
+                onClick={() => handleSelectDays(day)}
+                className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                  active
+                    ? 'border-emerald-500 bg-emerald-600 text-white'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131922] text-slate-700 dark:text-slate-200 hover:border-emerald-500/50'
+                }`}
+              >
+                {day} {day === 1 ? 'Day' : 'Days'}
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => handleSelectDays(null)}
+            className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+              selectedDays === null
+                ? 'border-emerald-500 bg-emerald-600 text-white'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131922] text-slate-700 dark:text-slate-200 hover:border-emerald-500/50'
+            }`}
+          >
+            Always
+          </button>
+
+          {/* Arbitrary Custom Days Input */}
+          <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131922] px-2 min-h-[30px]">
+            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+              Custom:
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={MAX_CUSTOM_FRAME_DAYS}
+              value={customDayInput}
+              onChange={(e) => handleCustomDaysApply(e.target.value)}
+              aria-label="Custom number of days for profile frame"
+              className="w-14 bg-transparent text-[11px] font-mono font-semibold text-slate-900 dark:text-white focus:outline-none"
+            />
+            <span className="text-[10px] text-slate-500 dark:text-slate-400">days</span>
+          </div>
+        </div>
       </div>
     </div>
   );
